@@ -303,7 +303,7 @@ static void UpdateFlight(Ped ped)
 
 static void UpdateGround(Ped ped, Player pl)
 {
-    if (cfg.superJump) PLAYER::SET_SUPER_JUMP_THIS_FRAME(pl);
+    if (cfg.superJump) GAMEPLAY::SET_SUPER_JUMP_THIS_FRAME(pl);
 
     // Пробел в воздухе (после прыжка) — сразу взлетаем
     if (ENTITY::IS_ENTITY_IN_AIR(ped) && KeyPressed(cfg.keyAscend) &&
@@ -314,7 +314,7 @@ static void UpdateGround(Ped ped, Player pl)
     }
 
     // Супербег
-    if (cfg.superRun && PED::IS_PED_SPRINTING(ped) && KeyDown(cfg.keyBoost) && !ENTITY::IS_ENTITY_IN_AIR(ped))
+    if (cfg.superRun && AI::IS_PED_SPRINTING(ped) && KeyDown(cfg.keyBoost) && !ENTITY::IS_ENTITY_IN_AIR(ped))
     {
         V3 f   = ToV3(ENTITY::GET_ENTITY_FORWARD_VECTOR(ped));
         V3 vel = ToV3(ENTITY::GET_ENTITY_VELOCITY(ped));
