@@ -95,9 +95,14 @@ static V3 CamRight()
 
 static bool  g_enabled   = true;
 static bool  g_flying    = false;
-static bool  g_diving    = false;
+static bool  g_diving    = false; // пике (K)
+static bool  g_dropping  = false; // свободное падение вместо парашюта
 static V3    g_vel       = { 0, 0, 0 };
-static int   g_curAnim   = 0;     // 0 — нет, 1 — полёт, 2 — зависание
+
+enum FlightAnim { ANIM_NONE, ANIM_FLY, ANIM_HOVER, ANIM_BOOST, ANIM_DROP };
+static int   g_curAnim   = ANIM_NONE;
+
+static const Hash PARACHUTE_HASH = 0xFBAB5776; // GADGET_PARACHUTE
 static DWORD g_lastShot  = 0;
 static DWORD g_flyStart  = 0;
 
@@ -116,15 +121,18 @@ static bool EnsureAnimDict(const std::string& dict)
 
 static void PlayFlightAnim(Ped ped, int which)
 {
-    const std::string& dict = (which == 1) ? cfg.flyDict : cfg.hoverDict;
-    const std::string& name = (which == 1) ? cfg.flyAnim : cfg.hoverAnim;
+    const std::string* name = &cfg.hoverAnim;
+    if (which == ANIM_FLY)   name = &cfg.flyAnim;
+    if (which == ANIM_BOOST) name = &cfg.boostAnim;
+    if (which == ANIM_DROP)  name = &cfg.dropAnim;
 
-    if (g_curAnim == which && ENTITY::IS_ENTITY_PLAYING_ANIM(ped, S(dict), S(name), 3))
+    if (g_curAnim == which && ENTITY::IS_ENTITY_PLAYING_ANIM(ped, S(cfg.animDict), S(*name), 3))
         return;
-    if (!EnsureAnimDict(dict))
+    if (!EnsureAnimDict(cfg.animDict))
         return;
 
-    AI::TASK_PLAY_ANIM(ped, S(dict), S(name), 4.0f, -4.0f, -1, 1, 0.0f, FALSE, FALSE, FALSE);
+    // флаг 1 — зациклить
+    AI::TASK_PLAY_ANIM(ped, S(cfg.animDict), S(*name), 4.0f, -4.0f, -1, 1, 0.0f, FALSE, FALSE, FALSE);
     g_curAnim = which;
 }
 
@@ -198,6 +206,22 @@ static void ApplyPassive(Ped ped, Player pl)
     PED::SET_PED_CAN_RAGDOLL_FROM_PLAYER_IMPACT(ped, FALSE);
     PLAYER::SET_PLAYER_MELEE_WEAPON_DAMAGE_MODIFIER(pl, cfg.meleeMultiplier);
     PLAYER::SET_RUN_SPRINT_MULTIPLIER_FOR_PLAYER(pl, 1.49f);
+
+    if (cfg.disableParachute)
+    {
+        // Парашют отключён полностью: забираем его и блокируем кнопки раскрытия
+        if (WEAPON::HAS_PED_GOT_WEAPON(ped, PARACHUTE_HASH, FALSE))
+            WEAPON::REMOVE_WEAPON_FROM_PED(ped, PARACHUTE_HASH);
+        PLAYER::SET_AUTO_GIVE_PARACHUTE_WHEN_ENTER_PLANE(pl, FALSE);
+        CONTROLS::DISABLE_CONTROL_ACTION(0, 144, TRUE); // ParachuteDeploy
+        CONTROLS::DISABLE_CONTROL_ACTION(0, 145, TRUE); // ParachuteDetach
+    }
+}
+
+// Игра пытается перевести персонажа в прыжок с парашютом / скайдайв
+static bool InParachuteState(Ped ped)
+{
+    return PED::GET_PED_PARACHUTE_STATE(ped) != -1 || PED::IS_PED_IN_PARACHUTE_FREE_FALL(ped);
 }
 
 static void RemovePassive(Ped ped, Player pl)
@@ -218,11 +242,14 @@ static void StartFlight(Ped ped)
 {
     g_flying   = true;
     g_diving   = false;
-    g_curAnim  = 0;
+    g_dropping = false;
+    g_curAnim  = ANIM_NONE;
     g_flyStart = GetTickCount();
     g_vel      = ToV3(ENTITY::GET_ENTITY_VELOCITY(ped));
 
-    AI::CLEAR_PED_TASKS(ped);
+    // Если игра уже включила скайдайв/парашют — обрываем его сразу
+    if (InParachuteState(ped)) AI::CLEAR_PED_TASKS_IMMEDIATELY(ped);
+    else                       AI::CLEAR_PED_TASKS(ped);
     ENTITY::SET_ENTITY_HAS_GRAVITY(ped, FALSE);
 
     // Взлёт с земли
@@ -233,13 +260,28 @@ static void StartFlight(Ped ped)
 static void StopFlight(Ped ped)
 {
     if (!g_flying) return;
-    g_flying  = false;
-    g_diving  = false;
-    g_curAnim = 0;
+    g_flying   = false;
+    g_diving   = false;
+    g_dropping = false;
+    g_curAnim  = ANIM_NONE;
     ENTITY::SET_ENTITY_HAS_GRAVITY(ped, TRUE);
     AI::CLEAR_PED_TASKS(ped);
     V3 r = CamRot();
     ENTITY::SET_ENTITY_ROTATION(ped, 0.0f, 0.0f, r.z, 2, TRUE);
+}
+
+// H в воздухе: высоко — падаем своей анимацией (без парашюта), низко — просто встаём
+static void RequestStop(Ped ped)
+{
+    if (ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(ped) > 3.0f)
+    {
+        g_dropping = true;
+        g_diving   = false;
+    }
+    else
+    {
+        StopFlight(ped);
+    }
 }
 
 static void UpdateFlight(Ped ped)
@@ -261,24 +303,43 @@ static void UpdateFlight(Ped ped)
     bool  boost = KeyDown(cfg.keyBoost);
     float speed = boost ? cfg.boostSpeed : cfg.flySpeed;
 
-    if (KeyPressed(cfg.keyGroundPound)) g_diving = true;
+    if (KeyPressed(cfg.keyGroundPound)) { g_diving = true; g_dropping = false; }
+
+    // Во время падения: пробел — снова зависнуть
+    if (g_dropping && KeyPressed(cfg.keyAscend)) g_dropping = false;
 
     V3 target;
+    float accel = cfg.acceleration;
     if (g_diving)
+    {
         target = { 0.0f, 0.0f, -cfg.diveSpeed };
+        accel  = 6.0f;
+    }
+    else if (g_dropping)
+    {
+        // Своя «гравитация»: горизонталь гаснет, вниз разгоняемся
+        target = { g_vel.x * 0.5f, g_vel.y * 0.5f, -cfg.diveSpeed * 0.8f };
+        accel  = 1.2f;
+    }
     else
+    {
         target = fwd * (moveF * speed) + right * (moveR * speed * 0.7f) + V3{ 0, 0, moveU * cfg.verticalSpeed };
+    }
 
-    float k = 1.0f - expf(-(g_diving ? 6.0f : cfg.acceleration) * dt);
+    float k = 1.0f - expf(-accel * dt);
     g_vel = g_vel + (target - g_vel) * k;
     ENTITY::SET_ENTITY_VELOCITY(ped, g_vel.x, g_vel.y, g_vel.z);
 
     // Поворот тела: летим «рыбкой» по направлению камеры, висим — вертикально
     float curSpeed = Len(g_vel);
-    bool  moving   = !g_diving && moveF > 0.15f && curSpeed > 4.0f;
-    float pitch    = moving ? Clamp(camRot.x, -70.0f, 70.0f) : 0.0f;
+    bool  moving   = !g_diving && !g_dropping && moveF > 0.15f && curSpeed > 4.0f;
+    float pitch    = 0.0f;
+    int   anim     = ANIM_HOVER;
+    if (g_diving)        { pitch = -80.0f; anim = ANIM_BOOST; } // головой вниз
+    else if (g_dropping) { anim = ANIM_DROP; }
+    else if (moving)     { pitch = Clamp(camRot.x, -70.0f, 70.0f); anim = boost ? ANIM_BOOST : ANIM_FLY; }
     ENTITY::SET_ENTITY_ROTATION(ped, pitch, 0.0f, camRot.z, 2, TRUE);
-    PlayFlightAnim(ped, moving || g_diving ? 1 : 2);
+    PlayFlightAnim(ped, anim);
 
     // Таран: на большой скорости сносим всё на пути
     if (curSpeed > 35.0f)
@@ -288,9 +349,9 @@ static void UpdateFlight(Ped ped)
     if (GetTickCount() - g_flyStart < 500) return; // не садимся сразу после взлёта
     float h = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(ped);
     float horiz = sqrtf(g_vel.x * g_vel.x + g_vel.y * g_vel.y);
-    if (h < 1.6f && g_vel.z < -2.0f && (g_diving || horiz < 15.0f))
+    if (h < 1.6f && g_vel.z < -2.0f && (g_diving || g_dropping || horiz < 15.0f))
     {
-        bool hard = g_diving || g_vel.z < -25.0f;
+        bool hard = g_diving || g_vel.z < -20.0f;
         StopFlight(ped);
         ENTITY::SET_ENTITY_VELOCITY(ped, 0.0f, 0.0f, 0.0f);
         if (hard) Shockwave(ped);
@@ -303,7 +364,16 @@ static void UpdateFlight(Ped ped)
 
 static void UpdateGround(Ped ped, Player pl)
 {
-    if (cfg.superJump) PLAYER::SET_SUPER_JUMP_THIS_FRAME(pl);
+    if (cfg.superJump) GAMEPLAY::SET_SUPER_JUMP_THIS_FRAME(pl);
+
+    // Строго без парашюта: как только игра начинает скайдайв — перехватываем
+    // и падаем своей анимацией с супер-приземлением
+    if (cfg.disableParachute && InParachuteState(ped))
+    {
+        StartFlight(ped);
+        g_dropping = true;
+        return;
+    }
 
     // Пробел в воздухе (после прыжка) — сразу взлетаем
     if (ENTITY::IS_ENTITY_IN_AIR(ped) && KeyPressed(cfg.keyAscend) &&
@@ -314,7 +384,7 @@ static void UpdateGround(Ped ped, Player pl)
     }
 
     // Супербег
-    if (cfg.superRun && PED::IS_PED_SPRINTING(ped) && KeyDown(cfg.keyBoost) && !ENTITY::IS_ENTITY_IN_AIR(ped))
+    if (cfg.superRun && AI::IS_PED_SPRINTING(ped) && KeyDown(cfg.keyBoost) && !ENTITY::IS_ENTITY_IN_AIR(ped))
     {
         V3 f   = ToV3(ENTITY::GET_ENTITY_FORWARD_VECTOR(ped));
         V3 vel = ToV3(ENTITY::GET_ENTITY_VELOCITY(ped));
@@ -470,8 +540,9 @@ static void Update()
 
     if (KeyPressed(cfg.keyFly))
     {
-        if (g_flying) StopFlight(ped);
-        else          StartFlight(ped);
+        if (g_flying && !g_dropping) RequestStop(ped);
+        else if (g_flying)           g_dropping = false; // H во время падения — зависнуть
+        else                         StartFlight(ped);
     }
 
     if (g_flying) UpdateFlight(ped);

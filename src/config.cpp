@@ -94,8 +94,11 @@ void LoadConfig()
     cfg.heatRange    = IniFloat("HeatVision", "Range",    d.heatRange);
     cfg.heatInterval = IniInt  ("HeatVision", "Interval", d.heatInterval);
 
-    cfg.flyDict   = IniStr("Animations", "FlyDict",   d.flyDict);
+    cfg.animDict  = IniStr("Animations", "Dict",      d.animDict);
     cfg.flyAnim   = IniStr("Animations", "FlyAnim",   d.flyAnim);
-    cfg.hoverDict = IniStr("Animations", "HoverDict", d.hoverDict);
+    cfg.boostAnim = IniStr("Animations", "BoostAnim", d.boostAnim);
     cfg.hoverAnim = IniStr("Animations", "HoverAnim", d.hoverAnim);
+    cfg.dropAnim  = IniStr("Animations", "DropAnim",  d.dropAnim);
+
+    cfg.disableParachute = IniBool("Powers", "DisableParachute", d.disableParachute);
 }

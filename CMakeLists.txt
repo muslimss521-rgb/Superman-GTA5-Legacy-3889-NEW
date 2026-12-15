@@ -9,8 +9,12 @@ if(NOT MSVC)
 endif()
 
 set(SHV_SDK_DIR "${CMAKE_SOURCE_DIR}/sdk" CACHE PATH "Путь к ScriptHookV SDK")
-if(NOT EXISTS "${SHV_SDK_DIR}/inc/main.h" OR NOT EXISTS "${SHV_SDK_DIR}/lib/ScriptHookV.lib")
-    message(FATAL_ERROR "Не найден ScriptHookV SDK. Скачайте его и распакуйте inc/ и lib/ в ${SHV_SDK_DIR} (см. sdk/README.md).")
+
+# Поддерживаем обе раскладки: sdk/inc + sdk/lib и все файлы прямо в sdk/
+find_path(SHV_INC main.h PATHS "${SHV_SDK_DIR}/inc" "${SHV_SDK_DIR}" NO_DEFAULT_PATH)
+find_file(SHV_LIB ScriptHookV.lib PATHS "${SHV_SDK_DIR}/lib" "${SHV_SDK_DIR}" NO_DEFAULT_PATH)
+if(NOT SHV_INC OR NOT SHV_LIB)
+    message(FATAL_ERROR "Не найден ScriptHookV SDK (main.h и ScriptHookV.lib) в ${SHV_SDK_DIR}. См. sdk/README.md.")
 endif()
 
 add_library(SuperHeroV SHARED
@@ -19,8 +23,8 @@ add_library(SuperHeroV SHARED
     src/config.cpp
 )
 
-target_include_directories(SuperHeroV PRIVATE "${SHV_SDK_DIR}/inc")
-target_link_libraries(SuperHeroV PRIVATE "${SHV_SDK_DIR}/lib/ScriptHookV.lib")
+target_include_directories(SuperHeroV PRIVATE "${SHV_INC}")
+target_link_libraries(SuperHeroV PRIVATE "${SHV_LIB}")
 target_compile_definitions(SuperHeroV PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
 target_compile_options(SuperHeroV PRIVATE /utf-8 /W3 /permissive)
 
