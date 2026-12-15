@@ -79,7 +79,8 @@ cmake --build build --config Release
 | `flying_forward` | обычный полёт |
 | `flying_forward_super` | полёт на ускорении (Shift) и пике (K) |
 | `levitate_idle` | зависание на месте |
-| `custom_anim` | падение (вместо парашюта) |
+| `levitate_idle` | также падение вместо скайдайва |
+| `custom_anim` | не используется (можно назначить в `.ini`) |
 
 Назначение клипов меняется в `[Animations]` в `.ini`.
 

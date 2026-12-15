@@ -50,7 +50,7 @@ struct Config
     std::string flyAnim   = "flying_forward";       // обычный полёт
     std::string boostAnim = "flying_forward_super"; // полёт с ускорением и пике
     std::string hoverAnim = "levitate_idle";        // зависание
-    std::string dropAnim  = "custom_anim";          // свободное падение (вместо парашюта)
+    std::string dropAnim  = "levitate_idle";        // падение (вместо скайдайва/парашюта)
 
     bool disableParachute = true;
 };

@@ -224,6 +224,17 @@ static bool InParachuteState(Ped ped)
     return PED::GET_PED_PARACHUTE_STATE(ped) != -1 || PED::IS_PED_IN_PARACHUTE_FREE_FALL(ped);
 }
 
+// Без парашюта игра всё равно включает позу скайдайва при долгом падении.
+// Ловим падение заранее: персонаж в воздухе, высоко и летит вниз.
+static bool AboutToSkydive(Ped ped)
+{
+    if (InParachuteState(ped)) return true;
+    if (!ENTITY::IS_ENTITY_IN_AIR(ped)) return false;
+    float h  = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(ped);
+    float vz = ToV3(ENTITY::GET_ENTITY_VELOCITY(ped)).z;
+    return h > 4.0f && (vz < -6.0f || PED::IS_PED_FALLING(ped));
+}
+
 static void RemovePassive(Ped ped, Player pl)
 {
     PLAYER::SET_PLAYER_INVINCIBLE(pl, FALSE);
@@ -248,9 +259,13 @@ static void StartFlight(Ped ped)
     g_vel      = ToV3(ENTITY::GET_ENTITY_VELOCITY(ped));
 
     // Если игра уже включила скайдайв/парашют — обрываем его сразу
-    if (InParachuteState(ped)) AI::CLEAR_PED_TASKS_IMMEDIATELY(ped);
-    else                       AI::CLEAR_PED_TASKS(ped);
+    if (AboutToSkydive(ped)) AI::CLEAR_PED_TASKS_IMMEDIATELY(ped);
+    else                     AI::CLEAR_PED_TASKS(ped);
     ENTITY::SET_ENTITY_HAS_GRAVITY(ped, FALSE);
+
+    // Голова не крутится за камерой поверх анимации
+    PED::SET_PED_CAN_HEAD_IK(ped, FALSE);
+    AI::TASK_CLEAR_LOOK_AT(ped);
 
     // Взлёт с земли
     if (!ENTITY::IS_ENTITY_IN_AIR(ped))
@@ -266,6 +281,8 @@ static void StopFlight(Ped ped)
     g_curAnim  = ANIM_NONE;
     ENTITY::SET_ENTITY_HAS_GRAVITY(ped, TRUE);
     AI::CLEAR_PED_TASKS(ped);
+    AI::TASK_CLEAR_LOOK_AT(ped);
+    PED::SET_PED_CAN_HEAD_IK(ped, TRUE);
     V3 r = CamRot();
     ENTITY::SET_ENTITY_ROTATION(ped, 0.0f, 0.0f, r.z, 2, TRUE);
 }
@@ -289,6 +306,8 @@ static void UpdateFlight(Ped ped)
     // Отключаем стандартные действия, чтобы персонаж не «шагал» в воздухе
     static const int disabled[] = { 21, 22, 30, 31, 32, 33, 34, 35, 36, 44 };
     for (int c : disabled) CONTROLS::DISABLE_CONTROL_ACTION(0, c, TRUE);
+
+    PED::SET_PED_CAN_HEAD_IK(ped, FALSE);
 
     float dt = GAMEPLAY::GET_FRAME_TIME();
     V3 camRot = CamRot();
@@ -368,7 +387,7 @@ static void UpdateGround(Ped ped, Player pl)
 
     // Строго без парашюта: как только игра начинает скайдайв — перехватываем
     // и падаем своей анимацией с супер-приземлением
-    if (cfg.disableParachute && InParachuteState(ped))
+    if (cfg.disableParachute && AboutToSkydive(ped))
     {
         StartFlight(ped);
         g_dropping = true;
