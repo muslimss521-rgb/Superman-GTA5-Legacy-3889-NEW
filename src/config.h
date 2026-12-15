@@ -46,10 +46,13 @@ struct Config
     int         heatInterval = 90; // мс между выстрелами
 
     // Animations
-    std::string flyDict   = "skydive@base";
-    std::string flyAnim   = "free_idle";
-    std::string hoverDict = "swimming@base";
-    std::string hoverAnim = "idle";
+    std::string animDict  = "gtaxdevanim_2";        // файл gtaxdevanim_2.ycd
+    std::string flyAnim   = "flying_forward";       // обычный полёт
+    std::string boostAnim = "flying_forward_super"; // полёт с ускорением и пике
+    std::string hoverAnim = "levitate_idle";        // зависание
+    std::string dropAnim  = "custom_anim";          // свободное падение (вместо парашюта)
+
+    bool disableParachute = true;
 };
 
 extern Config cfg;
