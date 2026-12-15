@@ -1,0 +1,497 @@
+// SuperHero V — мод суперсил в стиле Супермена для GTA V.
+// Нативный ASI-плагин на ScriptHookV SDK (без ScriptHookVDotNet).
+
+#include "script.h"
+#include "config.h"
+
+#include <cmath>
+#include <string>
+
+// ---------------------------------------------------------------------------
+// Утилиты
+// ---------------------------------------------------------------------------
+
+struct V3
+{
+    float x, y, z;
+    V3 operator+(const V3& o) const { return { x + o.x, y + o.y, z + o.z }; }
+    V3 operator-(const V3& o) const { return { x - o.x, y - o.y, z - o.z }; }
+    V3 operator*(float k)     const { return { x * k, y * k, z * k }; }
+};
+
+static V3    ToV3(const Vector3& v) { return { v.x, v.y, v.z }; }
+static float Len(const V3& v)       { return sqrtf(v.x * v.x + v.y * v.y + v.z * v.z); }
+static float Dot(const V3& a, const V3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+static V3 Norm(const V3& v)
+{
+    float l = Len(v);
+    return l > 0.0001f ? v * (1.0f / l) : V3{ 0, 0, 0 };
+}
+static float Clamp(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
+static float Rad(float deg) { return deg * 0.01745329252f; }
+
+// Нативы SDK принимают char*, а не const char*
+static char* S(const char* s)        { return const_cast<char*>(s); }
+static char* S(const std::string& s) { return const_cast<char*>(s.c_str()); }
+
+static void Notify(const char* text)
+{
+    UI::_SET_NOTIFICATION_TEXT_ENTRY(S("STRING"));
+    UI::_ADD_TEXT_COMPONENT_STRING(S(text));
+    UI::_DRAW_NOTIFICATION(FALSE, FALSE);
+}
+
+static V3 EntityPos(Entity e) { return ToV3(ENTITY::GET_ENTITY_COORDS(e, TRUE)); }
+
+// ---------------------------------------------------------------------------
+// Клавиатура (только когда окно игры активно)
+// ---------------------------------------------------------------------------
+
+static bool g_keyCur[256];
+static bool g_keyPrev[256];
+
+static bool GameFocused()
+{
+    static HWND gameWnd = nullptr;
+    if (!gameWnd) gameWnd = FindWindowA("grcWindow", nullptr);
+    return gameWnd == nullptr || GetForegroundWindow() == gameWnd;
+}
+
+static void PollKeys()
+{
+    bool focused = GameFocused();
+    for (int i = 0; i < 256; ++i)
+    {
+        g_keyPrev[i] = g_keyCur[i];
+        g_keyCur[i]  = focused && (GetAsyncKeyState(i) & 0x8000) != 0;
+    }
+}
+
+static bool KeyDown(int vk)    { return vk > 0 && vk < 256 && g_keyCur[vk]; }
+static bool KeyPressed(int vk) { return vk > 0 && vk < 256 && g_keyCur[vk] && !g_keyPrev[vk]; }
+
+// ---------------------------------------------------------------------------
+// Камера
+// ---------------------------------------------------------------------------
+
+static V3 CamRot() { return ToV3(CAM::GET_GAMEPLAY_CAM_ROT(2)); }
+
+static V3 CamForward()
+{
+    V3 r = CamRot();
+    float p = Rad(r.x), y = Rad(r.z);
+    return { -sinf(y) * cosf(p), cosf(y) * cosf(p), sinf(p) };
+}
+
+static V3 CamRight()
+{
+    float y = Rad(CamRot().z);
+    return { cosf(y), sinf(y), 0.0f };
+}
+
+// ---------------------------------------------------------------------------
+// Состояние
+// ---------------------------------------------------------------------------
+
+static bool  g_enabled   = true;
+static bool  g_flying    = false;
+static bool  g_diving    = false;
+static V3    g_vel       = { 0, 0, 0 };
+static int   g_curAnim   = 0;     // 0 — нет, 1 — полёт, 2 — зависание
+static DWORD g_lastShot  = 0;
+static DWORD g_flyStart  = 0;
+
+static int g_entBuf[1024];
+
+// ---------------------------------------------------------------------------
+// Анимации
+// ---------------------------------------------------------------------------
+
+static bool EnsureAnimDict(const std::string& dict)
+{
+    if (STREAMING::HAS_ANIM_DICT_LOADED(S(dict))) return true;
+    STREAMING::REQUEST_ANIM_DICT(S(dict));
+    return false; // догрузится в следующих кадрах
+}
+
+static void PlayFlightAnim(Ped ped, int which)
+{
+    const std::string& dict = (which == 1) ? cfg.flyDict : cfg.hoverDict;
+    const std::string& name = (which == 1) ? cfg.flyAnim : cfg.hoverAnim;
+
+    if (g_curAnim == which && ENTITY::IS_ENTITY_PLAYING_ANIM(ped, S(dict), S(name), 3))
+        return;
+    if (!EnsureAnimDict(dict))
+        return;
+
+    AI::TASK_PLAY_ANIM(ped, S(dict), S(name), 4.0f, -4.0f, -1, 1, 0.0f, FALSE, FALSE, FALSE);
+    g_curAnim = which;
+}
+
+// ---------------------------------------------------------------------------
+// Физика: толкаем людей и машины
+// ---------------------------------------------------------------------------
+
+static void PushPed(Ped target, const V3& dir, float force)
+{
+    PED::SET_PED_TO_RAGDOLL(target, 4000, 4000, 0, FALSE, FALSE, FALSE);
+    ENTITY::APPLY_FORCE_TO_ENTITY(target, 1, dir.x * force, dir.y * force, dir.z * force,
+                                  0.0f, 0.0f, 0.0f, 0, FALSE, TRUE, TRUE, FALSE, TRUE);
+}
+
+static void PushVehicle(Vehicle veh, const V3& dir, float speed)
+{
+    V3 cur = ToV3(ENTITY::GET_ENTITY_VELOCITY(veh));
+    V3 nv  = cur + dir * speed;
+    ENTITY::SET_ENTITY_VELOCITY(veh, nv.x, nv.y, nv.z);
+}
+
+// Всё в радиусе отлетает от center; bias добавляет направление (например, по ходу полёта)
+static void PushAround(Ped self, const V3& center, float radius, float force, const V3& bias, float lift)
+{
+    int n = worldGetAllPeds(g_entBuf, 1024);
+    for (int i = 0; i < n; ++i)
+    {
+        Ped p = g_entBuf[i];
+        if (p == self || PED::IS_PED_IN_ANY_VEHICLE(p, FALSE)) continue;
+        V3 d = EntityPos(p) - center;
+        float dist = Len(d);
+        if (dist > radius) continue;
+        V3 dir = Norm(Norm(d) + bias);
+        dir.z += lift;
+        PushPed(p, Norm(dir), force * (1.0f - dist / radius * 0.6f));
+    }
+
+    n = worldGetAllVehicles(g_entBuf, 1024);
+    Vehicle own = PED::GET_VEHICLE_PED_IS_IN(self, TRUE);
+    for (int i = 0; i < n; ++i)
+    {
+        Vehicle v = g_entBuf[i];
+        if (v == own && PED::IS_PED_IN_VEHICLE(self, v, FALSE)) continue;
+        V3 d = EntityPos(v) - center;
+        float dist = Len(d);
+        if (dist > radius) continue;
+        V3 dir = Norm(Norm(d) + bias);
+        dir.z += lift;
+        PushVehicle(v, Norm(dir), force * 0.6f * (1.0f - dist / radius * 0.6f));
+    }
+}
+
+static void Shockwave(Ped ped)
+{
+    V3 p = EntityPos(ped);
+    // Невидимый взрыв без урона: звук + тряска камеры
+    FIRE::ADD_EXPLOSION(p.x, p.y, p.z - 1.0f, 2, 0.0f, TRUE, TRUE, 1.5f);
+    CAM::SHAKE_GAMEPLAY_CAM(S("LARGE_EXPLOSION_SHAKE"), 0.6f);
+    PushAround(ped, p, cfg.shockwaveRadius, cfg.shockwaveForce, { 0, 0, 0 }, 0.6f);
+}
+
+// ---------------------------------------------------------------------------
+// Пассивные способности
+// ---------------------------------------------------------------------------
+
+static void ApplyPassive(Ped ped, Player pl)
+{
+    PLAYER::SET_PLAYER_INVINCIBLE(pl, TRUE);
+    ENTITY::SET_ENTITY_INVINCIBLE(ped, TRUE);
+    PED::SET_PED_CAN_RAGDOLL(ped, FALSE);
+    PED::SET_PED_CAN_RAGDOLL_FROM_PLAYER_IMPACT(ped, FALSE);
+    PLAYER::SET_PLAYER_MELEE_WEAPON_DAMAGE_MODIFIER(pl, cfg.meleeMultiplier);
+    PLAYER::SET_RUN_SPRINT_MULTIPLIER_FOR_PLAYER(pl, 1.49f);
+}
+
+static void RemovePassive(Ped ped, Player pl)
+{
+    PLAYER::SET_PLAYER_INVINCIBLE(pl, FALSE);
+    ENTITY::SET_ENTITY_INVINCIBLE(ped, FALSE);
+    PED::SET_PED_CAN_RAGDOLL(ped, TRUE);
+    PED::SET_PED_CAN_RAGDOLL_FROM_PLAYER_IMPACT(ped, TRUE);
+    PLAYER::SET_PLAYER_MELEE_WEAPON_DAMAGE_MODIFIER(pl, 1.0f);
+    PLAYER::SET_RUN_SPRINT_MULTIPLIER_FOR_PLAYER(pl, 1.0f);
+}
+
+// ---------------------------------------------------------------------------
+// Полёт
+// ---------------------------------------------------------------------------
+
+static void StartFlight(Ped ped)
+{
+    g_flying   = true;
+    g_diving   = false;
+    g_curAnim  = 0;
+    g_flyStart = GetTickCount();
+    g_vel      = ToV3(ENTITY::GET_ENTITY_VELOCITY(ped));
+
+    AI::CLEAR_PED_TASKS(ped);
+    ENTITY::SET_ENTITY_HAS_GRAVITY(ped, FALSE);
+
+    // Взлёт с земли
+    if (!ENTITY::IS_ENTITY_IN_AIR(ped))
+        g_vel.z = 12.0f;
+}
+
+static void StopFlight(Ped ped)
+{
+    if (!g_flying) return;
+    g_flying  = false;
+    g_diving  = false;
+    g_curAnim = 0;
+    ENTITY::SET_ENTITY_HAS_GRAVITY(ped, TRUE);
+    AI::CLEAR_PED_TASKS(ped);
+    V3 r = CamRot();
+    ENTITY::SET_ENTITY_ROTATION(ped, 0.0f, 0.0f, r.z, 2, TRUE);
+}
+
+static void UpdateFlight(Ped ped)
+{
+    // Отключаем стандартные действия, чтобы персонаж не «шагал» в воздухе
+    static const int disabled[] = { 21, 22, 30, 31, 32, 33, 34, 35, 36, 44 };
+    for (int c : disabled) CONTROLS::DISABLE_CONTROL_ACTION(0, c, TRUE);
+
+    float dt = GAMEPLAY::GET_FRAME_TIME();
+    V3 camRot = CamRot();
+    V3 fwd    = CamForward();
+    V3 right  = CamRight();
+
+    // WASD / левый стик
+    float moveF = -CONTROLS::GET_DISABLED_CONTROL_NORMAL(0, 31);
+    float moveR =  CONTROLS::GET_DISABLED_CONTROL_NORMAL(0, 30);
+    float moveU = (KeyDown(cfg.keyAscend) ? 1.0f : 0.0f) - (KeyDown(cfg.keyDescend) ? 1.0f : 0.0f);
+
+    bool  boost = KeyDown(cfg.keyBoost);
+    float speed = boost ? cfg.boostSpeed : cfg.flySpeed;
+
+    if (KeyPressed(cfg.keyGroundPound)) g_diving = true;
+
+    V3 target;
+    if (g_diving)
+        target = { 0.0f, 0.0f, -cfg.diveSpeed };
+    else
+        target = fwd * (moveF * speed) + right * (moveR * speed * 0.7f) + V3{ 0, 0, moveU * cfg.verticalSpeed };
+
+    float k = 1.0f - expf(-(g_diving ? 6.0f : cfg.acceleration) * dt);
+    g_vel = g_vel + (target - g_vel) * k;
+    ENTITY::SET_ENTITY_VELOCITY(ped, g_vel.x, g_vel.y, g_vel.z);
+
+    // Поворот тела: летим «рыбкой» по направлению камеры, висим — вертикально
+    float curSpeed = Len(g_vel);
+    bool  moving   = !g_diving && moveF > 0.15f && curSpeed > 4.0f;
+    float pitch    = moving ? Clamp(camRot.x, -70.0f, 70.0f) : 0.0f;
+    ENTITY::SET_ENTITY_ROTATION(ped, pitch, 0.0f, camRot.z, 2, TRUE);
+    PlayFlightAnim(ped, moving || g_diving ? 1 : 2);
+
+    // Таран: на большой скорости сносим всё на пути
+    if (curSpeed > 35.0f)
+        PushAround(ped, EntityPos(ped), 4.0f, cfg.ramForce, Norm(g_vel), 0.3f);
+
+    // Приземление
+    if (GetTickCount() - g_flyStart < 500) return; // не садимся сразу после взлёта
+    float h = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(ped);
+    float horiz = sqrtf(g_vel.x * g_vel.x + g_vel.y * g_vel.y);
+    if (h < 1.6f && g_vel.z < -2.0f && (g_diving || horiz < 15.0f))
+    {
+        bool hard = g_diving || g_vel.z < -25.0f;
+        StopFlight(ped);
+        ENTITY::SET_ENTITY_VELOCITY(ped, 0.0f, 0.0f, 0.0f);
+        if (hard) Shockwave(ped);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Способности на земле
+// ---------------------------------------------------------------------------
+
+static void UpdateGround(Ped ped, Player pl)
+{
+    if (cfg.superJump) PLAYER::SET_SUPER_JUMP_THIS_FRAME(pl);
+
+    // Пробел в воздухе (после прыжка) — сразу взлетаем
+    if (ENTITY::IS_ENTITY_IN_AIR(ped) && KeyPressed(cfg.keyAscend) &&
+        ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(ped) > 2.0f)
+    {
+        StartFlight(ped);
+        return;
+    }
+
+    // Супербег
+    if (cfg.superRun && PED::IS_PED_SPRINTING(ped) && KeyDown(cfg.keyBoost) && !ENTITY::IS_ENTITY_IN_AIR(ped))
+    {
+        V3 f   = ToV3(ENTITY::GET_ENTITY_FORWARD_VECTOR(ped));
+        V3 vel = ToV3(ENTITY::GET_ENTITY_VELOCITY(ped));
+        ENTITY::SET_ENTITY_VELOCITY(ped, f.x * cfg.superRunSpeed, f.y * cfg.superRunSpeed, vel.z);
+        PushAround(ped, EntityPos(ped), 2.5f, cfg.ramForce * 0.7f, f, 0.3f);
+    }
+}
+
+// Суперудар: кого ударили кулаком — улетает
+static void UpdatePunch(Ped ped)
+{
+    V3 me = EntityPos(ped);
+
+    int n = worldGetAllPeds(g_entBuf, 1024);
+    for (int i = 0; i < n; ++i)
+    {
+        Ped p = g_entBuf[i];
+        if (p == ped) continue;
+        V3 d = EntityPos(p) - me;
+        if (Len(d) > 3.0f) continue;
+        if (ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(p, ped, TRUE))
+        {
+            V3 dir = Norm(Norm(d) + V3{ 0, 0, 0.4f });
+            PushPed(p, dir, cfg.punchForce);
+            ENTITY::CLEAR_ENTITY_LAST_DAMAGE_ENTITY(p);
+        }
+    }
+
+    n = worldGetAllVehicles(g_entBuf, 1024);
+    for (int i = 0; i < n; ++i)
+    {
+        Vehicle v = g_entBuf[i];
+        V3 d = EntityPos(v) - me;
+        if (Len(d) > 4.5f) continue;
+        if (ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(v, ped, TRUE))
+        {
+            V3 dir = Norm(Norm(d) + V3{ 0, 0, 0.3f });
+            PushVehicle(v, dir, cfg.punchForce * 0.5f);
+            ENTITY::CLEAR_ENTITY_LAST_DAMAGE_ENTITY(v);
+        }
+    }
+}
+
+// Бросок ближайшей машины туда, куда смотрит камера
+static void ThrowVehicle(Ped ped)
+{
+    V3 me  = EntityPos(ped);
+    V3 fwd = ToV3(ENTITY::GET_ENTITY_FORWARD_VECTOR(ped));
+
+    Vehicle best = 0;
+    float   bestDist = 8.0f;
+    int n = worldGetAllVehicles(g_entBuf, 1024);
+    for (int i = 0; i < n; ++i)
+    {
+        V3 d = EntityPos(g_entBuf[i]) - me;
+        float dist = Len(d);
+        if (dist < bestDist && Dot(Norm(d), fwd) > 0.2f)
+        {
+            best = g_entBuf[i];
+            bestDist = dist;
+        }
+    }
+    if (!best) return;
+
+    V3 dir = Norm(CamForward() + V3{ 0, 0, 0.25f });
+    V3 v   = dir * cfg.throwSpeed;
+    ENTITY::SET_ENTITY_VELOCITY(best, v.x, v.y, v.z);
+    CAM::SHAKE_GAMEPLAY_CAM(S("SMALL_EXPLOSION_SHAKE"), 0.3f);
+}
+
+// ---------------------------------------------------------------------------
+// Тепловое зрение
+// ---------------------------------------------------------------------------
+
+static void UpdateHeatVision(Ped ped)
+{
+    if (!KeyDown(cfg.keyHeatVision)) return;
+
+    Hash weapon = GAMEPLAY::GET_HASH_KEY(S(cfg.heatWeapon));
+    if (!WEAPON::HAS_WEAPON_ASSET_LOADED(weapon))
+        WEAPON::REQUEST_WEAPON_ASSET(weapon, 31, 0);
+
+    V3 dir   = CamForward();
+    V3 right = CamRight();
+    V3 cam   = ToV3(CAM::GET_GAMEPLAY_CAM_COORD());
+    V3 aim   = cam + dir * cfg.heatRange;
+
+    if (!g_flying)
+        ENTITY::SET_ENTITY_HEADING(ped, CamRot().z);
+
+    // 31086 — кость головы (SKEL_Head)
+    V3 head = ToV3(PED::GET_PED_BONE_COORDS(ped, 31086, 0.0f, 0.0f, 0.0f));
+    head.z += 0.06f;
+    V3 eyeL = head + right * -0.035f + dir * 0.12f;
+    V3 eyeR = head + right *  0.035f + dir * 0.12f;
+
+    GRAPHICS::DRAW_LINE(eyeL.x, eyeL.y, eyeL.z, aim.x, aim.y, aim.z, 255, 30, 0, 255);
+    GRAPHICS::DRAW_LINE(eyeR.x, eyeR.y, eyeR.z, aim.x, aim.y, aim.z, 255, 30, 0, 255);
+    GRAPHICS::DRAW_LIGHT_WITH_RANGE(head.x + dir.x * 0.3f, head.y + dir.y * 0.3f, head.z + dir.z * 0.3f,
+                                    255, 40, 0, 2.0f, 6.0f);
+
+    DWORD now = GetTickCount();
+    if (now - g_lastShot >= (DWORD)cfg.heatInterval && WEAPON::HAS_WEAPON_ASSET_LOADED(weapon))
+    {
+        V3 from = head + dir * 1.5f; // чуть впереди, чтобы не попасть в себя
+        GAMEPLAY::SHOOT_SINGLE_BULLET_BETWEEN_COORDS(from.x, from.y, from.z, aim.x, aim.y, aim.z,
+                                                     cfg.heatDamage, TRUE, weapon, ped, TRUE, TRUE, 2000.0f);
+        g_lastShot = now;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Главный цикл
+// ---------------------------------------------------------------------------
+
+static void Update()
+{
+    PollKeys();
+
+    Ped    ped = PLAYER::PLAYER_PED_ID();
+    Player pl  = PLAYER::PLAYER_ID();
+
+    if (KeyPressed(cfg.keyToggleMod))
+    {
+        g_enabled = !g_enabled;
+        if (g_enabled)
+        {
+            LoadConfig(); // правки в .ini подхватываются без перезапуска
+            Notify("~b~SuperHero V~s~: силы ~g~включены");
+        }
+        else
+        {
+            StopFlight(ped);
+            RemovePassive(ped, pl);
+            Notify("~b~SuperHero V~s~: силы ~r~выключены");
+        }
+    }
+    if (!g_enabled) return;
+
+    if (!ENTITY::DOES_ENTITY_EXIST(ped) || ENTITY::IS_ENTITY_DEAD(ped))
+    {
+        g_flying = false;
+        return;
+    }
+
+    ApplyPassive(ped, pl);
+
+    if (PED::IS_PED_IN_ANY_VEHICLE(ped, FALSE))
+    {
+        StopFlight(ped);
+        return;
+    }
+
+    if (KeyPressed(cfg.keyFly))
+    {
+        if (g_flying) StopFlight(ped);
+        else          StartFlight(ped);
+    }
+
+    if (g_flying) UpdateFlight(ped);
+    else          UpdateGround(ped, pl);
+
+    UpdateHeatVision(ped);
+    UpdatePunch(ped);
+
+    if (KeyPressed(cfg.keyThrow)) ThrowVehicle(ped);
+}
+
+void ScriptMain()
+{
+    LoadConfig();
+    g_enabled = cfg.enabledOnStart;
+    if (g_enabled) Notify("~b~SuperHero V~s~ загружен. ~y~F7~s~ — вкл/выкл, ~y~H~s~ — полёт");
+
+    while (true)
+    {
+        Update();
+        scriptWait(0);
+    }
+}
