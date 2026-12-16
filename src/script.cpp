@@ -126,8 +126,16 @@ static void PlayFlightAnim(Ped ped, int which)
     if (which == ANIM_BOOST) name = &cfg.boostAnim;
     if (which == ANIM_DROP)  name = &cfg.dropAnim;
 
-    if (g_curAnim == which && ENTITY::IS_ENTITY_PLAYING_ANIM(ped, S(cfg.animDict), S(*name), 3))
-        return;
+    static int missing = 0;
+    if (g_curAnim == which)
+    {
+        if (ENTITY::IS_ENTITY_PLAYING_ANIM(ped, S(cfg.animDict), S(*name), 3)) { missing = 0; return; }
+        // Анимацию что-то перебило (обычно поза падения) — сбрасываем задачи
+        if (++missing < 3) return;
+        AI::CLEAR_PED_TASKS_IMMEDIATELY(ped);
+        missing   = 0;
+        g_curAnim = ANIM_NONE;
+    }
     if (!EnsureAnimDict(cfg.animDict))
         return;
 
@@ -347,7 +355,30 @@ static void UpdateFlight(Ped ped)
 
     float k = 1.0f - expf(-accel * dt);
     g_vel = g_vel + (target - g_vel) * k;
-    ENTITY::SET_ENTITY_VELOCITY(ped, g_vel.x, g_vel.y, g_vel.z);
+
+    // Если игра всё же включила скайдайв — обрываем его в тот же кадр
+    if (InParachuteState(ped))
+    {
+        AI::CLEAR_PED_TASKS_IMMEDIATELY(ped);
+        g_curAnim = ANIM_NONE;
+    }
+
+    // Скайдайв включается, когда игра видит быстрое падение.
+    // Поэтому при движении вниз двигаем персонажа сами, а скорость для игры = 0.
+    bool manualMove = g_diving || g_dropping || g_vel.z < -8.0f;
+    if (manualMove)
+    {
+        V3 p    = EntityPos(ped);
+        V3 step = g_vel * dt;
+        float hNow = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(ped);
+        if (hNow + step.z < 1.0f) step.z = 1.0f - hNow; // не проваливаемся под землю
+        ENTITY::SET_ENTITY_VELOCITY(ped, 0.0f, 0.0f, 0.0f);
+        ENTITY::SET_ENTITY_COORDS_NO_OFFSET(ped, p.x + step.x, p.y + step.y, p.z + step.z, FALSE, FALSE, FALSE);
+    }
+    else
+    {
+        ENTITY::SET_ENTITY_VELOCITY(ped, g_vel.x, g_vel.y, g_vel.z);
+    }
 
     // Поворот тела: летим «рыбкой» по направлению камеры, висим — вертикально
     float curSpeed = Len(g_vel);
