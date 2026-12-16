@@ -222,8 +222,8 @@ static void ApplyPassive(Ped ped, Player pl)
     if (cfg.disableParachute)
     {
         // Парашют отключён полностью: забираем его и блокируем кнопки раскрытия
-        if (WEAPON::HAS_PED_GOT_WEAPON(ped, PARACHUTE_HASH, FALSE))
-            WEAPON::REMOVE_WEAPON_FROM_PED(ped, PARACHUTE_HASH);
+        // Убираем каждый кадр: тренеры и миссии могут выдавать парашют снова
+        WEAPON::REMOVE_WEAPON_FROM_PED(ped, PARACHUTE_HASH);
         PLAYER::SET_AUTO_GIVE_PARACHUTE_WHEN_ENTER_PLANE(pl, FALSE);
         CONTROLS::DISABLE_CONTROL_ACTION(0, 144, TRUE); // ParachuteDeploy
         CONTROLS::DISABLE_CONTROL_ACTION(0, 145, TRUE); // ParachuteDetach
@@ -244,7 +244,62 @@ static bool AboutToSkydive(Ped ped)
     if (!ENTITY::IS_ENTITY_IN_AIR(ped)) return false;
     float h  = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(ped);
     float vz = ToV3(ENTITY::GET_ENTITY_VELOCITY(ped)).z;
-    return h > 4.0f && (vz < -6.0f || PED::IS_PED_FALLING(ped));
+    // Перехватываем сразу, как только персонаж начал опускаться с высоты:
+    // при прыжке с обрыва игра включает скайдайв почти мгновенно
+    return h > 3.0f && (vz < -1.0f || PED::IS_PED_FALLING(ped));
+}
+
+// ---------------------------------------------------------------------------
+// «Якорь»: невидимый объект, к которому крепится персонаж во время падения.
+// Прикреплённый персонаж для игры не падает, поэтому скайдайв не включается вообще.
+// ---------------------------------------------------------------------------
+
+static Object g_anchor = 0;
+
+static bool AnchorActive(Ped ped)
+{
+    return g_anchor && ENTITY::DOES_ENTITY_EXIST(g_anchor) && ENTITY::IS_ENTITY_ATTACHED(ped);
+}
+
+static bool AttachToAnchor(Ped ped)
+{
+    if (AnchorActive(ped)) return true;
+
+    Hash model = GAMEPLAY::GET_HASH_KEY(S("prop_golf_ball"));
+    STREAMING::REQUEST_MODEL(model);
+    DWORD t0 = GetTickCount();
+    while (!STREAMING::HAS_MODEL_LOADED(model) && GetTickCount() - t0 < 1000)
+        scriptWait(0);
+    if (!STREAMING::HAS_MODEL_LOADED(model)) return false;
+
+    V3 p = EntityPos(ped);
+    if (!g_anchor || !ENTITY::DOES_ENTITY_EXIST(g_anchor))
+        g_anchor = OBJECT::CREATE_OBJECT(model, p.x, p.y, p.z, FALSE, FALSE, FALSE);
+    STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED(model);
+    if (!g_anchor) return false;
+
+    ENTITY::SET_ENTITY_VISIBLE(g_anchor, FALSE, FALSE);
+    ENTITY::SET_ENTITY_COLLISION(g_anchor, FALSE, FALSE);
+    ENTITY::FREEZE_ENTITY_POSITION(g_anchor, TRUE);
+    ENTITY::SET_ENTITY_COORDS_NO_OFFSET(g_anchor, p.x, p.y, p.z, FALSE, FALSE, FALSE);
+
+    AI::CLEAR_PED_TASKS_IMMEDIATELY(ped); // обрываем скайдайв, если он уже начался
+    ENTITY::ATTACH_ENTITY_TO_ENTITY(ped, g_anchor, 0, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                    FALSE, FALSE, FALSE, FALSE, 2, TRUE);
+    g_curAnim = ANIM_NONE;
+    return true;
+}
+
+static void DetachFromAnchor(Ped ped)
+{
+    if (ENTITY::IS_ENTITY_ATTACHED(ped))
+        ENTITY::DETACH_ENTITY(ped, TRUE, TRUE);
+    if (g_anchor && ENTITY::DOES_ENTITY_EXIST(g_anchor))
+    {
+        ENTITY::SET_ENTITY_AS_MISSION_ENTITY(g_anchor, TRUE, TRUE);
+        OBJECT::DELETE_OBJECT(&g_anchor);
+    }
+    g_anchor = 0;
 }
 
 static void RemovePassive(Ped ped, Player pl)
@@ -285,6 +340,7 @@ static void StartFlight(Ped ped)
 static void StopFlight(Ped ped)
 {
     if (!g_flying) return;
+    DetachFromAnchor(ped);
     g_flying   = false;
     g_diving   = false;
     g_dropping = false;
@@ -376,17 +432,17 @@ static void UpdateFlight(Ped ped)
     // Скайдайв включается, когда игра видит быстрое падение.
     // Поэтому при движении вниз двигаем персонажа сами, а скорость для игры = 0.
     bool manualMove = g_diving || g_dropping || g_vel.z < -8.0f;
-    if (manualMove)
+    if (manualMove && AttachToAnchor(ped))
     {
-        V3 p    = EntityPos(ped);
+        V3 p    = ToV3(ENTITY::GET_ENTITY_COORDS(g_anchor, TRUE));
         V3 step = g_vel * dt;
         float hNow = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(ped);
         if (hNow + step.z < 1.0f) step.z = 1.0f - hNow; // не проваливаемся под землю
-        ENTITY::SET_ENTITY_VELOCITY(ped, 0.0f, 0.0f, 0.0f);
-        ENTITY::SET_ENTITY_COORDS_NO_OFFSET(ped, p.x + step.x, p.y + step.y, p.z + step.z, FALSE, FALSE, FALSE);
+        ENTITY::SET_ENTITY_COORDS_NO_OFFSET(g_anchor, p.x + step.x, p.y + step.y, p.z + step.z, FALSE, FALSE, FALSE);
     }
     else
     {
+        if (AnchorActive(ped)) { DetachFromAnchor(ped); g_curAnim = ANIM_NONE; }
         ENTITY::SET_ENTITY_VELOCITY(ped, g_vel.x, g_vel.y, g_vel.z);
     }
 
@@ -398,7 +454,7 @@ static void UpdateFlight(Ped ped)
     if (g_diving)        { pitch = -80.0f; anim = ANIM_BOOST; } // головой вниз
     else if (g_dropping) { anim = ANIM_DROP; }
     else if (moving)     { pitch = Clamp(camRot.x, -70.0f, 70.0f); anim = boost ? ANIM_BOOST : ANIM_FLY; }
-    ENTITY::SET_ENTITY_ROTATION(ped, pitch, 0.0f, camRot.z, 2, TRUE);
+    ENTITY::SET_ENTITY_ROTATION(AnchorActive(ped) ? g_anchor : ped, pitch, 0.0f, camRot.z, 2, TRUE);
     PlayFlightAnim(ped, anim);
     FixHead(ped, (moving || g_diving) && curSpeed > 1.0f ? Norm(g_vel) : CamForward());
 
@@ -587,6 +643,7 @@ static void Update()
 
     if (!ENTITY::DOES_ENTITY_EXIST(ped) || ENTITY::IS_ENTITY_DEAD(ped))
     {
+        if (g_flying) DetachFromAnchor(ped);
         g_flying = false;
         return;
     }
