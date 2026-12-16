@@ -126,15 +126,19 @@ static void PlayFlightAnim(Ped ped, int which)
     if (which == ANIM_BOOST) name = &cfg.boostAnim;
     if (which == ANIM_DROP)  name = &cfg.dropAnim;
 
-    static int missing = 0;
+    static int   missing   = 0;
+    static DWORD lastReset = 0;
     if (g_curAnim == which)
     {
         if (ENTITY::IS_ENTITY_PLAYING_ANIM(ped, S(cfg.animDict), S(*name), 3)) { missing = 0; return; }
-        // Анимацию что-то перебило (обычно поза падения) — сбрасываем задачи
-        if (++missing < 3) return;
-        AI::CLEAR_PED_TASKS_IMMEDIATELY(ped);
-        missing   = 0;
-        g_curAnim = ANIM_NONE;
+        // Анимацию что-то перебило надолго — один раз сбрасываем и сразу включаем снова
+        if (++missing < 15) return;
+        missing = 0;
+        if (GetTickCount() - lastReset > 1000)
+        {
+            AI::CLEAR_PED_TASKS_IMMEDIATELY(ped);
+            lastReset = GetTickCount();
+        }
     }
     if (!EnsureAnimDict(cfg.animDict))
         return;
@@ -271,9 +275,7 @@ static void StartFlight(Ped ped)
     else                     AI::CLEAR_PED_TASKS(ped);
     ENTITY::SET_ENTITY_HAS_GRAVITY(ped, FALSE);
 
-    // Голова не крутится за камерой поверх анимации
-    PED::SET_PED_CAN_HEAD_IK(ped, FALSE);
-    AI::TASK_CLEAR_LOOK_AT(ped);
+    PED::SET_PED_CAN_HEAD_IK(ped, TRUE);
 
     // Взлёт с земли
     if (!ENTITY::IS_ENTITY_IN_AIR(ped))
@@ -295,6 +297,23 @@ static void StopFlight(Ped ped)
     ENTITY::SET_ENTITY_ROTATION(ped, 0.0f, 0.0f, r.z, 2, TRUE);
 }
 
+// Анимация из .ycd поворачивает голову вбок. Поверх неё включаем «взгляд»
+// персонажа вперёд — игра доворачивает голову в нужную сторону.
+static void FixHead(Ped ped, V3 dir)
+{
+    if (!cfg.headFix) return;
+    static DWORD last = 0;
+    DWORD now = GetTickCount();
+    if (now - last < 250) return;
+    last = now;
+
+    dir.z = Clamp(dir.z, -0.5f, 0.5f);
+    V3 head   = ToV3(PED::GET_PED_BONE_COORDS(ped, 31086, 0.0f, 0.0f, 0.0f));
+    V3 target = head + Norm(dir) * 15.0f;
+    PED::SET_PED_CAN_HEAD_IK(ped, TRUE);
+    AI::TASK_LOOK_AT_COORD(ped, target.x, target.y, target.z, 1000.0f, 0, 3);
+}
+
 // H в воздухе: высоко — падаем своей анимацией (без парашюта), низко — просто встаём
 static void RequestStop(Ped ped)
 {
@@ -314,8 +333,6 @@ static void UpdateFlight(Ped ped)
     // Отключаем стандартные действия, чтобы персонаж не «шагал» в воздухе
     static const int disabled[] = { 21, 22, 30, 31, 32, 33, 34, 35, 36, 44 };
     for (int c : disabled) CONTROLS::DISABLE_CONTROL_ACTION(0, c, TRUE);
-
-    PED::SET_PED_CAN_HEAD_IK(ped, FALSE);
 
     float dt = GAMEPLAY::GET_FRAME_TIME();
     V3 camRot = CamRot();
@@ -356,13 +373,6 @@ static void UpdateFlight(Ped ped)
     float k = 1.0f - expf(-accel * dt);
     g_vel = g_vel + (target - g_vel) * k;
 
-    // Если игра всё же включила скайдайв — обрываем его в тот же кадр
-    if (InParachuteState(ped))
-    {
-        AI::CLEAR_PED_TASKS_IMMEDIATELY(ped);
-        g_curAnim = ANIM_NONE;
-    }
-
     // Скайдайв включается, когда игра видит быстрое падение.
     // Поэтому при движении вниз двигаем персонажа сами, а скорость для игры = 0.
     bool manualMove = g_diving || g_dropping || g_vel.z < -8.0f;
@@ -390,6 +400,7 @@ static void UpdateFlight(Ped ped)
     else if (moving)     { pitch = Clamp(camRot.x, -70.0f, 70.0f); anim = boost ? ANIM_BOOST : ANIM_FLY; }
     ENTITY::SET_ENTITY_ROTATION(ped, pitch, 0.0f, camRot.z, 2, TRUE);
     PlayFlightAnim(ped, anim);
+    FixHead(ped, (moving || g_diving) && curSpeed > 1.0f ? Norm(g_vel) : CamForward());
 
     // Таран: на большой скорости сносим всё на пути
     if (curSpeed > 35.0f)
