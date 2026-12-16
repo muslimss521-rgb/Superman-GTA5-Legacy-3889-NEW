@@ -35,7 +35,7 @@ static float Rad(float deg) { return deg * 0.01745329252f; }
 static char* S(const char* s)        { return const_cast<char*>(s); }
 static char* S(const std::string& s) { return const_cast<char*>(s.c_str()); }
 
-#define SHV_VERSION "v7"
+#define SHV_VERSION "v8"
 
 static void Notify(const char* text)
 {
@@ -146,8 +146,13 @@ static void PlayFlightAnim(Ped ped, int which)
     if (!EnsureAnimDict(cfg.animDict))
         return;
 
-    // флаг 1 — зациклить
-    AI::TASK_PLAY_ANIM(ped, S(cfg.animDict), S(*name), 4.0f, -4.0f, -1, 1, 0.0f, FALSE, FALSE, FALSE);
+    // Флаги (AnimFlags в .ini), по умолчанию 2057 = 1 + 8 + 2048:
+    //   1    — зациклить
+    //   8    — анимацию нельзя прервать (игра не перебьёт её позой падения/парашюта)
+    //   2048 — анимация игнорирует гравитацию
+    // AnimLock=1 — не даёт анимации сдвигать персонажа (фиксирует его на месте)
+    BOOL lock = cfg.animLock ? TRUE : FALSE;
+    AI::TASK_PLAY_ANIM(ped, S(cfg.animDict), S(*name), 8.0f, -8.0f, -1, cfg.animFlags, 0.0f, lock, lock, lock);
     g_curAnim = which;
 }
 
@@ -349,7 +354,11 @@ static void StopFlight(Ped ped)
     g_dropping = false;
     g_curAnim  = ANIM_NONE;
     ENTITY::SET_ENTITY_HAS_GRAVITY(ped, TRUE);
-    AI::CLEAR_PED_TASKS(ped);
+    // Анимация «непрерываемая», поэтому снимаем её явно и сразу
+    const std::string* clips[] = { &cfg.flyAnim, &cfg.boostAnim, &cfg.hoverAnim, &cfg.dropAnim };
+    for (const std::string* c : clips)
+        AI::STOP_ANIM_TASK(ped, S(cfg.animDict), S(*c), -8.0f);
+    AI::CLEAR_PED_TASKS_IMMEDIATELY(ped);
     AI::TASK_CLEAR_LOOK_AT(ped);
     PED::SET_PED_CAN_HEAD_IK(ped, TRUE);
     V3 r = CamRot();

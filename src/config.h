@@ -54,6 +54,8 @@ struct Config
     std::string dropAnim  = "levitate_idle";        // падение (вместо скайдайва/парашюта)
 
     bool disableParachute = true;
+    int  animFlags        = 1 | 8 | 2048;
+    bool animLock         = true;
     bool headFix          = true; // поворачивать голову вперёд в полёте
 };
 
