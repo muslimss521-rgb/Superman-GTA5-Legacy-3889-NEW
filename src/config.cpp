@@ -103,4 +103,6 @@ void LoadConfig()
 
     cfg.disableParachute = IniBool("Powers", "DisableParachute", d.disableParachute);
     cfg.headFix          = IniBool("Animations", "HeadFix", d.headFix);
+    cfg.animFlags        = IniInt ("Animations", "AnimFlags", d.animFlags);
+    cfg.animLock         = IniBool("Animations", "AnimLock",  d.animLock);
 }
