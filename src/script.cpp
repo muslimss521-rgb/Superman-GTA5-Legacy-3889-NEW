@@ -5,6 +5,7 @@
 #include "config.h"
 
 #include <cmath>
+#include <cstdio>
 #include <string>
 
 // ---------------------------------------------------------------------------
@@ -33,6 +34,8 @@ static float Rad(float deg) { return deg * 0.01745329252f; }
 // Нативы SDK принимают char*, а не const char*
 static char* S(const char* s)        { return const_cast<char*>(s); }
 static char* S(const std::string& s) { return const_cast<char*>(s.c_str()); }
+
+#define SHV_VERSION "v7"
 
 static void Notify(const char* text)
 {
@@ -617,6 +620,41 @@ static void UpdateHeatVision(Ped ped)
 // Главный цикл
 // ---------------------------------------------------------------------------
 
+// Отладка (F8): показывает, что мод сейчас делает с персонажем
+static bool g_debug = false;
+
+static void DrawLine2D(float y, const char* text)
+{
+    UI::SET_TEXT_FONT(0);
+    UI::SET_TEXT_SCALE(0.0f, 0.32f);
+    UI::SET_TEXT_COLOUR(255, 255, 0, 255);
+    UI::SET_TEXT_OUTLINE();
+    UI::_SET_TEXT_ENTRY(S("STRING"));
+    UI::_ADD_TEXT_COMPONENT_STRING(S(text));
+    UI::_DRAW_TEXT(0.30f, y);
+}
+
+static void DrawDebug(Ped ped)
+{
+    char buf[160];
+    V3 v = ToV3(ENTITY::GET_ENTITY_VELOCITY(ped));
+    snprintf(buf, sizeof(buf), "SuperHero V %s  mod:%d fly:%d drop:%d dive:%d anchor:%d",
+              SHV_VERSION, g_enabled, g_flying, g_dropping, g_diving, AnchorActive(ped) ? 1 : 0);
+    DrawLine2D(0.05f, buf);
+    snprintf(buf, sizeof(buf), "h:%.1f vz:%.1f inAir:%d falling:%d chuteState:%d freefall:%d hasChute:%d",
+              ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(ped), v.z,
+              ENTITY::IS_ENTITY_IN_AIR(ped), PED::IS_PED_FALLING(ped),
+              PED::GET_PED_PARACHUTE_STATE(ped), PED::IS_PED_IN_PARACHUTE_FREE_FALL(ped),
+              WEAPON::HAS_PED_GOT_WEAPON(ped, PARACHUTE_HASH, FALSE));
+    DrawLine2D(0.08f, buf);
+    snprintf(buf, sizeof(buf), "anim:%d dictLoaded:%d playing:%d",
+              g_curAnim, STREAMING::HAS_ANIM_DICT_LOADED(S(cfg.animDict)),
+              g_curAnim ? ENTITY::IS_ENTITY_PLAYING_ANIM(ped, S(cfg.animDict),
+                  S(g_curAnim == ANIM_FLY ? cfg.flyAnim : g_curAnim == ANIM_BOOST ? cfg.boostAnim :
+                    g_curAnim == ANIM_DROP ? cfg.dropAnim : cfg.hoverAnim), 3) : 0);
+    DrawLine2D(0.11f, buf);
+}
+
 static void Update()
 {
     PollKeys();
@@ -624,13 +662,16 @@ static void Update()
     Ped    ped = PLAYER::PLAYER_PED_ID();
     Player pl  = PLAYER::PLAYER_ID();
 
+    if (KeyPressed(cfg.keyDebug)) g_debug = !g_debug;
+    if (g_debug) DrawDebug(ped);
+
     if (KeyPressed(cfg.keyToggleMod))
     {
         g_enabled = !g_enabled;
         if (g_enabled)
         {
             LoadConfig(); // правки в .ini подхватываются без перезапуска
-            Notify("~b~SuperHero V~s~: силы ~g~включены");
+            Notify("~b~SuperHero V " SHV_VERSION "~s~: силы ~g~включены");
         }
         else
         {
@@ -676,7 +717,7 @@ void ScriptMain()
 {
     LoadConfig();
     g_enabled = cfg.enabledOnStart;
-    if (g_enabled) Notify("~b~SuperHero V~s~ загружен. ~y~F7~s~ — вкл/выкл, ~y~H~s~ — полёт");
+    if (g_enabled) Notify("~b~SuperHero V " SHV_VERSION "~s~ загружен. ~y~F7~s~ — вкл/выкл, ~y~H~s~ — полёт, ~y~F8~s~ — отладка");
 
     while (true)
     {

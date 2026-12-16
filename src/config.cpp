@@ -64,6 +64,7 @@ void LoadConfig()
 
     cfg.enabledOnStart = IniBool("General", "EnabledOnStart", d.enabledOnStart);
     cfg.keyToggleMod   = IniInt ("General", "ToggleModKey",   d.keyToggleMod);
+    cfg.keyDebug       = IniInt ("General", "DebugKey",       d.keyDebug);
 
     cfg.keyFly         = IniInt("Keys", "Fly",          d.keyFly);
     cfg.keyAscend      = IniInt("Keys", "Ascend",       d.keyAscend);

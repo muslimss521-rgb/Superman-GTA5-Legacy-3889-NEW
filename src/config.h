@@ -11,6 +11,7 @@ struct Config
     // General
     bool enabledOnStart = true;
     int  keyToggleMod   = VK_F7;
+    int  keyDebug       = VK_F8;
 
     // Keys
     int keyFly         = 'H';
