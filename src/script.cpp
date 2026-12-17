@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 
 // ---------------------------------------------------------------------------
@@ -35,7 +36,7 @@ static float Rad(float deg) { return deg * 0.01745329252f; }
 static char* S(const char* s)        { return const_cast<char*>(s); }
 static char* S(const std::string& s) { return const_cast<char*>(s.c_str()); }
 
-#define SHV_VERSION "v8"
+#define SHV_VERSION "v9"
 
 static void Notify(const char* text)
 {
@@ -588,40 +589,166 @@ static void ThrowVehicle(Ped ped)
 // Тепловое зрение
 // ---------------------------------------------------------------------------
 
+// Луч из камеры: куда смотрит прицел, туда и бьёт лазер. Останавливается на стенах.
+static bool RaycastFromCamera(Ped ped, float range, V3& hitPos, Entity& hitEnt)
+{
+    V3 cam = ToV3(CAM::GET_GAMEPLAY_CAM_COORD());
+    V3 end = cam + CamForward() * range;
+    int ray = WORLDPROBE::_CAST_RAY_POINT_TO_POINT(cam.x, cam.y, cam.z, end.x, end.y, end.z, -1, ped, 7);
+    BOOL hit = FALSE; Vector3 pos, normal; Entity ent = 0;
+    WORLDPROBE::_GET_RAYCAST_RESULT(ray, &hit, &pos, &normal, &ent);
+    if (hit)
+    {
+        hitPos = ToV3(pos);
+        hitEnt = ent;
+        return true;
+    }
+    hitPos = end;
+    hitEnt = 0;
+    return false;
+}
+
+// Толстый луч: DRAW_LINE рисует линию в 1 пиксель, поэтому рисуем пучок
+// параллельных линий вокруг оси — снаружи красный, в центре почти белый.
+static void DrawBeam(const V3& from, const V3& to, float width)
+{
+    V3 axis = Norm(to - from);
+    V3 up   = fabsf(axis.z) < 0.9f ? V3{ 0, 0, 1 } : V3{ 1, 0, 0 };
+    V3 a = Norm(V3{ axis.y * up.z - axis.z * up.y, axis.z * up.x - axis.x * up.z, axis.x * up.y - axis.y * up.x });
+    V3 b = V3{ axis.y * a.z - axis.z * a.y, axis.z * a.x - axis.x * a.z, axis.x * a.y - axis.y * a.x };
+
+    const int rings = 8;
+    for (int i = 0; i < rings; ++i)
+    {
+        float ang = i * 6.2831853f / rings;
+        V3 off = (a * cosf(ang) + b * sinf(ang)) * width;
+        GRAPHICS::DRAW_LINE(from.x + off.x, from.y + off.y, from.z + off.z,
+                            to.x + off.x * 3.0f, to.y + off.y * 3.0f, to.z + off.z * 3.0f,
+                            cfg.heatR, cfg.heatG, cfg.heatB, 200);
+    }
+    V3 in = a * (width * 0.4f);
+    GRAPHICS::DRAW_LINE(from.x, from.y, from.z, to.x, to.y, to.z, 255, 220, 180, 255);
+    GRAPHICS::DRAW_LINE(from.x + in.x, from.y + in.y, from.z + in.z, to.x + in.x, to.y + in.y, to.z + in.z, 255, 160, 120, 255);
+    GRAPHICS::DRAW_LINE(from.x - in.x, from.y - in.y, from.z - in.z, to.x - in.x, to.y - in.y, to.z - in.z, 255, 160, 120, 255);
+}
+
+static void DrawGlow(const V3& p, float size, int alpha)
+{
+    // маркер 28 — шар
+    GRAPHICS::DRAW_MARKER(28, p.x, p.y, p.z, 0, 0, 0, 0, 0, 0, size, size, size,
+                          cfg.heatR, cfg.heatG, cfg.heatB, alpha, FALSE, FALSE, 2, FALSE, nullptr, nullptr, FALSE);
+}
+
+static void ImpactSparks(const V3& p)
+{
+    if (!STREAMING::HAS_NAMED_PTFX_ASSET_LOADED(S(cfg.heatFxAsset)))
+    {
+        STREAMING::REQUEST_NAMED_PTFX_ASSET(S(cfg.heatFxAsset));
+        return;
+    }
+    GRAPHICS::_SET_PTFX_ASSET_NEXT_CALL(S(cfg.heatFxAsset));
+    GRAPHICS::START_PARTICLE_FX_NON_LOOPED_AT_COORD(S(cfg.heatFxName), p.x, p.y, p.z, 0, 0, 0, cfg.heatFxScale, FALSE, FALSE, FALSE);
+}
+
+// Нагрев: чем дольше держишь луч на одной цели, тем сильнее эффект
+static Entity g_heatTarget   = 0;
+static float  g_heatTime     = 0.0f;
+static DWORD  g_lastFire     = 0;
+static DWORD  g_lastSparks   = 0;
+
+static void ApplyHeat(Ped ped, Entity ent, const V3& hitPos, float dt)
+{
+    DWORD now = GetTickCount();
+
+    if (ent != g_heatTarget) { g_heatTarget = ent; g_heatTime = 0.0f; }
+    g_heatTime += dt;
+
+    if (now - g_lastSparks > 90) { ImpactSparks(hitPos); g_lastSparks = now; }
+
+    int type = ent ? ENTITY::GET_ENTITY_TYPE(ent) : 0; // 1 — человек, 2 — машина, 3 — объект
+    if (type == 1 && ent != ped)
+    {
+        if (g_heatTime > cfg.heatIgnitePed && !FIRE::IS_ENTITY_ON_FIRE(ent))
+            FIRE::START_ENTITY_FIRE(ent);
+    }
+    else if (type == 2)
+    {
+        if (g_heatTime > cfg.heatExplodeCar)
+        {
+            VEHICLE::EXPLODE_VEHICLE(ent, TRUE, FALSE);
+            g_heatTime = 0.0f;
+        }
+        else if (g_heatTime > cfg.heatExplodeCar * 0.5f && !FIRE::IS_ENTITY_ON_FIRE(ent))
+        {
+            FIRE::START_ENTITY_FIRE(ent);
+        }
+    }
+    else if (cfg.heatFireOnGround && g_heatTime > cfg.heatIgniteGround && now - g_lastFire > 1200)
+    {
+        FIRE::START_SCRIPT_FIRE(hitPos.x, hitPos.y, hitPos.z, 2, FALSE);
+        g_lastFire = now;
+    }
+}
+
 static void UpdateHeatVision(Ped ped)
 {
-    if (!KeyDown(cfg.keyHeatVision)) return;
+    if (!KeyDown(cfg.keyHeatVision))
+    {
+        g_heatTarget = 0;
+        g_heatTime   = 0.0f;
+        return;
+    }
 
-    Hash weapon = GAMEPLAY::GET_HASH_KEY(S(cfg.heatWeapon));
-    if (!WEAPON::HAS_WEAPON_ASSET_LOADED(weapon))
-        WEAPON::REQUEST_WEAPON_ASSET(weapon, 31, 0);
-
-    V3 dir   = CamForward();
-    V3 right = CamRight();
-    V3 cam   = ToV3(CAM::GET_GAMEPLAY_CAM_COORD());
-    V3 aim   = cam + dir * cfg.heatRange;
+    float dt  = GAMEPLAY::GET_FRAME_TIME();
+    V3 dir    = CamForward();
+    V3 right  = CamRight();
 
     if (!g_flying)
         ENTITY::SET_ENTITY_HEADING(ped, CamRot().z);
 
-    // 31086 — кость головы (SKEL_Head)
+    V3 hitPos; Entity hitEnt;
+    bool hit = RaycastFromCamera(ped, cfg.heatRange, hitPos, hitEnt);
+
+    // Глаза: от кости головы чуть вперёд и вверх
     V3 head = ToV3(PED::GET_PED_BONE_COORDS(ped, 31086, 0.0f, 0.0f, 0.0f));
     head.z += 0.06f;
-    V3 eyeL = head + right * -0.035f + dir * 0.12f;
-    V3 eyeR = head + right *  0.035f + dir * 0.12f;
+    V3 eyeL = head + right * -0.033f + dir * 0.11f;
+    V3 eyeR = head + right *  0.033f + dir * 0.11f;
 
-    GRAPHICS::DRAW_LINE(eyeL.x, eyeL.y, eyeL.z, aim.x, aim.y, aim.z, 255, 30, 0, 255);
-    GRAPHICS::DRAW_LINE(eyeR.x, eyeR.y, eyeR.z, aim.x, aim.y, aim.z, 255, 30, 0, 255);
-    GRAPHICS::DRAW_LIGHT_WITH_RANGE(head.x + dir.x * 0.3f, head.y + dir.y * 0.3f, head.z + dir.z * 0.3f,
-                                    255, 40, 0, 2.0f, 6.0f);
+    // Лёгкое мерцание, чтобы луч «жил»
+    float flicker = 0.85f + 0.15f * (float)(rand() % 100) / 100.0f;
+    float w = cfg.heatWidth * flicker;
 
-    DWORD now = GetTickCount();
-    if (now - g_lastShot >= (DWORD)cfg.heatInterval && WEAPON::HAS_WEAPON_ASSET_LOADED(weapon))
+    DrawBeam(eyeL, hitPos, w);
+    DrawBeam(eyeR, hitPos, w);
+    DrawGlow(eyeL, 0.035f, 230);
+    DrawGlow(eyeR, 0.035f, 230);
+    GRAPHICS::DRAW_LIGHT_WITH_RANGE(head.x + dir.x * 0.25f, head.y + dir.y * 0.25f, head.z + dir.z * 0.25f,
+                                    cfg.heatR, cfg.heatG, cfg.heatB, 2.5f, 8.0f);
+
+    if (hit)
     {
-        V3 from = head + dir * 1.5f; // чуть впереди, чтобы не попасть в себя
-        GAMEPLAY::SHOOT_SINGLE_BULLET_BETWEEN_COORDS(from.x, from.y, from.z, aim.x, aim.y, aim.z,
-                                                     cfg.heatDamage, TRUE, weapon, ped, TRUE, TRUE, 2000.0f);
-        g_lastShot = now;
+        DrawGlow(hitPos, 0.25f * flicker, 180);
+        GRAPHICS::DRAW_LIGHT_WITH_RANGE(hitPos.x, hitPos.y, hitPos.z, cfg.heatR, cfg.heatG / 2 + 40, 0, 4.0f, 12.0f);
+        ApplyHeat(ped, hitEnt, hitPos, dt);
+    }
+
+    // Урон: пуля от глаз до точки попадания
+    if (cfg.heatDamage > 0)
+    {
+        Hash weapon = GAMEPLAY::GET_HASH_KEY(S(cfg.heatWeapon));
+        if (!WEAPON::HAS_WEAPON_ASSET_LOADED(weapon))
+            WEAPON::REQUEST_WEAPON_ASSET(weapon, 31, 0);
+
+        DWORD now = GetTickCount();
+        if (now - g_lastShot >= (DWORD)cfg.heatInterval && WEAPON::HAS_WEAPON_ASSET_LOADED(weapon))
+        {
+            V3 from = head + dir * 1.2f; // чуть впереди, чтобы не попасть в себя
+            V3 to   = hitPos + dir * 0.5f;
+            GAMEPLAY::SHOOT_SINGLE_BULLET_BETWEEN_COORDS(from.x, from.y, from.z, to.x, to.y, to.z,
+                                                         cfg.heatDamage, TRUE, weapon, ped, TRUE, FALSE, 3000.0f);
+            g_lastShot = now;
+        }
     }
 }
 
