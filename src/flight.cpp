@@ -1,0 +1,476 @@
+// Полёт, взлёт/прыжок по пробелу, приземление с ударной волной, суперскорость,
+// пассивные способности и защита от парашюта.
+
+#include "common.h"
+
+bool g_flying     = false;
+bool g_supersonic = false;
+
+static bool  g_diving   = false;  // пике (B в полёте)
+static bool  g_dropping = false;  // своё падение вместо скайдайва
+static V3    g_vel      = { 0, 0, 0 };
+static float g_roll     = 0.0f;
+static DWORD g_flyStart = 0;
+static DWORD g_lastCrash = 0;
+
+enum FlightAnim { ANIM_NONE, ANIM_FLY, ANIM_HOVER, ANIM_SUPER, ANIM_DROP };
+static int g_curAnim = ANIM_NONE;
+
+float FlightSpeed() { return Len(g_vel); }
+
+float TimeComp()
+{
+    if (g_bulletTime && cfg.btPlayerNormal && cfg.btScale > 0.01f)
+        return (1.0f / cfg.btScale) * cfg.btRateBoost;
+    return 1.0f;
+}
+
+// ---------------------------------------------------------------------------
+// Анимации полёта
+// ---------------------------------------------------------------------------
+
+static void AnimFor(int which, const std::string*& dict, const std::string*& name)
+{
+    switch (which)
+    {
+    case ANIM_FLY:   dict = &cfg.flyDict;        name = &cfg.flyAnim;        break;
+    case ANIM_SUPER: dict = &cfg.supersonicDict; name = &cfg.supersonicAnim; break;
+    case ANIM_DROP:  dict = &cfg.dropDict;       name = &cfg.dropAnim;       break;
+    default:         dict = &cfg.hoverDict;      name = &cfg.hoverAnim;      break;
+    }
+}
+
+static void PlayFlightAnim(Ped ped, int which)
+{
+    const std::string *dict, *name;
+    AnimFor(which, dict, name);
+
+    static int   missing = 0;
+    static DWORD lastReset = 0;
+    if (g_curAnim == which)
+    {
+        if (ENTITY::IS_ENTITY_PLAYING_ANIM(ped, S(*dict), S(*name), 3)) { missing = 0; return; }
+        if (++missing < 15) return;
+        missing = 0;
+        if (Now() - lastReset > 1000)
+        {
+            AI::CLEAR_PED_TASKS_IMMEDIATELY(ped);
+            lastReset = Now();
+        }
+    }
+    if (!EnsureAnimDict(*dict)) return;
+    BOOL lock = cfg.animLock ? TRUE : FALSE;
+    AI::TASK_PLAY_ANIM(ped, S(*dict), S(*name), 8.0f, -8.0f, -1, cfg.animFlags, 0.0f, lock, lock, lock);
+    g_curAnim = which;
+}
+
+static void StopFlightAnims(Ped ped)
+{
+    for (int w = ANIM_FLY; w <= ANIM_DROP; ++w)
+    {
+        const std::string *dict, *name;
+        AnimFor(w, dict, name);
+        AI::STOP_ANIM_TASK(ped, S(*dict), S(*name), -8.0f);
+    }
+}
+
+static void FixHead(Ped ped, V3 dir)
+{
+    if (!cfg.headFix) return;
+    static DWORD last = 0;
+    if (Now() - last < 250) return;
+    last = Now();
+    dir.z = Clamp(dir.z, -0.5f, 0.5f);
+    V3 head   = ToV3(PED::GET_PED_BONE_COORDS(ped, 31086, 0.0f, 0.0f, 0.0f));
+    V3 target = head + Norm(dir) * 15.0f;
+    PED::SET_PED_CAN_HEAD_IK(ped, TRUE);
+    AI::TASK_LOOK_AT_COORD(ped, target.x, target.y, target.z, 1000.0f, 0, 3);
+}
+
+// ---------------------------------------------------------------------------
+// Пассивные способности и защита от парашюта
+// ---------------------------------------------------------------------------
+
+void ApplyPassive(Ped ped, Player pl)
+{
+    if (cfg.invincible)
+    {
+        PLAYER::SET_PLAYER_INVINCIBLE(pl, TRUE);
+        ENTITY::SET_ENTITY_INVINCIBLE(ped, TRUE);
+    }
+    if (cfg.noRagdoll)
+    {
+        PED::SET_PED_CAN_RAGDOLL(ped, FALSE);
+        PED::SET_PED_CAN_RAGDOLL_FROM_PLAYER_IMPACT(ped, FALSE);
+    }
+    if (cfg.noWanted)
+    {
+        PLAYER::CLEAR_PLAYER_WANTED_LEVEL(pl);
+        PLAYER::SET_MAX_WANTED_LEVEL(0);
+    }
+    if (cfg.infiniteStamina) PLAYER::RESTORE_PLAYER_STAMINA(pl, 1.0f);
+    PLAYER::SET_PLAYER_MELEE_WEAPON_DAMAGE_MODIFIER(pl, cfg.meleeMultiplier);
+    PLAYER::SET_RUN_SPRINT_MULTIPLIER_FOR_PLAYER(pl, Clamp(cfg.sprintMultiplier, 1.0f, 1.49f));
+
+    if (cfg.disableParachute)
+    {
+        WEAPON::REMOVE_WEAPON_FROM_PED(ped, PARACHUTE_HASH);
+        PLAYER::SET_AUTO_GIVE_PARACHUTE_WHEN_ENTER_PLANE(pl, FALSE);
+        CONTROLS::DISABLE_CONTROL_ACTION(0, 144, TRUE);
+        CONTROLS::DISABLE_CONTROL_ACTION(0, 145, TRUE);
+    }
+
+    // Пули отскакивают искрами
+    if (cfg.bulletSparks && ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ANY_PED(ped))
+    {
+        V3 chest = ToV3(PED::GET_PED_BONE_COORDS(ped, 24818, 0.0f, 0.1f, 0.0f));
+        Ptfx(cfg.sparkAsset, cfg.sparkName, chest, cfg.sparkScale);
+        Sfx("bullet_deflect", 0.6f);
+        ENTITY::CLEAR_ENTITY_LAST_DAMAGE_ENTITY(ped);
+    }
+}
+
+void RemovePassive(Ped ped, Player pl)
+{
+    PLAYER::SET_PLAYER_INVINCIBLE(pl, FALSE);
+    ENTITY::SET_ENTITY_INVINCIBLE(ped, FALSE);
+    PED::SET_PED_CAN_RAGDOLL(ped, TRUE);
+    PED::SET_PED_CAN_RAGDOLL_FROM_PLAYER_IMPACT(ped, TRUE);
+    PLAYER::SET_PLAYER_MELEE_WEAPON_DAMAGE_MODIFIER(pl, 1.0f);
+    PLAYER::SET_RUN_SPRINT_MULTIPLIER_FOR_PLAYER(pl, 1.0f);
+    PLAYER::SET_MAX_WANTED_LEVEL(5);
+    PED::SET_PED_MOVE_RATE_OVERRIDE(ped, 1.0f);
+}
+
+static bool InParachuteState(Ped ped)
+{
+    return PED::GET_PED_PARACHUTE_STATE(ped) != -1 || PED::IS_PED_IN_PARACHUTE_FREE_FALL(ped);
+}
+
+static bool AboutToSkydive(Ped ped)
+{
+    if (InParachuteState(ped)) return true;
+    if (!ENTITY::IS_ENTITY_IN_AIR(ped)) return false;
+    float h  = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(ped);
+    float vz = ToV3(ENTITY::GET_ENTITY_VELOCITY(ped)).z;
+    return h > 3.0f && (vz < -1.0f || PED::IS_PED_FALLING(ped));
+}
+
+// ---------------------------------------------------------------------------
+// Якорь: персонаж крепится к невидимому объекту, пока падает — скайдайв не включается
+// ---------------------------------------------------------------------------
+
+static Object g_anchor = 0;
+
+bool AnchorActive(Ped ped)
+{
+    return g_anchor && ENTITY::DOES_ENTITY_EXIST(g_anchor) && ENTITY::IS_ENTITY_ATTACHED(ped);
+}
+
+static bool AttachToAnchor(Ped ped)
+{
+    if (AnchorActive(ped)) return true;
+    Hash model = GAMEPLAY::GET_HASH_KEY(S("prop_golf_ball"));
+    STREAMING::REQUEST_MODEL(model);
+    DWORD t0 = Now();
+    while (!STREAMING::HAS_MODEL_LOADED(model) && Now() - t0 < 1000) scriptWait(0);
+    if (!STREAMING::HAS_MODEL_LOADED(model)) return false;
+
+    V3 p = EntityPos(ped);
+    if (!g_anchor || !ENTITY::DOES_ENTITY_EXIST(g_anchor))
+        g_anchor = OBJECT::CREATE_OBJECT(model, p.x, p.y, p.z, FALSE, FALSE, FALSE);
+    STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED(model);
+    if (!g_anchor) return false;
+
+    ENTITY::SET_ENTITY_VISIBLE(g_anchor, FALSE, FALSE);
+    ENTITY::SET_ENTITY_COLLISION(g_anchor, FALSE, FALSE);
+    ENTITY::FREEZE_ENTITY_POSITION(g_anchor, TRUE);
+    ENTITY::SET_ENTITY_COORDS_NO_OFFSET(g_anchor, p.x, p.y, p.z, FALSE, FALSE, FALSE);
+    AI::CLEAR_PED_TASKS_IMMEDIATELY(ped);
+    ENTITY::ATTACH_ENTITY_TO_ENTITY(ped, g_anchor, 0, 0, 0, 0, 0, 0, 0, FALSE, FALSE, FALSE, FALSE, 2, TRUE);
+    g_curAnim = ANIM_NONE;
+    return true;
+}
+
+static void DetachFromAnchor(Ped ped)
+{
+    if (ENTITY::IS_ENTITY_ATTACHED(ped)) ENTITY::DETACH_ENTITY(ped, TRUE, TRUE);
+    if (g_anchor && ENTITY::DOES_ENTITY_EXIST(g_anchor))
+    {
+        ENTITY::SET_ENTITY_AS_MISSION_ENTITY(g_anchor, TRUE, TRUE);
+        OBJECT::DELETE_OBJECT(&g_anchor);
+    }
+    g_anchor = 0;
+}
+
+// ---------------------------------------------------------------------------
+// Приземление с ударной волной
+// ---------------------------------------------------------------------------
+
+void LandingShockwave(Ped ped, float strength)
+{
+    V3 p = EntityPos(ped);
+    p.z -= 1.0f;
+    // Взрыв только для вида и звука: урон 0, игрок неуязвим
+    Explosion(p, cfg.shockExplosionType, 0.0f, true, false, cfg.shockCameraShake * strength);
+    CamShake("LARGE_EXPLOSION_SHAKE", 0.5f * cfg.shockCameraShake * strength);
+    float lift = cfg.shockForce > 0 ? cfg.shockLift / cfg.shockForce : 0.4f;
+    PushAround(ped, p, cfg.shockRadius * Clamp(strength, 0.5f, 2.5f), cfg.shockForce * strength, { 0, 0, 0 }, lift, 1.0f);
+    Sfx("landing_shockwave");
+}
+
+// ---------------------------------------------------------------------------
+// Взлёт / посадка
+// ---------------------------------------------------------------------------
+
+static void StartFlight(Ped ped, bool fromGround)
+{
+    g_flying     = true;
+    g_diving     = false;
+    g_dropping   = false;
+    g_supersonic = false;
+    g_curAnim    = ANIM_NONE;
+    g_flyStart   = Now();
+    g_vel        = ToV3(ENTITY::GET_ENTITY_VELOCITY(ped));
+    g_roll       = 0.0f;
+
+    if (AboutToSkydive(ped)) AI::CLEAR_PED_TASKS_IMMEDIATELY(ped);
+    else                     AI::CLEAR_PED_TASKS(ped);
+    ENTITY::SET_ENTITY_HAS_GRAVITY(ped, FALSE);
+    PED::SET_PED_CAN_HEAD_IK(ped, TRUE);
+
+    if (fromGround)
+    {
+        g_vel.z = 14.0f;
+        Sfx("takeoff");
+    }
+}
+
+void StopFlight(Ped ped)
+{
+    if (!g_flying) return;
+    DetachFromAnchor(ped);
+    if (g_supersonic) PostFxStop(cfg.supersonicPostFx);
+    g_flying = g_diving = g_dropping = g_supersonic = false;
+    g_curAnim = ANIM_NONE;
+    SfxLoop("flight_loop", false);
+    ENTITY::SET_ENTITY_HAS_GRAVITY(ped, TRUE);
+    StopFlightAnims(ped);
+    AI::CLEAR_PED_TASKS_IMMEDIATELY(ped);
+    AI::TASK_CLEAR_LOOK_AT(ped);
+    PED::SET_PED_CAN_HEAD_IK(ped, TRUE);
+    ENTITY::SET_ENTITY_ROTATION(ped, 0.0f, 0.0f, CamRot().z, 2, TRUE);
+}
+
+// ---------------------------------------------------------------------------
+// Полёт
+// ---------------------------------------------------------------------------
+
+static void UpdateFlight(Ped ped)
+{
+    static const int disabled[] = { 21, 22, 30, 31, 32, 33, 34, 35, 36, 44 };
+    for (int c : disabled) CONTROLS::DISABLE_CONTROL_ACTION(0, c, TRUE);
+
+    float dt = FrameTime();
+    V3 camRot = CamRot();
+    V3 fwd = CamForward(), right = CamRight();
+
+    float moveF = -CONTROLS::GET_DISABLED_CONTROL_NORMAL(0, 31);
+    float moveR =  CONTROLS::GET_DISABLED_CONTROL_NORMAL(0, 30);
+    float moveU = (InputDown(cfg.fly) ? 1.0f : 0.0f) - (InputDown(cfg.descend) ? 1.0f : 0.0f);
+
+    // Сверхзвук
+    bool wantSuper = InputDown(cfg.supersonic) && moveF > 0.2f && !g_diving && !g_dropping;
+    if (wantSuper && !g_supersonic)
+    {
+        g_supersonic = true;
+        PostFxStart(cfg.supersonicPostFx);
+        if (cfg.sonicBoom && Len(g_vel) > cfg.cruiseSpeed * 0.5f)
+        {
+            V3 p = EntityPos(ped);
+            Explosion(p - fwd * 3.0f, 0, 0.0f, true, true, 0.0f);
+            Sfx("sonic_boom");
+            if (cfg.sonicCameraShake) CamShake("LARGE_EXPLOSION_SHAKE", 0.4f);
+        }
+    }
+    else if (!wantSuper && g_supersonic)
+    {
+        g_supersonic = false;
+        PostFxStop(cfg.supersonicPostFx);
+    }
+
+    // B в полёте — пике с ударной волной
+    if (InputPressed(cfg.groundPound) && CooldownReady(CD_POUND)) { g_diving = true; g_dropping = false; }
+    if (g_dropping && (InputPressed(cfg.fly) || moveF > 0.3f)) g_dropping = false;
+
+    float speed = g_supersonic ? cfg.supersonicSpeed : cfg.cruiseSpeed;
+
+    V3 target;
+    float k; // доля сближения скорости с целевой за кадр
+    if (g_diving)
+    {
+        target = { 0.0f, 0.0f, -cfg.diveSpeed * 1.4f };
+        k = 1.0f - expf(-6.0f * dt);
+    }
+    else if (g_dropping)
+    {
+        target = { g_vel.x * 0.5f, g_vel.y * 0.5f, -cfg.diveSpeed * 0.8f };
+        k = 1.0f - expf(-1.2f * dt);
+    }
+    else
+    {
+        target = fwd * (moveF * speed) + right * (moveR * speed * 0.7f) + V3{ 0, 0, moveU * cfg.verticalSpeed };
+        bool idle = fabsf(moveF) < 0.05f && fabsf(moveR) < 0.05f && fabsf(moveU) < 0.05f;
+        // Acceleration и HoverDrag заданы «на кадр при 60 FPS»
+        float a = idle ? cfg.hoverDrag : cfg.acceleration;
+        k = 1.0f - powf(1.0f - Clamp(a, 0.001f, 0.99f), dt * 60.0f);
+    }
+    g_vel = g_vel + (target - g_vel) * k;
+
+    float tc = TimeComp();
+    bool manualMove = g_diving || g_dropping || g_vel.z < -8.0f;
+    if (manualMove && AttachToAnchor(ped))
+    {
+        V3 p = ToV3(ENTITY::GET_ENTITY_COORDS(g_anchor, TRUE));
+        V3 step = g_vel * dt;
+        float hNow = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(ped);
+        if (hNow + step.z < 1.0f) step.z = 1.0f - hNow;
+        ENTITY::SET_ENTITY_COORDS_NO_OFFSET(g_anchor, p.x + step.x, p.y + step.y, p.z + step.z, FALSE, FALSE, FALSE);
+    }
+    else
+    {
+        if (AnchorActive(ped)) { DetachFromAnchor(ped); g_curAnim = ANIM_NONE; }
+        ENTITY::SET_ENTITY_VELOCITY(ped, g_vel.x * tc, g_vel.y * tc, g_vel.z * tc);
+    }
+
+    // Поворот тела: наклон за камерой и крен в поворотах
+    float curSpeed = Len(g_vel);
+    bool  moving = !g_diving && !g_dropping && moveF > 0.15f && curSpeed > 4.0f;
+    float pitch = 0.0f;
+    float rollTarget = moving ? -moveR * cfg.bankAngle : 0.0f;
+    g_roll += (rollTarget - g_roll) * (1.0f - expf(-5.0f * dt));
+    int anim = ANIM_HOVER;
+    if (g_diving)        { pitch = -80.0f; anim = ANIM_SUPER; }
+    else if (g_dropping) { anim = ANIM_DROP; }
+    else if (moving)     { pitch = Clamp(camRot.x * cfg.pitchScale, -80.0f, 80.0f); anim = g_supersonic ? ANIM_SUPER : ANIM_FLY; }
+    ENTITY::SET_ENTITY_ROTATION(AnchorActive(ped) ? g_anchor : ped, pitch, g_roll, camRot.z, 2, TRUE);
+    PlayFlightAnim(ped, anim);
+    FixHead(ped, (moving || g_diving) && curSpeed > 1.0f ? Norm(g_vel) : fwd);
+
+    SfxLoop("flight_loop", true, cfg.sndFlight * Clamp(curSpeed / cfg.cruiseSpeed, 0.15f, 1.0f));
+
+    // Сбиваем всех на пути
+    if (cfg.knockPedsInFlight && curSpeed > cfg.knockMinSpeed)
+        PushAround(ped, EntityPos(ped), cfg.knockRadius, curSpeed * 0.6f, Norm(g_vel), 0.3f, 0.8f);
+
+    // Врезался на сверхзвуке — взрыв
+    if (cfg.flyThroughDamage && g_supersonic && curSpeed > cfg.supersonicSpeed * 0.6f &&
+        ENTITY::HAS_ENTITY_COLLIDED_WITH_ANYTHING(ped) && Now() - g_lastCrash > 400)
+    {
+        Explosion(EntityPos(ped) + Norm(g_vel) * 2.0f, 4, 1.0f, true, false, 0.6f);
+        g_lastCrash = Now();
+    }
+
+    // Посадка
+    if (Now() - g_flyStart < 500) return;
+    float h = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(ped);
+    float horiz = sqrtf(g_vel.x * g_vel.x + g_vel.y * g_vel.y);
+    bool wantLand = InputDown(cfg.land) || InputDown(cfg.descend);
+    if (h < 1.8f && g_vel.z < -1.0f && (g_diving || g_dropping || (wantLand && horiz < 15.0f)))
+    {
+        float fall = -g_vel.z;
+        bool diving = g_diving;
+        StopFlight(ped);
+        ENTITY::SET_ENTITY_VELOCITY(ped, 0.0f, 0.0f, 0.0f);
+        if (diving)
+        {
+            LandingShockwave(ped, 2.0f); // пике — огромная волна
+            CooldownStart(CD_POUND);
+        }
+        else if (fall > cfg.shockMinSpeed)
+        {
+            LandingShockwave(ped, Clamp(fall / cfg.shockMinSpeed, 1.0f, 2.0f));
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// На земле: прыжок/взлёт по пробелу, суперскорость
+// ---------------------------------------------------------------------------
+
+static DWORD g_flyPressAt = 0;
+static bool  g_flyHeld = false;
+static int   g_jumpFrames = 0;
+static V3    g_jumpVel;
+
+static void UpdateGround(Ped ped, Player pl)
+{
+    (void)pl;
+    CONTROLS::DISABLE_CONTROL_ACTION(0, 22, TRUE); // пробел — наш
+
+    // Игра начинает скайдайв — перехватываем своим падением
+    if (cfg.disableParachute && AboutToSkydive(ped))
+    {
+        StartFlight(ped, false);
+        g_dropping = true;
+        return;
+    }
+
+    // Пробел: короткое нажатие — суперпрыжок, удержание — взлёт
+    if (InputPressed(cfg.fly)) { g_flyPressAt = Now(); g_flyHeld = true; }
+    if (g_flyHeld)
+    {
+        if (!InputDown(cfg.fly))
+        {
+            g_flyHeld = false;
+            if (Now() - g_flyPressAt < (DWORD)cfg.tapHoldMs && !ENTITY::IS_ENTITY_IN_AIR(ped) && CooldownReady(CD_JUMP))
+            {
+                V3 f = ToV3(ENTITY::GET_ENTITY_FORWARD_VECTOR(ped));
+                bool movingNow = ENTITY::GET_ENTITY_SPEED(ped) > 1.0f;
+                g_jumpVel = { movingNow ? f.x * cfg.jumpForward : 0.0f, movingNow ? f.y * cfg.jumpForward : 0.0f, cfg.jumpPower };
+                AI::TASK_JUMP(ped, TRUE);
+                g_jumpFrames = 6;
+                CooldownStart(CD_JUMP);
+                Sfx("super_jump");
+            }
+        }
+        else if (Now() - g_flyPressAt >= (DWORD)cfg.tapHoldMs)
+        {
+            g_flyHeld = false;
+            StartFlight(ped, !ENTITY::IS_ENTITY_IN_AIR(ped));
+            return;
+        }
+    }
+    if (g_jumpFrames > 0)
+    {
+        --g_jumpFrames;
+        float tc = TimeComp();
+        ENTITY::SET_ENTITY_VELOCITY(ped, g_jumpVel.x * tc, g_jumpVel.y * tc, g_jumpVel.z * tc);
+    }
+
+    // Суперскорость
+    bool running = PED::IS_PED_ON_FOOT(ped) && !ENTITY::IS_ENTITY_IN_AIR(ped) &&
+                   (AI::IS_PED_SPRINTING(ped) || AI::IS_PED_RUNNING(ped));
+    if (InputDown(cfg.supersonic) && running)
+    {
+        V3 f = ToV3(ENTITY::GET_ENTITY_FORWARD_VECTOR(ped));
+        V3 v = ToV3(ENTITY::GET_ENTITY_VELOCITY(ped));
+        float tc = TimeComp();
+        ENTITY::SET_ENTITY_VELOCITY(ped, f.x * cfg.speedBoost * tc, f.y * cfg.speedBoost * tc, v.z);
+        PushAround(ped, EntityPos(ped), 2.5f, cfg.speedBoost * 0.6f, f, 0.3f, 0.7f);
+    }
+
+    // При замедлении времени игрок двигается в обычном темпе
+    PED::SET_PED_MOVE_RATE_OVERRIDE(ped, Clamp(TimeComp(), 1.0f, 10.0f));
+}
+
+void FlightTick(Ped ped, Player pl)
+{
+    if (PED::IS_PED_IN_ANY_VEHICLE(ped, FALSE))
+    {
+        StopFlight(ped);
+        return;
+    }
+    if (g_flying) UpdateFlight(ped);
+    else          UpdateGround(ped, pl);
+}

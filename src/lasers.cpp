@@ -1,0 +1,441 @@
+// Пять лазеров из глаз (Numpad 1–5, Numpad 0 — следующий), держать R.
+// Луч бьёт в прицел камеры и останавливается на препятствии.
+
+#include "common.h"
+
+int  g_laserIndex  = 0;
+bool g_laserFiring = false;
+
+struct TargetState
+{
+    float heatMs = 0;       // сколько луч держали на цели
+    DWORD lastHit = 0;
+    bool  ignited = false;
+    bool  charred = false;
+    bool  dying = false;    // распадается в пепел
+    DWORD dieStart = 0;
+};
+
+static std::map<Entity, TargetState> g_targets;
+static std::vector<Ped> g_chain;           // цели цепной молнии
+static DWORD g_lastTick = 0, g_lastPtfx = 0, g_lastExpl = 0, g_lastFire = 0, g_lastPulse = 0;
+static DWORD g_pulseFlashUntil = 0, g_lastEmp = 0, g_lastSmoke = 0;
+static std::string g_activePostFx;
+static bool  g_animOn = false;
+
+static const char* SoundFor(int i)
+{
+    static const char* names[5] = { "heat_vision", "plasma_arc", "solar_flare_emp", "pulse_cannon", "cryo_beam" };
+    return names[i % 5];
+}
+
+// ---------------------------------------------------------------------------
+// Рисование луча
+// ---------------------------------------------------------------------------
+
+static void DrawBeam(const LaserCfg& L, const V3& from, const V3& to, float flicker)
+{
+    V3 axis = Norm(to - from);
+    V3 up = fabsf(axis.z) < 0.9f ? V3{ 0, 0, 1 } : V3{ 1, 0, 0 };
+    V3 a = Norm(Cross(axis, up));
+    V3 b = Cross(axis, a);
+
+    int layers = (std::max)(1, L.layers);
+    int spokes = (std::max)(3, L.spokes);
+    for (int l = 1; l <= layers; ++l)
+    {
+        float rad = L.spread * flicker * (float)l / layers;
+        int alpha = 230 - l * (150 / layers);
+        // внешние слои — цвет лазера, внутренние светлее
+        float hot = 1.0f - (float)l / (layers + 1);
+        int r = (int)(L.r + (255 - L.r) * hot * 0.6f);
+        int g = (int)(L.g + (255 - L.g) * hot * 0.6f);
+        int bb = (int)(L.b + (255 - L.b) * hot * 0.6f);
+        for (int s = 0; s < spokes; ++s)
+        {
+            float ang = (s + l * 0.5f) * 6.2831853f / spokes;
+            V3 off = (a * cosf(ang) + b * sinf(ang)) * rad;
+            GRAPHICS::DRAW_LINE(from.x + off.x * 0.4f, from.y + off.y * 0.4f, from.z + off.z * 0.4f,
+                                to.x + off.x, to.y + off.y, to.z + off.z, r, g, bb, alpha);
+        }
+    }
+    // Белое горячее ядро
+    for (int s = 0; s < 4; ++s)
+    {
+        float ang = s * 1.5707963f;
+        V3 off = (a * cosf(ang) + b * sinf(ang)) * L.coreWidth;
+        GRAPHICS::DRAW_LINE(from.x + off.x, from.y + off.y, from.z + off.z, to.x + off.x, to.y + off.y, to.z + off.z, 255, 250, 240, 255);
+    }
+    GRAPHICS::DRAW_LINE(from.x, from.y, from.z, to.x, to.y, to.z, 255, 255, 255, 255);
+
+    // Мягкое свечение вдоль луча (не больше 80 шаров, чтобы не тормозило)
+    if (L.glow && L.glowScale > 0)
+    {
+        float len = Len(to - from);
+        float step = (std::max)(L.glowStep, len / 80.0f);
+        for (float d = 0.3f; d < len; d += step)
+            DrawGlowSphere(from + axis * d, L.glowScale * flicker, L.r, L.g, L.b, L.glowAlpha);
+    }
+}
+
+// Зигзаг-молния между двумя точками
+static void DrawArc(const V3& from, const V3& to, int r, int g, int b)
+{
+    V3 prev = from;
+    const int segs = 7;
+    for (int i = 1; i <= segs; ++i)
+    {
+        float t = (float)i / segs;
+        V3 p = from + (to - from) * t;
+        if (i < segs) p = p + V3{ (Rand01() - 0.5f) * 0.6f, (Rand01() - 0.5f) * 0.6f, (Rand01() - 0.5f) * 0.6f };
+        GRAPHICS::DRAW_LINE(prev.x, prev.y, prev.z, p.x, p.y, p.z, r, g, b, 255);
+        GRAPHICS::DRAW_LINE(prev.x, prev.y, prev.z + 0.02f, p.x, p.y, p.z + 0.02f, 255, 255, 255, 200);
+        prev = p;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Урон
+// ---------------------------------------------------------------------------
+
+static void Disintegrate(Ped p)
+{
+    TargetState& t = g_targets[p];
+    if (t.dying) return;
+    t.dying = true;
+    t.dieStart = Now();
+    ENTITY::SET_ENTITY_HEALTH(p, 0);
+}
+
+static void UpdateDisintegration()
+{
+    for (auto it = g_targets.begin(); it != g_targets.end();)
+    {
+        Entity e = it->first;
+        TargetState& t = it->second;
+        bool remove = false;
+        if (!ENTITY::DOES_ENTITY_EXIST(e)) remove = true;
+        else if (t.dying)
+        {
+            float k = (Now() - t.dieStart) / 900.0f;
+            if (Now() - g_lastSmoke > 120)
+            {
+                Ptfx("core", "ent_amb_smoke_foundry", EntityPos(e), 0.6f, 0.2f, 0.2f, 0.2f);
+                g_lastSmoke = Now();
+            }
+            if (k >= 1.0f)
+            {
+                if (!ENTITY::IS_ENTITY_A_MISSION_ENTITY(e) && !PED::IS_PED_A_PLAYER(e))
+                {
+                    Ped p = e;
+                    ENTITY::SET_ENTITY_AS_MISSION_ENTITY(p, TRUE, TRUE);
+                    PED::DELETE_PED(&p);
+                }
+                remove = true;
+            }
+            else
+            {
+                ENTITY::SET_ENTITY_ALPHA(e, (int)(255 * (1.0f - k)), FALSE);
+            }
+        }
+        else if (Now() - t.lastHit > 1500) remove = true; // луч ушёл — остывает
+        if (remove) it = g_targets.erase(it); else ++it;
+    }
+}
+
+static void DamageVehicle(const LaserCfg& L, Vehicle v, const V3& impact, float dtMs, TargetState& t)
+{
+    float dmg = L.vehDps * L.vehDamageMult * dtMs / 1000.0f;
+    float body = VEHICLE::GET_VEHICLE_BODY_HEALTH(v) - dmg;
+    float eng  = VEHICLE::GET_VEHICLE_ENGINE_HEALTH(v) - dmg * 0.5f;
+
+    if (L.vehDeform && dmg > 0)
+    {
+        V3 off = ToV3(ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(v, impact.x, impact.y, impact.z));
+        VEHICLE::SET_VEHICLE_DAMAGE(v, off.x, off.y, off.z, 60.0f * L.vehDamageMult, 0.6f, TRUE);
+    }
+
+    if (L.structuralOnly || !L.vehExplode)
+    {
+        // Режем машину по частям, но бак не трогаем — она не взорвётся
+        float frac = t.heatMs / (std::max)(300, L.meltTimeMs * 2);
+        if (L.structuralOnly)
+        {
+            int stage = (int)(frac * 10);
+            if (stage >= 1) VEHICLE::SMASH_VEHICLE_WINDOW(v, rand() % 8);
+            if (stage >= 2) VEHICLE::SET_VEHICLE_TYRE_BURST(v, rand() % 8, TRUE, 1000.0f);
+            if (stage >= 4) VEHICLE::SET_VEHICLE_DOOR_BROKEN(v, rand() % 6, FALSE);
+            if (stage >= 6) VEHICLE::SET_VEHICLE_UNDRIVEABLE(v, TRUE);
+        }
+        VEHICLE::SET_VEHICLE_PETROL_TANK_HEALTH(v, 1000.0f);
+        if (eng < 50.0f) eng = 50.0f; // ниже нуля двигатель загорается и машина взрывается
+        if (body < 1.0f) body = 1.0f;
+    }
+    VEHICLE::SET_VEHICLE_BODY_HEALTH(v, body);
+    VEHICLE::SET_VEHICLE_ENGINE_HEALTH(v, eng);
+
+    if (L.vehExplode && !L.structuralOnly && body <= 1.0f)
+        VEHICLE::EXPLODE_VEHICLE(v, TRUE, FALSE);
+}
+
+static void EmpBurst(const V3& at, float radius, int durationMs)
+{
+    int n = GetVehicles(g_entBuf2, 1024);
+    for (int i = 0; i < n; ++i)
+        if (Len(EntityPos(g_entBuf2[i]) - at) < radius)
+            EmpVehicle(g_entBuf2[i], durationMs);
+    Ptfx("core", "ent_brk_sparking_wires", at, 2.0f);
+}
+
+static void HitTick(Ped self, const LaserCfg& L, Entity ent, const V3& eye, const V3& impact, const V3& dir, float dtMs)
+{
+    int type = ent ? ENTITY::GET_ENTITY_TYPE(ent) : 0; // 1 человек, 2 машина, 3 объект
+    const std::string& fx = L.effect;
+    bool cryo = (L.mode == 2) || fx == "freeze";
+
+    // Человек под лучом мог упасть — ищем ближайшего к точке попадания
+    if (type != 1 && type != 2)
+    {
+        int n = GetPeds(g_entBuf2, 1024);
+        for (int i = 0; i < n; ++i)
+        {
+            Ped p = g_entBuf2[i];
+            if (p != self && Len(EntityPos(p) - impact) < 0.9f) { ent = p; type = 1; break; }
+        }
+    }
+
+    TargetState* t = nullptr;
+    if (ent && type != 3) { t = &g_targets[ent]; t->heatMs += dtMs; t->lastHit = Now(); }
+
+    // Урон
+    if (!cryo)
+    {
+        if (L.damageMode == 1 && (type == 1 || type == 2 || L.bulletDamage > 0))
+        {
+            Hash w = GAMEPLAY::GET_HASH_KEY(S(L.weapon));
+            if (!WEAPON::HAS_WEAPON_ASSET_LOADED(w)) WEAPON::REQUEST_WEAPON_ASSET(w, 31, 0);
+            else
+            {
+                int dmg = L.bulletDamage > 0 ? L.bulletDamage : (int)(std::max)(1.0f, L.pedDps * dtMs / 1000.0f);
+                V3 from = eye + dir * 1.0f, to = impact + dir * 0.4f;
+                GAMEPLAY::SHOOT_SINGLE_BULLET_BETWEEN_COORDS(from.x, from.y, from.z, to.x, to.y, to.z, dmg, TRUE, w, self, TRUE, FALSE, 3000.0f);
+            }
+        }
+        else if (type == 1 && L.pedDps > 0)
+        {
+            PED::APPLY_DAMAGE_TO_PED(ent, (int)(L.pedDps * dtMs / 1000.0f), FALSE);
+        }
+        if (type == 2) DamageVehicle(L, ent, impact, dtMs, *t);
+    }
+
+    if (L.knockback > 0)
+    {
+        if (type == 1) PushPed(ent, Norm(dir + V3{ 0, 0, 0.2f }), L.knockback);
+        if (type == 2) PushVehicle(ent, dir, L.knockback * 0.05f);
+    }
+
+    if (L.explosionType >= 0 && L.mode != 1 && Now() - g_lastExpl >= (DWORD)(std::max)(100, L.explosionIntervalMs))
+    {
+        Explosion(impact, L.explosionType, 1.0f, true, false, 0.2f);
+        g_lastExpl = Now();
+    }
+    if (L.startFires && Now() - g_lastFire >= (DWORD)(std::max)(300, L.fireIntervalMs))
+    {
+        FIRE::START_SCRIPT_FIRE(impact.x, impact.y, impact.z, 2, FALSE);
+        g_lastFire = Now();
+    }
+
+    // Особые эффекты
+    if (cryo)
+    {
+        if (type == 1) FreezePed(ent, cfg.fbDurationMs, L.freezePermanent, L.freezeLimbs ? &impact : nullptr);
+        if (type == 2) EmpVehicle(ent, cfg.fbDurationMs);
+        FIRE::STOP_FIRE_IN_RANGE(impact.x, impact.y, impact.z, 2.0f);
+    }
+    else if (fx == "melt" && t)
+    {
+        DrawGlowSphere(impact, L.emberScale, 255, 120, 20, 160);
+        if (L.targetFire && !t->ignited && L.igniteAfterMs > 0 && t->heatMs > L.igniteAfterMs)
+        {
+            FIRE::START_ENTITY_FIRE(ent);
+            t->ignited = true;
+        }
+        if (type == 1)
+        {
+            if (!t->charred && t->heatMs > L.meltTimeMs * 0.5f)
+            {
+                PED::APPLY_PED_DAMAGE_PACK(ent, S("Burnt_Ped_0"), 1.0f, 1.0f);
+                t->charred = true;
+            }
+            if (t->heatMs > L.meltTimeMs)
+            {
+                if (L.disintegrate) Disintegrate(ent);
+                else ENTITY::SET_ENTITY_HEALTH(ent, 0);
+            }
+        }
+    }
+    else if (fx == "incinerate")
+    {
+        if (ent && type != 3 && t && !t->ignited) { FIRE::START_ENTITY_FIRE(ent); t->ignited = true; }
+        if (Now() - g_lastFire > 800) { FIRE::START_SCRIPT_FIRE(impact.x, impact.y, impact.z, 3, FALSE); g_lastFire = Now(); }
+    }
+    else if (fx == "explosive" && L.mode != 1)
+    {
+        if (Now() - g_lastExpl > 300) { Explosion(impact, L.explosionType >= 0 ? L.explosionType : 2, 1.0f, true, false, 0.3f); g_lastExpl = Now(); }
+    }
+    else if (fx == "disintegrate" || fx == "emp")
+    {
+        if (type == 1)
+        {
+            PED::APPLY_DAMAGE_TO_PED(ent, (int)(L.pedDps * 3.0f * dtMs / 1000.0f), FALSE);
+            PushPed(ent, Norm(dir + V3{ 0, 0, 0.4f }), 40.0f);
+            if (ENTITY::IS_ENTITY_DEAD(ent) && L.disintegrate) Disintegrate(ent);
+        }
+        if (fx == "emp" && L.empRadius > 0 && Now() - g_lastEmp > 1000)
+        {
+            EmpBurst(impact, L.empRadius, L.empDurationMs);
+            g_lastEmp = Now();
+        }
+    }
+    else if (fx == "chain")
+    {
+        g_chain.clear();
+        int n = GetPeds(g_entBuf2, 1024);
+        for (int i = 0; i < n && (int)g_chain.size() < L.chainTargets; ++i)
+        {
+            Ped p = g_entBuf2[i];
+            if (p == self || p == ent || ENTITY::IS_ENTITY_DEAD(p)) continue;
+            if (Len(EntityPos(p) - impact) > L.chainRange) continue;
+            g_chain.push_back(p);
+            PED::APPLY_DAMAGE_TO_PED(p, (int)((std::max)(L.pedDps, 100.0f) * 0.5f * dtMs / 1000.0f), FALSE);
+            PED::SET_PED_TO_RAGDOLL(p, 800, 800, 0, FALSE, FALSE, FALSE);
+        }
+        if (type == 2) EmpVehicle(ent, 4000);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Главная функция лазеров
+// ---------------------------------------------------------------------------
+
+static void StartFiring(Ped ped, const LaserCfg& L)
+{
+    g_laserFiring = true;
+    g_activePostFx = L.postFx;
+    PostFxStart(g_activePostFx);
+    if (L.cameraShake > 0) CamShake("HAND_SHAKE", L.cameraShake);
+    SfxLoop(SoundFor(g_laserIndex), true, cfg.sndBeam);
+    if (!g_flying && !IsCarrying())
+    {
+        PowerAnim a = ParsePowerAnim(cfg.anHeat);
+        PlayPowerAnim(ped, a, 1 | 16 | 32); // цикл, только верх тела, можно двигаться
+        g_animOn = true;
+    }
+}
+
+void LasersStop()
+{
+    if (!g_laserFiring) return;
+    g_laserFiring = false;
+    PostFxStop(g_activePostFx);
+    CAM::STOP_GAMEPLAY_CAM_SHAKING(FALSE);
+    for (int i = 0; i < 5; ++i) SfxLoop(SoundFor(i), false);
+    g_chain.clear();
+    if (g_animOn)
+    {
+        PowerAnim a = ParsePowerAnim(cfg.anHeat);
+        AI::STOP_ANIM_TASK(PLAYER::PLAYER_PED_ID(), S(a.dict), S(a.anim), -4.0f);
+        g_animOn = false;
+    }
+}
+
+void LasersTick(Ped ped)
+{
+    // Выбор лазера
+    int prev = g_laserIndex;
+    if (InputPressed(cfg.laserCycle)) g_laserIndex = (g_laserIndex + 1) % 5;
+    for (int i = 0; i < 5; ++i) if (KeyPressed(cfg.laserKeys[i])) g_laserIndex = i;
+    if (prev != g_laserIndex)
+    {
+        LasersStop();
+        Notify("Лазер: ~y~" + cfg.lasers[g_laserIndex].name);
+    }
+
+    UpdateDisintegration();
+
+    const LaserCfg& L = cfg.lasers[g_laserIndex];
+    float dtMs = FrameTime() * 1000.0f;
+
+    bool want = InputDown(cfg.heatVision) && !IsCarrying();
+    bool ok = want && OverheatUse(g_laserHeat, (float)cfg.ohLaserMax, (float)cfg.ohLaserCool, dtMs);
+    if (!want) OverheatCool(g_laserHeat, dtMs, (float)cfg.ohLaserMax);
+    if (!ok) { LasersStop(); return; }
+    if (!g_laserFiring) StartFiring(ped, L);
+
+    V3 dir = CamForward(), right = CamRight();
+    if (!g_flying) ENTITY::SET_ENTITY_HEADING(ped, CamRot().z);
+
+    V3 impact; Entity hitEnt = 0;
+    bool hit = RaycastFromCamera(ped, L.range, impact, hitEnt);
+
+    V3 head = ToV3(PED::GET_PED_BONE_COORDS(ped, 31086, 0.0f, 0.0f, 0.0f));
+    head.z += 0.06f;
+    float half = L.eyeSeparation * 0.5f;
+    V3 eyeL = head + right * -half + dir * L.eyeForward;
+    V3 eyeR = head + right *  half + dir * L.eyeForward;
+    V3 endL = impact + dir * L.convergeDistance, endR = endL;
+    if (!L.converge) { endL = impact + right * -half; endR = impact + right * half; }
+
+    float flicker = 0.85f + 0.15f * Rand01();
+
+    // Импульсный режим: луч вспыхивает раз в PulseMs
+    bool drawBeam = true, doHit = true;
+    if (L.mode == 1)
+    {
+        DWORD period = (DWORD)(std::max)(60, L.pulseMs);
+        if (Now() - g_lastPulse >= period)
+        {
+            g_lastPulse = Now();
+            g_pulseFlashUntil = Now() + 110;
+            if (hit) Explosion(impact, L.explosionType >= 0 ? L.explosionType : 5, 1.0f, true, false, 0.5f);
+            Sfx("pulse_cannon", cfg.sndBeam);
+        }
+        drawBeam = Now() < g_pulseFlashUntil;
+        doHit = drawBeam;
+    }
+
+    // Глаза светятся всегда, пока держишь кнопку
+    DrawGlowSphere(eyeL, 0.03f, L.r, L.g, L.b, 230);
+    DrawGlowSphere(eyeR, 0.03f, L.r, L.g, L.b, 230);
+    if (L.muzzleGlowScale > 0) { DrawGlowSphere(eyeL, L.muzzleGlowScale, 255, 255, 255, 120); DrawGlowSphere(eyeR, L.muzzleGlowScale, 255, 255, 255, 120); }
+    GRAPHICS::DRAW_LIGHT_WITH_RANGE(head.x + dir.x * 0.25f, head.y + dir.y * 0.25f, head.z + dir.z * 0.25f, L.r, L.g, L.b, 2.5f, 8.0f);
+
+    if (drawBeam)
+    {
+        DrawBeam(L, eyeL, endL, flicker);
+        DrawBeam(L, eyeR, endR, flicker);
+    }
+
+    for (Ped p : g_chain)
+        if (ENTITY::DOES_ENTITY_EXIST(p))
+            DrawArc(impact, EntityPos(p), L.r, L.g, L.b);
+
+    if (hit && drawBeam)
+    {
+        DrawGlowSphere(impact, L.impactGlowScale * flicker, L.r, L.g, L.b, 190);
+        GRAPHICS::DRAW_LIGHT_WITH_RANGE(impact.x, impact.y, impact.z, L.r, L.g, L.b, 4.0f, 12.0f);
+        if (Now() - g_lastPtfx > 90)
+        {
+            Ptfx(L.ptfxAsset, L.ptfxName, impact, L.ptfxScale);
+            g_lastPtfx = Now();
+        }
+    }
+
+    // Урон тиками по 100 мс
+    if (hit && doHit && Now() - g_lastTick >= 100)
+    {
+        float tickMs = (float)(std::min)(250UL, Now() - g_lastTick);
+        g_lastTick = Now();
+        HitTick(ped, L, hitEnt, head, impact, dir, tickMs);
+    }
+}
