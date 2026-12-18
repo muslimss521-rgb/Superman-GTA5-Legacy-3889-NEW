@@ -94,6 +94,17 @@ void LoadConfig()
     cfg.heatDamage   = IniInt  ("HeatVision", "Damage",   d.heatDamage);
     cfg.heatRange    = IniFloat("HeatVision", "Range",    d.heatRange);
     cfg.heatInterval = IniInt  ("HeatVision", "Interval", d.heatInterval);
+    cfg.heatWidth        = IniFloat("HeatVision", "BeamWidth",      d.heatWidth);
+    cfg.heatR            = IniInt  ("HeatVision", "ColorR",         d.heatR);
+    cfg.heatG            = IniInt  ("HeatVision", "ColorG",         d.heatG);
+    cfg.heatB            = IniInt  ("HeatVision", "ColorB",         d.heatB);
+    cfg.heatIgnitePed    = IniFloat("HeatVision", "IgnitePedAfter", d.heatIgnitePed);
+    cfg.heatExplodeCar   = IniFloat("HeatVision", "ExplodeCarAfter",d.heatExplodeCar);
+    cfg.heatFireOnGround = IniBool ("HeatVision", "FireOnSurfaces", d.heatFireOnGround);
+    cfg.heatIgniteGround = IniFloat("HeatVision", "FireAfter",      d.heatIgniteGround);
+    cfg.heatFxAsset      = IniStr  ("HeatVision", "SparksAsset",    d.heatFxAsset);
+    cfg.heatFxName       = IniStr  ("HeatVision", "SparksEffect",   d.heatFxName);
+    cfg.heatFxScale      = IniFloat("HeatVision", "SparksScale",    d.heatFxScale);
 
     cfg.animDict  = IniStr("Animations", "Dict",      d.animDict);
     cfg.flyAnim   = IniStr("Animations", "FlyAnim",   d.flyAnim);

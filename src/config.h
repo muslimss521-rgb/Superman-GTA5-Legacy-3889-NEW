@@ -41,10 +41,19 @@ struct Config
     float ramForce        = 30.0f;
 
     // Heat vision
-    std::string heatWeapon   = "VEHICLE_WEAPON_PLAYER_LASER";
-    int         heatDamage   = 200;
-    float       heatRange    = 120.0f;
-    int         heatInterval = 90; // мс между выстрелами
+    std::string heatWeapon   = "WEAPON_HEAVYSNIPER"; // пуля для урона (без взрывов)
+    int         heatDamage   = 60;   // 0 — без пуль, только нагрев
+    float       heatRange    = 150.0f;
+    int         heatInterval = 120;  // мс между пулями
+    float       heatWidth    = 0.010f;
+    int         heatR = 255, heatG = 25, heatB = 0;
+    float       heatIgnitePed    = 0.6f; // сек до поджога человека
+    float       heatExplodeCar   = 2.5f; // сек до взрыва машины
+    bool        heatFireOnGround = true;
+    float       heatIgniteGround = 1.0f; // сек до огня на земле/стене
+    std::string heatFxAsset  = "core";
+    std::string heatFxName   = "ent_brk_sparking_wires";
+    float       heatFxScale  = 0.7f;
 
     // Animations
     std::string animDict  = "gtaxdevanim_2";        // файл gtaxdevanim_2.ycd
