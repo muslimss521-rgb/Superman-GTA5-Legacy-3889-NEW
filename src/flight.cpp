@@ -15,6 +15,8 @@ static DWORD g_lastCrash = 0;
 
 enum FlightAnim { ANIM_NONE, ANIM_FLY, ANIM_HOVER, ANIM_SUPER, ANIM_DROP };
 static int g_curAnim = ANIM_NONE;
+static DWORD g_animStartedAt = 0;
+static bool g_animFrozen = false;
 
 float FlightSpeed() { return Len(g_vel); }
 
@@ -49,7 +51,23 @@ static void PlayFlightAnim(Ped ped, int which)
     static DWORD lastReset = 0;
     if (g_curAnim == which)
     {
-        if (ENTITY::IS_ENTITY_PLAYING_ANIM(ped, S(*dict), S(*name), 3)) { missing = 0; return; }
+        if (ENTITY::IS_ENTITY_PLAYING_ANIM(ped, S(*dict), S(*name), 3))
+        {
+            missing = 0;
+            // Boost и Superboost удерживают кадр, соответствующий 1,0 секунде.
+            if (!g_animFrozen && (which == ANIM_FLY || which == ANIM_SUPER) && Now() - g_animStartedAt >= 1000)
+            {
+                float duration = ENTITY::_GET_ANIM_DURATION(S(*dict), S(*name));
+                if (duration > 0.001f)
+                {
+                    float frameAtOneSecond = Clamp(1.0f / duration, 0.0f, 1.0f);
+                    ENTITY::SET_ENTITY_ANIM_CURRENT_TIME(ped, S(*dict), S(*name), frameAtOneSecond);
+                    ENTITY::SET_ENTITY_ANIM_SPEED(ped, S(*dict), S(*name), 0.0f);
+                    g_animFrozen = true;
+                }
+            }
+            return;
+        }
         if (++missing < 15) return;
         missing = 0;
         if (Now() - lastReset > 1000)
@@ -62,6 +80,8 @@ static void PlayFlightAnim(Ped ped, int which)
     BOOL lock = cfg.animLock ? TRUE : FALSE;
     AI::TASK_PLAY_ANIM(ped, S(*dict), S(*name), 8.0f, -8.0f, -1, cfg.animFlags, 0.0f, lock, lock, lock);
     g_curAnim = which;
+    g_animStartedAt = Now();
+    g_animFrozen = false;
 }
 
 static void StopFlightAnims(Ped ped)
@@ -253,6 +273,7 @@ void StopFlight(Ped ped)
     if (g_supersonic) PostFxStop(cfg.supersonicPostFx);
     g_flying = g_diving = g_dropping = g_supersonic = false;
     g_curAnim = ANIM_NONE;
+    g_animFrozen = false;
     SfxLoop("flight_loop", false);
     ENTITY::SET_ENTITY_HAS_GRAVITY(ped, TRUE);
     StopFlightAnims(ped);

@@ -51,7 +51,8 @@
    - откройте [OpenIV](https://openiv.com/), включите **Edit mode**;
    - перейдите в `mods\update\x64\dlcpacks\patchday4ng\dlc.rpf\x64\anim\ingame\clip_anim@.rpf\`
      (если папки `mods` нет — OpenIV предложит скопировать файл туда, соглашайтесь);
-   - перетащите туда `anims/gtaxdevanim_2.ycd`.
+   - перетащите туда `anims/gtaxdevanim_2.ycd`, `anims/gtaxdev@boost_anim.ycd` и `anims/gtaxdev@superboost_anim.ycd`.
+   - для ASI имена словарей и клипов заданы в секции [Flight] файла `SuperHeroV.ini`; Boost и Superboost автоматически останавливаются на кадре, соответствующем 1,0 секунде.
 5. Запустите сюжетный режим и нажмите **F10**. В GTA Online ScriptHookV не работает.
 
 ## Сборка
@@ -82,7 +83,7 @@ cmake --build build --config Release
 
 ## Анимации
 
-Файл `anims/gtaxdevanim_2.ycd` содержит 4 клипа:
+Файл `anims/gtaxdevanim_2.ycd` содержит базовые клипы полёта. Дополнительно подключены два отдельных словаря: `gtaxdev@boost_anim.ycd` (клип `boost_anim`) и `gtaxdev@superboost_anim.ycd` (клип `superboost_anim`). В полётном коде после 1000 мс воспроизведения выставляется нормализованное время клипа, соответствующее 1 секунде, и скорость анимации устанавливается в 0, чтобы удержать позу.
 
 | Клип | Где используется |
 |---|---|
