@@ -93,8 +93,8 @@ struct Config
     bool  sonicBoom = true, sonicCameraShake = true, flyThroughDamage = true, knockPedsInFlight = true;
     float knockRadius = 2.2f, knockMinSpeed = 20.0f;
     std::string hoverDict = "gtaxdevanim_2", hoverAnim = "levitate_idle";
-    std::string flyDict = "gtaxdevanim_2", flyAnim = "flying_forward";
-    std::string supersonicDict = "gtaxdevanim_2", supersonicAnim = "flying_forward_super";
+    std::string flyDict = "gtaxdev@boost_anim", flyAnim = "boost_anim";
+    std::string supersonicDict = "gtaxdev@superboost_anim", supersonicAnim = "superboost_anim";
     std::string dropDict = "gtaxdevanim_2", dropAnim = "levitate_idle";
     std::string supersonicPostFx = "RaceTurbo";
     int   animFlags = 1 | 8 | 2048;
