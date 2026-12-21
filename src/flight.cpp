@@ -10,6 +10,7 @@ static bool  g_diving   = false;  // пике (B в полёте)
 static bool  g_dropping = false;  // своё падение вместо скайдайва
 static V3    g_vel      = { 0, 0, 0 };
 static float g_roll     = 0.0f;
+static float g_heading  = 0.0f; // сглаженный курс корпуса, отдельно от направления камеры
 static DWORD g_flyStart = 0;
 static DWORD g_lastCrash = 0;
 
@@ -210,6 +211,7 @@ static void StartFlight(Ped ped, bool fromGround)
     g_flyStart   = Now();
     g_vel        = ToV3(ENTITY::GET_ENTITY_VELOCITY(ped));
     g_roll       = 0.0f;
+    g_heading    = CamRot().z;
 
     if (AboutToSkydive(ped)) AI::CLEAR_PED_TASKS_IMMEDIATELY(ped);
     else                     AI::CLEAR_PED_TASKS(ped);
@@ -231,6 +233,8 @@ void StopFlight(Ped ped)
     g_flying = g_diving = g_dropping = g_supersonic = false;
     g_curAnim = ANIM_NONE;
     g_animFrozen = false;
+    g_roll = 0.0f;
+    g_heading = CamRot().z;
     SfxLoop("flight_loop", false);
     ENTITY::SET_ENTITY_COLLISION(ped, TRUE, TRUE);
     ENTITY::SET_ENTITY_HAS_GRAVITY(ped, TRUE);
@@ -253,6 +257,8 @@ static void UpdateFlight(Ped ped)
     float dt = FrameTime();
     V3 camRot = CamRot();
     V3 fwd = CamForward(), right = CamRight();
+    // Julio-style steering: корпус не телепортируется за камерой, а плавно
+    // доворачивается к её курсу; скорость следует за тем же сглаженным курсом.
 
     float moveF = -CONTROLS::GET_DISABLED_CONTROL_NORMAL(0, 31);
     float moveR =  CONTROLS::GET_DISABLED_CONTROL_NORMAL(0, 30);
@@ -310,7 +316,20 @@ static void UpdateFlight(Ped ped)
     }
     else
     {
-        target = fwd * (moveF * speed) + right * (moveR * speed * 0.7f) + V3{ 0, 0, moveU * cfg.verticalSpeed };
+        float desiredYaw = camRot.z;
+        float yawDelta = desiredYaw - g_heading;
+        while (yawDelta > 180.0f) yawDelta -= 360.0f;
+        while (yawDelta < -180.0f) yawDelta += 360.0f;
+        float turnRate = wantSuper ? 2.8f : (wantBoost ? 3.6f : 4.5f);
+        float yawStep = Clamp(yawDelta, -turnRate * dt * 60.0f, turnRate * dt * 60.0f);
+        g_heading += yawStep;
+        while (g_heading > 180.0f) g_heading -= 360.0f;
+        while (g_heading < -180.0f) g_heading += 360.0f;
+        float yawRad = Rad(g_heading);
+        V3 flightForward = { -sinf(yawRad), cosf(yawRad), fwd.z };
+        flightForward = Norm(flightForward);
+        V3 flightRight = { cosf(yawRad), sinf(yawRad), 0.0f };
+        target = flightForward * (moveF * speed) + flightRight * (moveR * speed * 0.7f) + V3{ 0, 0, moveU * cfg.verticalSpeed };
         bool idle = fabsf(moveF) < 0.05f && fabsf(moveR) < 0.05f && fabsf(moveU) < 0.05f;
         // Acceleration и HoverDrag заданы «на кадр при 60 FPS»
         float a = idle ? cfg.hoverDrag : cfg.acceleration;
@@ -324,12 +343,19 @@ static void UpdateFlight(Ped ped)
     ENTITY::SET_ENTITY_COLLISION(ped, TRUE, TRUE);
     ENTITY::SET_ENTITY_VELOCITY(ped, g_vel.x * tc, g_vel.y * tc, g_vel.z * tc);
 
-    // Поворот тела: наклон за камерой и крен в поворотах
+    // Поворот как в JulioNIB: взгляд задаёт курс, корпус плавно доворачивается,
+    // а крен зависит от реального угла поворота, а не только от бокового стика.
     float curSpeed = Len(g_vel);
     bool  moving = !g_diving && !g_dropping && moveF > 0.15f && curSpeed > 4.0f;
     float pitch = 0.0f;
-    float rollTarget = moving ? -moveR * cfg.bankAngle : 0.0f;
-    g_roll += (rollTarget - g_roll) * (1.0f - expf(-5.0f * dt));
+    float turnDelta = camRot.z - g_heading;
+    while (turnDelta > 180.0f) turnDelta -= 360.0f;
+    while (turnDelta < -180.0f) turnDelta += 360.0f;
+    float bankInput = Clamp(turnDelta / 32.0f, -1.0f, 1.0f);
+    float rollTarget = moving ? Clamp(-bankInput * cfg.bankAngle - moveR * cfg.bankAngle * 0.35f,
+                                      -cfg.bankAngle * 1.35f, cfg.bankAngle * 1.35f) : 0.0f;
+    float bankBlend = 1.0f - expf(-(wantSuper ? 3.2f : 5.5f) * dt);
+    g_roll += (rollTarget - g_roll) * bankBlend;
     int anim = ANIM_HOVER;
     if (g_diving)        { pitch = -80.0f; anim = ANIM_SUPER; }
     else if (g_dropping) { anim = ANIM_DROP; }
