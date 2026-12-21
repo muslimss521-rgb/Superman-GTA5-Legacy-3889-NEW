@@ -88,7 +88,7 @@ struct Config
     bool  disableParachute = true;
 
     // [Flight]
-    float cruiseSpeed = 45.0f, supersonicSpeed = 170.0f, verticalSpeed = 22.0f;
+    float cruiseSpeed = 45.0f, boostSpeed = 90.0f, supersonicSpeed = 170.0f, verticalSpeed = 22.0f;
     float acceleration = 0.06f, hoverDrag = 0.12f, bankAngle = 35.0f, pitchScale = 1.0f;
     bool  sonicBoom = true, sonicCameraShake = true, flyThroughDamage = true, knockPedsInFlight = true;
     float knockRadius = 2.2f, knockMinSpeed = 20.0f;
