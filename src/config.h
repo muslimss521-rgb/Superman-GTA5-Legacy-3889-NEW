@@ -92,7 +92,7 @@ struct Config
     float acceleration = 0.06f, hoverDrag = 0.12f, bankAngle = 35.0f, pitchScale = 1.0f;
     bool  sonicBoom = true, sonicCameraShake = true, flyThroughDamage = true, knockPedsInFlight = true;
     float knockRadius = 2.2f, knockMinSpeed = 20.0f;
-    std::string hoverDict = "gtaxdevanim_2", hoverAnim = "levitate_idle";
+    std::string hoverDict = "gtaxdev@hover_anim", hoverAnim = "hover_anim";
     std::string flyDict = "gtaxdev@boost_anim", flyAnim = "boost_anim";
     std::string supersonicDict = "gtaxdev@superboost_anim", supersonicAnim = "superboost_anim";
     std::string dropDict = "gtaxdevanim_2", dropAnim = "levitate_idle";
