@@ -204,25 +204,19 @@ static void HitTick(Ped self, const LaserCfg& L, Entity ent, const V3& eye, cons
     TargetState* t = nullptr;
     if (ent && type != 3) { t = &g_targets[ent]; t->heatMs += dtMs; t->lastHit = Now(); }
 
-    // Урон
-    if (!cryo)
+    // Гарантированный прямой урон для КАЖДОГО из пяти лазеров,
+    // включая импульсный и крио-режим. Не зависит от загрузки weapon asset.
+    if (type == 1 && ent != self)
     {
-        if (L.damageMode == 1 && (type == 1 || type == 2 || L.bulletDamage > 0))
-        {
-            Hash w = GAMEPLAY::GET_HASH_KEY(S(L.weapon));
-            if (!WEAPON::HAS_WEAPON_ASSET_LOADED(w)) WEAPON::REQUEST_WEAPON_ASSET(w, 31, 0);
-            else
-            {
-                int dmg = L.bulletDamage > 0 ? L.bulletDamage : (int)(std::max)(1.0f, L.pedDps * dtMs / 1000.0f);
-                V3 from = eye + dir * 1.0f, to = impact + dir * 0.4f;
-                GAMEPLAY::SHOOT_SINGLE_BULLET_BETWEEN_COORDS(from.x, from.y, from.z, to.x, to.y, to.z, dmg, TRUE, w, self, TRUE, FALSE, 3000.0f);
-            }
-        }
-        else if (type == 1 && L.pedDps > 0)
-        {
-            PED::APPLY_DAMAGE_TO_PED(ent, (int)(L.pedDps * dtMs / 1000.0f), FALSE);
-        }
-        if (type == 2) DamageVehicle(L, ent, impact, dtMs, *t);
+        float dps = (std::max)(L.pedDps, 100.0f);
+        int damage = (std::max)(1, (int)ceilf(dps * dtMs / 1000.0f));
+        PED::APPLY_DAMAGE_TO_PED(ent, damage, FALSE);
+    }
+    else if (type == 2)
+    {
+        // Урон по корпусу и двигателю также применяется для крио-лазера;
+        // его EMP/заморозка остаются дополнительным эффектом.
+        if (t) DamageVehicle(L, ent, impact, dtMs, *t);
     }
 
     if (L.knockback > 0)
