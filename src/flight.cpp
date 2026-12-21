@@ -333,7 +333,6 @@ static void UpdateFlight(Ped ped)
     {
         if (g_supersonic) PostFxStop(cfg.supersonicPostFx);
         g_supersonic = false;
-        lastShiftTap = 0;
     }
 
     // B в полёте — пике с ударной волной
