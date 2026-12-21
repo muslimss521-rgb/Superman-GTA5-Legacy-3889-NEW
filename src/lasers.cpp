@@ -18,7 +18,7 @@ struct TargetState
 
 static std::map<Entity, TargetState> g_targets;
 static std::vector<Ped> g_chain;           // цели цепной молнии
-static DWORD g_lastTick = 0, g_lastPtfx = 0, g_lastExpl = 0, g_lastFire = 0, g_lastPulse = 0;
+static DWORD g_lastTick = 0, g_lastPtfx = 0, g_lastFire = 0, g_lastPulse = 0;
 static DWORD g_pulseFlashUntil = 0, g_lastEmp = 0, g_lastSmoke = 0;
 static std::string g_activePostFx;
 static bool  g_animOn = false;
@@ -155,9 +155,8 @@ static void DamageVehicle(const LaserCfg& L, Vehicle v, const V3& impact, float 
         VEHICLE::SET_VEHICLE_DAMAGE(v, off.x, off.y, off.z, 60.0f * L.vehDamageMult, 0.6f, TRUE);
     }
 
-    if (L.structuralOnly || !L.vehExplode)
     {
-        // Режем машину по частям, но бак не трогаем — она не взорвётся
+        // Лазеры повреждают машины, но никогда не вызывают взрыв
         float frac = t.heatMs / (std::max)(300, L.meltTimeMs * 2);
         if (L.structuralOnly)
         {
@@ -174,8 +173,6 @@ static void DamageVehicle(const LaserCfg& L, Vehicle v, const V3& impact, float 
     VEHICLE::SET_VEHICLE_BODY_HEALTH(v, body);
     VEHICLE::SET_VEHICLE_ENGINE_HEALTH(v, eng);
 
-    if (L.vehExplode && !L.structuralOnly && body <= 1.0f)
-        VEHICLE::EXPLODE_VEHICLE(v, TRUE, FALSE);
 }
 
 static void EmpBurst(const V3& at, float radius, int durationMs)
@@ -234,11 +231,6 @@ static void HitTick(Ped self, const LaserCfg& L, Entity ent, const V3& eye, cons
         if (type == 2) PushVehicle(ent, dir, L.knockback * 0.05f);
     }
 
-    if (L.explosionType >= 0 && L.mode != 1 && Now() - g_lastExpl >= (DWORD)(std::max)(100, L.explosionIntervalMs))
-    {
-        Explosion(impact, L.explosionType, 1.0f, true, false, 0.2f);
-        g_lastExpl = Now();
-    }
     if (L.startFires && Now() - g_lastFire >= (DWORD)(std::max)(300, L.fireIntervalMs))
     {
         FIRE::START_SCRIPT_FIRE(impact.x, impact.y, impact.z, 2, FALSE);
@@ -278,10 +270,6 @@ static void HitTick(Ped self, const LaserCfg& L, Entity ent, const V3& eye, cons
     {
         if (ent && type != 3 && t && !t->ignited) { FIRE::START_ENTITY_FIRE(ent); t->ignited = true; }
         if (Now() - g_lastFire > 800) { FIRE::START_SCRIPT_FIRE(impact.x, impact.y, impact.z, 3, FALSE); g_lastFire = Now(); }
-    }
-    else if (fx == "explosive" && L.mode != 1)
-    {
-        if (Now() - g_lastExpl > 300) { Explosion(impact, L.explosionType >= 0 ? L.explosionType : 2, 1.0f, true, false, 0.3f); g_lastExpl = Now(); }
     }
     else if (fx == "disintegrate" || fx == "emp")
     {
@@ -397,7 +385,6 @@ void LasersTick(Ped ped)
         {
             g_lastPulse = Now();
             g_pulseFlashUntil = Now() + 110;
-            if (hit) Explosion(impact, L.explosionType >= 0 ? L.explosionType : 5, 1.0f, true, false, 0.5f);
             Sfx("pulse_cannon", cfg.sndBeam);
         }
         drawBeam = Now() < g_pulseFlashUntil;
