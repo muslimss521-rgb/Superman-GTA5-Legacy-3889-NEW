@@ -258,6 +258,7 @@ static void StartFlight(Ped ped, bool fromGround)
 
     if (AboutToSkydive(ped)) AI::CLEAR_PED_TASKS_IMMEDIATELY(ped);
     else                     AI::CLEAR_PED_TASKS(ped);
+    ENTITY::SET_ENTITY_COLLISION(ped, TRUE, TRUE);
     ENTITY::SET_ENTITY_HAS_GRAVITY(ped, FALSE);
     PED::SET_PED_CAN_HEAD_IK(ped, TRUE);
 
@@ -277,6 +278,7 @@ void StopFlight(Ped ped)
     g_curAnim = ANIM_NONE;
     g_animFrozen = false;
     SfxLoop("flight_loop", false);
+    ENTITY::SET_ENTITY_COLLISION(ped, TRUE, TRUE);
     ENTITY::SET_ENTITY_HAS_GRAVITY(ped, TRUE);
     StopFlightAnims(ped);
     AI::CLEAR_PED_TASKS_IMMEDIATELY(ped);
@@ -364,20 +366,11 @@ static void UpdateFlight(Ped ped)
     g_vel = g_vel + (target - g_vel) * k;
 
     float tc = TimeComp();
-    bool manualMove = g_diving || g_dropping || g_vel.z < -8.0f;
-    if (manualMove && AttachToAnchor(ped))
-    {
-        V3 p = ToV3(ENTITY::GET_ENTITY_COORDS(g_anchor, TRUE));
-        V3 step = g_vel * dt;
-        float hNow = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(ped);
-        if (hNow + step.z < 1.0f) step.z = 1.0f - hNow;
-        ENTITY::SET_ENTITY_COORDS_NO_OFFSET(g_anchor, p.x + step.x, p.y + step.y, p.z + step.z, FALSE, FALSE, FALSE);
-    }
-    else
-    {
-        if (AnchorActive(ped)) { DetachFromAnchor(ped); g_curAnim = ANIM_NONE; }
-        ENTITY::SET_ENTITY_VELOCITY(ped, g_vel.x * tc, g_vel.y * tc, g_vel.z * tc);
-    }
+    // Move the real ped through GTA physics so world collision remains enabled.
+    // The old invisible-anchor teleport bypassed collision and could prevent landing.
+    if (AnchorActive(ped)) { DetachFromAnchor(ped); g_curAnim = ANIM_NONE; }
+    ENTITY::SET_ENTITY_COLLISION(ped, TRUE, TRUE);
+    ENTITY::SET_ENTITY_VELOCITY(ped, g_vel.x * tc, g_vel.y * tc, g_vel.z * tc);
 
     // Поворот тела: наклон за камерой и крен в поворотах
     float curSpeed = Len(g_vel);
@@ -389,7 +382,7 @@ static void UpdateFlight(Ped ped)
     if (g_diving)        { pitch = -80.0f; anim = ANIM_SUPER; }
     else if (g_dropping) { anim = ANIM_DROP; }
     else if (moving)     { pitch = Clamp(camRot.x * cfg.pitchScale, -80.0f, 80.0f); anim = g_supersonic ? ANIM_SUPER : (wantBoost ? ANIM_FLY : ANIM_HOVER); }
-    ENTITY::SET_ENTITY_ROTATION(AnchorActive(ped) ? g_anchor : ped, pitch, g_roll, camRot.z, 2, TRUE);
+    ENTITY::SET_ENTITY_ROTATION(ped, pitch, g_roll, camRot.z, 2, TRUE);
     PlayFlightAnim(ped, anim);
     FixHead(ped, (moving || g_diving) && curSpeed > 1.0f ? Norm(g_vel) : fwd);
 
@@ -412,12 +405,21 @@ static void UpdateFlight(Ped ped)
     float h = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(ped);
     float horiz = sqrtf(g_vel.x * g_vel.x + g_vel.y * g_vel.y);
     bool wantLand = InputDown(cfg.land) || InputDown(cfg.descend);
-    if (h < 1.8f && g_vel.z < -1.0f && (g_diving || g_dropping || (wantLand && horiz < 15.0f)))
+    if (wantLand && !g_diving && !g_dropping)
+    {
+        // Dedicated landing mode: brake horizontal movement and descend gently.
+        g_vel.x *= expf(-5.0f * dt);
+        g_vel.y *= expf(-5.0f * dt);
+        if (g_vel.z > -4.0f) g_vel.z = -4.0f;
+    }
+    if (h < 2.2f && g_vel.z < -0.5f && (g_diving || g_dropping || wantLand))
     {
         float fall = -g_vel.z;
         bool diving = g_diving;
         StopFlight(ped);
-        ENTITY::SET_ENTITY_VELOCITY(ped, 0.0f, 0.0f, 0.0f);
+        ENTITY::SET_ENTITY_COLLISION(ped, TRUE, TRUE);
+        ENTITY::SET_ENTITY_HAS_GRAVITY(ped, TRUE);
+        ENTITY::SET_ENTITY_VELOCITY(ped, 0.0f, 0.0f, -1.0f);
         if (diving)
         {
             LandingShockwave(ped, 2.0f); // пике — огромная волна
