@@ -11,6 +11,7 @@ static bool  g_dropping = false;  // своё падение вместо ска
 static V3    g_vel      = { 0, 0, 0 };
 static float g_roll     = 0.0f;
 static float g_heading  = 0.0f; // сглаженный курс корпуса, отдельно от направления камеры
+static float g_turnDelta = 0.0f; // полный угол запроса поворота для расчёта крена
 static DWORD g_flyStart = 0;
 static DWORD g_lastCrash = 0;
 
@@ -212,6 +213,7 @@ static void StartFlight(Ped ped, bool fromGround)
     g_vel        = ToV3(ENTITY::GET_ENTITY_VELOCITY(ped));
     g_roll       = 0.0f;
     g_heading    = CamRot().z;
+    g_turnDelta  = 0.0f;
 
     if (AboutToSkydive(ped)) AI::CLEAR_PED_TASKS_IMMEDIATELY(ped);
     else                     AI::CLEAR_PED_TASKS(ped);
@@ -235,6 +237,7 @@ void StopFlight(Ped ped)
     g_animFrozen = false;
     g_roll = 0.0f;
     g_heading = CamRot().z;
+    g_turnDelta = 0.0f;
     SfxLoop("flight_loop", false);
     ENTITY::SET_ENTITY_COLLISION(ped, TRUE, TRUE);
     ENTITY::SET_ENTITY_HAS_GRAVITY(ped, TRUE);
@@ -320,6 +323,7 @@ static void UpdateFlight(Ped ped)
         float yawDelta = desiredYaw - g_heading;
         while (yawDelta > 180.0f) yawDelta -= 360.0f;
         while (yawDelta < -180.0f) yawDelta += 360.0f;
+        g_turnDelta = yawDelta;
         float turnRate = wantSuper ? 2.8f : (wantBoost ? 3.6f : 4.5f);
         float yawStep = Clamp(yawDelta, -turnRate * dt * 60.0f, turnRate * dt * 60.0f);
         g_heading += yawStep;
@@ -348,10 +352,7 @@ static void UpdateFlight(Ped ped)
     float curSpeed = Len(g_vel);
     bool  moving = !g_diving && !g_dropping && moveF > 0.15f && curSpeed > 4.0f;
     float pitch = 0.0f;
-    float turnDelta = camRot.z - g_heading;
-    while (turnDelta > 180.0f) turnDelta -= 360.0f;
-    while (turnDelta < -180.0f) turnDelta += 360.0f;
-    float bankInput = Clamp(turnDelta / 32.0f, -1.0f, 1.0f);
+    float bankInput = Clamp(g_turnDelta / 32.0f, -1.0f, 1.0f);
     float rollTarget = moving ? Clamp(-bankInput * cfg.bankAngle - moveR * cfg.bankAngle * 0.35f,
                                       -cfg.bankAngle * 1.35f, cfg.bankAngle * 1.35f) : 0.0f;
     float bankBlend = 1.0f - expf(-(wantSuper ? 3.2f : 5.5f) * dt);
