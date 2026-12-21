@@ -35,9 +35,9 @@ struct LaserCfg
     float ptfxScale = 0.5f;
     std::string postFx;
     float cameraShake = 0.4f;
-    int   damageMode = 1;           // 0 скрипт, 1 пули
-    std::string weapon = "WEAPON_HEAVYSNIPER";
-    int   bulletDamage = 120;
+    int   damageMode = 0;           // лазеры наносят урон скриптом, без физических снарядов
+    std::string weapon = "WEAPON_UNARMED";
+    int   bulletDamage = 0;
     int   spokes = 8;
     float coreWidth = 0.00625f;
     bool  glow = true;
@@ -55,7 +55,7 @@ struct LaserCfg
     int   chainTargets = 3;
     float vehDamageMult = 1.0f;
     bool  vehDeform = true;
-    bool  vehExplode = true;
+    bool  vehExplode = false;
     bool  structuralOnly = false;
     float empRadius = 0.0f;
     int   empDurationMs = 15000;
