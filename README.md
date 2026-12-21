@@ -51,7 +51,7 @@
    - откройте [OpenIV](https://openiv.com/), включите **Edit mode**;
    - перейдите в `mods\update\x64\dlcpacks\patchday4ng\dlc.rpf\x64\anim\ingame\clip_anim@.rpf\`
      (если папки `mods` нет — OpenIV предложит скопировать файл туда, соглашайтесь);
-   - перетащите туда `anims/gtaxdevanim_2.ycd`, `anims/gtaxdev@hover_anim.ycd`, `anims/gtaxdev@boost_anim.ycd` и `anims/gtaxdev@superboost_anim.ycd`.
+   - перетащите туда `anims/original/gtaxdevanim_2.ycd`, `anims/gtaxdev@hover_anim.ycd`, `anims/gtaxdev@boost_anim.ycd` и `anims/gtaxdev@superboost_anim.ycd`.
    - для ASI имена словарей и клипов заданы в секции [Flight] файла `SuperHeroV.ini`; Boost и Superboost автоматически останавливаются на кадре, соответствующем 1,0 секунде.
 5. Запустите сюжетный режим и нажмите **F10**. В GTA Online ScriptHookV не работает.
 
