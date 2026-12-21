@@ -22,8 +22,8 @@ static void DrawDebug(Ped ped)
 {
     char buf[200];
     V3 v = ToV3(ENTITY::GET_ENTITY_VELOCITY(ped));
-    snprintf(buf, sizeof(buf), "SuperHero V %s  on:%d fly:%d super:%d anchor:%d laser:%d firing:%d carry:%d bt:%d",
-             SHV_VERSION, g_enabled, g_flying, g_supersonic, AnchorActive(ped) ? 1 : 0, g_laserIndex + 1,
+    snprintf(buf, sizeof(buf), "SuperHero V %s  on:%d fly:%d super:%d laser:%d firing:%d carry:%d bt:%d",
+             SHV_VERSION, g_enabled, g_flying, g_supersonic, g_laserIndex + 1,
              g_laserFiring, IsCarrying(), g_bulletTime);
     DrawText2D(buf, 0.3f, 0.05f, 0.32f, 255, 255, 0, 255);
     snprintf(buf, sizeof(buf), "h:%.1f vz:%.1f speed:%.1f inAir:%d chute:%d freefall:%d pad:%d",
