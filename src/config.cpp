@@ -66,30 +66,30 @@ static void LaserDefaults()
 
     L[1] = LaserCfg();
     L[1].name = "Plasma Arc"; L[1].r = 40; L[1].g = 210; L[1].b = 255; L[1].spread = 0.0275f; L[1].range = 300;
-    L[1].pedDps = 250; L[1].vehDps = 1600; L[1].knockback = 14; L[1].explosionType = 18; L[1].explosionIntervalMs = 140;
+    L[1].pedDps = 250; L[1].vehDps = 1600; L[1].knockback = 14; L[1].explosionType = -1; L[1].explosionIntervalMs = 0;
     L[1].ptfxScale = 2.5f; L[1].postFx = ""; L[1].cameraShake = 0.6f; L[1].weapon = "WEAPON_RAILGUN"; L[1].bulletDamage = 0;
     L[1].spokes = 10; L[1].coreWidth = 0.00875f; L[1].impactGlowScale = 0.20f; L[1].effect = "chain";
-    L[1].vehDamageMult = 2.2f; L[1].vehExplode = true; L[1].structuralOnly = false;
+    L[1].vehDamageMult = 2.2f; L[1].vehExplode = false; L[1].structuralOnly = false;
 
     L[2] = LaserCfg();
     L[2].name = "Solar Flare"; L[2].r = 255; L[2].g = 200; L[2].b = 50; L[2].layers = 5; L[2].spread = 0.0375f; L[2].range = 250;
-    L[2].pedDps = 900; L[2].vehDps = 3000; L[2].knockback = 6; L[2].explosionType = 3; L[2].explosionIntervalMs = 500;
+    L[2].pedDps = 900; L[2].vehDps = 3000; L[2].knockback = 6; L[2].explosionType = -1; L[2].explosionIntervalMs = 0;
     L[2].ptfxName = "exp_grd_flare"; L[2].ptfxScale = 2.0f; L[2].postFx = "Rampage"; L[2].cameraShake = 0.9f;
-    L[2].weapon = "WEAPON_FIREWORK"; L[2].bulletDamage = 0; L[2].spokes = 11; L[2].coreWidth = 0.0125f;
-    L[2].impactGlowScale = 0.30f; L[2].effect = "emp"; L[2].vehDamageMult = 4.0f; L[2].vehExplode = true;
+    L[2].weapon = "WEAPON_UNARMED"; L[2].bulletDamage = 0; L[2].spokes = 11; L[2].coreWidth = 0.0125f;
+    L[2].impactGlowScale = 0.30f; L[2].effect = "emp"; L[2].vehDamageMult = 4.0f; L[2].vehExplode = false;
     L[2].structuralOnly = false; L[2].empRadius = 18.0f; L[2].empDurationMs = 20000;
 
     L[3] = LaserCfg();
     L[3].name = "Pulse Cannon"; L[3].mode = 1; L[3].r = 200; L[3].g = 70; L[3].b = 255; L[3].spread = 0.0225f; L[3].range = 500;
-    L[3].pedDps = 0; L[3].vehDps = 0; L[3].explosionType = 5; L[3].pulseMs = 320; L[3].ptfxName = "ent_dst_gen_gobstop";
-    L[3].ptfxScale = 1.0f; L[3].postFx = ""; L[3].cameraShake = 1.2f; L[3].weapon = "WEAPON_GRENADELAUNCHER"; L[3].bulletDamage = 0;
-    L[3].coreWidth = 0.0075f; L[3].impactGlowScale = 0.35f; L[3].effect = "explosive"; L[3].vehDamageMult = 5.0f;
-    L[3].vehExplode = true; L[3].structuralOnly = false;
+    L[3].pedDps = 0; L[3].vehDps = 0; L[3].explosionType = -1; L[3].pulseMs = 320; L[3].ptfxName = "ent_dst_gen_gobstop";
+    L[3].ptfxScale = 1.0f; L[3].postFx = ""; L[3].cameraShake = 1.2f; L[3].weapon = "WEAPON_UNARMED"; L[3].bulletDamage = 0;
+    L[3].coreWidth = 0.0075f; L[3].impactGlowScale = 0.35f; L[3].effect = "none"; L[3].vehDamageMult = 5.0f;
+    L[3].vehExplode = false; L[3].structuralOnly = false;
 
     L[4] = LaserCfg();
     L[4].name = "Cryo Beam"; L[4].mode = 2; L[4].r = 190; L[4].g = 235; L[4].b = 255; L[4].spread = 0.025f; L[4].range = 200;
     L[4].pedDps = 0; L[4].vehDps = 0; L[4].ptfxName = "exp_grd_bzgas_smoke"; L[4].ptfxScale = 0.7f; L[4].postFx = "";
-    L[4].cameraShake = 0.2f; L[4].damageMode = 0; L[4].weapon = "WEAPON_SNOWBALL"; L[4].bulletDamage = 0;
+    L[4].cameraShake = 0.2f; L[4].damageMode = 0; L[4].weapon = "WEAPON_UNARMED"; L[4].bulletDamage = 0;
     L[4].coreWidth = 0.0075f; L[4].impactGlowScale = 0.18f; L[4].effect = "freeze"; L[4].vehDamageMult = 0.5f;
     L[4].vehDeform = false; L[4].vehExplode = false; L[4].structuralOnly = false; L[4].freezePermanent = true; L[4].freezeLimbs = true;
 }
