@@ -154,7 +154,6 @@ static const Hash PARACHUTE_HASH = 0xFBAB5776; // GADGET_PARACHUTE
 // flight.cpp
 void  FlightTick(Ped ped, Player pl);
 void  StopFlight(Ped ped);
-bool  AnchorActive(Ped ped);
 float FlightSpeed();
 void  ApplyPassive(Ped ped, Player pl);
 void  RemovePassive(Ped ped, Player pl);
