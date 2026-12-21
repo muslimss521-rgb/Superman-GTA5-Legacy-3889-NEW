@@ -77,7 +77,9 @@ static void PlayFlightAnim(Ped ped, int which)
         }
     }
     if (!EnsureAnimDict(*dict)) return;
-    BOOL lock = cfg.animLock ? TRUE : FALSE;
+    // Flight animations are visual only: never lock the ped's world position/axes.
+    // Movement is driven by SET_ENTITY_VELOCITY in UpdateFlight().
+    BOOL lock = FALSE;
     AI::TASK_PLAY_ANIM(ped, S(*dict), S(*name), 8.0f, -8.0f, -1, cfg.animFlags, 0.0f, lock, lock, lock);
     g_curAnim = which;
     g_animStartedAt = Now();
@@ -306,12 +308,12 @@ static void UpdateFlight(Ped ped)
     {
         g_supersonic = true;
         PostFxStart(cfg.supersonicPostFx);
+        // Sonic Boom is a transition cue, not a damaging/world explosion.
+        // A blast here can visually engulf the player exactly when Shift is pressed.
         if (cfg.sonicBoom && Len(g_vel) > cfg.cruiseSpeed * 0.5f)
         {
-            V3 p = EntityPos(ped);
-            Explosion(p - fwd * 3.0f, 0, 0.0f, true, true, 0.0f);
             Sfx("sonic_boom");
-            if (cfg.sonicCameraShake) CamShake("LARGE_EXPLOSION_SHAKE", 0.4f);
+            if (cfg.sonicCameraShake) CamShake("SMALL_EXPLOSION_SHAKE", 0.12f);
         }
     }
     else if (!wantSuper && g_supersonic)
