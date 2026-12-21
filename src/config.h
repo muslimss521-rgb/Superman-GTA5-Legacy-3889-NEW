@@ -97,8 +97,8 @@ struct Config
     std::string supersonicDict = "gtaxdev@superboost_anim", supersonicAnim = "superboost_anim";
     std::string dropDict = "gtaxdevanim_2", dropAnim = "levitate_idle";
     std::string supersonicPostFx = "RaceTurbo";
-    int   animFlags = 1 | 8 | 2048;
-    bool  animLock = true, headFix = true;
+    int   animFlags = 1; // loop only; keep flight movement under physics control
+    bool  animLock = false, headFix = true;
     float diveSpeed = 70.0f;
 
     // [Landing]
