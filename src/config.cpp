@@ -159,7 +159,8 @@ void LoadConfig()
     Bool("General", "DisableParachute", cfg.disableParachute);
 
     const char* F = "Flight";
-    Flt(F, "CruiseSpeed", cfg.cruiseSpeed);     Flt(F, "SupersonicSpeed", cfg.supersonicSpeed);
+    Flt(F, "CruiseSpeed", cfg.cruiseSpeed);     Flt(F, "BoostSpeed", cfg.boostSpeed);
+    Flt(F, "SupersonicSpeed", cfg.supersonicSpeed);
     Flt(F, "VerticalSpeed", cfg.verticalSpeed); Flt(F, "Acceleration", cfg.acceleration);
     Flt(F, "HoverDrag", cfg.hoverDrag);         Flt(F, "BankAngle", cfg.bankAngle);
     Flt(F, "PitchScale", cfg.pitchScale);       Bool(F, "SonicBoom", cfg.sonicBoom);
