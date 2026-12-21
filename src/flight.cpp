@@ -115,6 +115,21 @@ static void FixHead(Ped ped, V3 dir)
 // Пассивные способности и защита от парашюта
 // ---------------------------------------------------------------------------
 
+// Выполняется каждый игровой кадр: GTA не должна повторно выдавать предмет,
+// запускать раскрытие или принимать стандартные команды парашюта.
+static void EnforceNoParachute(Ped ped, Player pl)
+{
+    if (!cfg.disableParachute) return;
+
+    WEAPON::REMOVE_WEAPON_FROM_PED(ped, PARACHUTE_HASH);
+    PED::SET_PED_COMPONENT_VARIATION(ped, 5, 0, 0, 2);
+    PLAYER::SET_AUTO_GIVE_PARACHUTE_WHEN_ENTER_PLANE(pl, FALSE);
+
+    // Стандартные команды раскрытия/отцепления блокируются каждый кадр.
+    CONTROLS::DISABLE_CONTROL_ACTION(0, 144, TRUE);
+    CONTROLS::DISABLE_CONTROL_ACTION(0, 145, TRUE);
+}
+
 void ApplyPassive(Ped ped, Player pl)
 {
     if (cfg.invincible)
@@ -136,15 +151,7 @@ void ApplyPassive(Ped ped, Player pl)
     PLAYER::SET_PLAYER_MELEE_WEAPON_DAMAGE_MODIFIER(pl, cfg.meleeMultiplier);
     PLAYER::SET_RUN_SPRINT_MULTIPLIER_FOR_PLAYER(pl, Clamp(cfg.sprintMultiplier, 1.0f, 1.49f));
 
-    if (cfg.disableParachute)
-    {
-        WEAPON::REMOVE_WEAPON_FROM_PED(ped, PARACHUTE_HASH);
-        // Remove the visible parachute pack as well as the weapon.
-        PED::SET_PED_COMPONENT_VARIATION(ped, 5, 0, 0, 2);
-        PLAYER::SET_AUTO_GIVE_PARACHUTE_WHEN_ENTER_PLANE(pl, FALSE);
-        CONTROLS::DISABLE_CONTROL_ACTION(0, 144, TRUE);
-        CONTROLS::DISABLE_CONTROL_ACTION(0, 145, TRUE);
-    }
+    EnforceNoParachute(ped, pl);
 
     // Пули отскакивают искрами
     if (cfg.bulletSparks && ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ANY_PED(ped))
@@ -254,6 +261,7 @@ void StopFlight(Ped ped)
 
 static void UpdateFlight(Ped ped)
 {
+    EnforceNoParachute(ped, PLAYER::PLAYER_ID());
     static const int disabled[] = { 21, 22, 30, 31, 32, 33, 34, 35, 36, 44 };
     for (int c : disabled) CONTROLS::DISABLE_CONTROL_ACTION(0, c, TRUE);
 
@@ -426,15 +434,21 @@ static V3    g_jumpVel;
 
 static void UpdateGround(Ped ped, Player pl)
 {
-    (void)pl;
+    EnforceNoParachute(ped, pl);
     CONTROLS::DISABLE_CONTROL_ACTION(0, 22, TRUE); // пробел — наш
 
-    // Перехватываем парашют/скайдайв до того, как стандартная задача
-    // парашюта останется на педе. Вместо неё используем собственное падение.
+    // Если GTA уже перевела педа в состояние парашюта, немедленно
+    // отменяем её задачу и передаём управление собственному падению.
+    // Обычное свободное падение также перехватывается ниже, как и раньше.
+    if (cfg.disableParachute && InParachuteState(ped))
+    {
+        AI::CLEAR_PED_TASKS_IMMEDIATELY(ped);
+        StartFlight(ped, false);
+        g_dropping = true;
+        return;
+    }
     if (cfg.disableParachute && AboutToSkydive(ped))
     {
-        WEAPON::REMOVE_WEAPON_FROM_PED(ped, PARACHUTE_HASH);
-        PED::SET_PED_COMPONENT_VARIATION(ped, 5, 0, 0, 2);
         AI::CLEAR_PED_TASKS_IMMEDIATELY(ped);
         StartFlight(ped, false);
         g_dropping = true;
