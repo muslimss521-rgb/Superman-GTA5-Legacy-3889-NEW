@@ -33,4 +33,6 @@ set_target_properties(SuperHeroV PROPERTIES PREFIX "" SUFFIX ".asi")
 
 add_custom_command(TARGET SuperHeroV POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${CMAKE_SOURCE_DIR}/SuperHeroV.ini" "$<TARGET_FILE_DIR:SuperHeroV>/SuperHeroV.ini")
+            "${CMAKE_SOURCE_DIR}/SuperHeroV.ini" "$<TARGET_FILE_DIR:SuperHeroV>/SuperHeroV.ini"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_SOURCE_DIR}/anims" "$<TARGET_FILE_DIR:SuperHeroV>/anims")
