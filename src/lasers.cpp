@@ -204,12 +204,12 @@ static void HitTick(Ped self, const LaserCfg& L, Entity ent, const V3& eye, cons
     TargetState* t = nullptr;
     if (ent && type != 3) { t = &g_targets[ent]; t->heatMs += dtMs; t->lastHit = Now(); }
 
-    // Гарантированный прямой урон для КАЖДОГО из пяти лазеров,
-    // включая импульсный и крио-режим. Не зависит от загрузки weapon asset.
+    // Все пять лазеров наносят урон на уровне выстрела Heavy Sniper:
+    // 230 единиц за 100 мс (2300 DPS). Не зависит от weapon asset или настроек INI.
     if (type == 1 && ent != self)
     {
-        float dps = (std::max)(L.pedDps, 100.0f);
-        int damage = (std::max)(1, (int)ceilf(dps * dtMs / 1000.0f));
+        constexpr float kHeavySniperEquivalentDps = 2300.0f;
+        int damage = (std::max)(1, (int)ceilf(kHeavySniperEquivalentDps * dtMs / 1000.0f));
         PED::APPLY_DAMAGE_TO_PED(ent, damage, FALSE);
     }
     else if (type == 2)
