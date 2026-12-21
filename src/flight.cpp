@@ -137,6 +137,8 @@ void ApplyPassive(Ped ped, Player pl)
     if (cfg.disableParachute)
     {
         WEAPON::REMOVE_WEAPON_FROM_PED(ped, PARACHUTE_HASH);
+        // Remove the visible parachute pack as well as the weapon.
+        PED::SET_PED_COMPONENT_VARIATION(ped, 5, 0, 0, 2);
         PLAYER::SET_AUTO_GIVE_PARACHUTE_WHEN_ENTER_PLANE(pl, FALSE);
         CONTROLS::DISABLE_CONTROL_ACTION(0, 144, TRUE);
         CONTROLS::DISABLE_CONTROL_ACTION(0, 145, TRUE);
@@ -410,7 +412,7 @@ static void UpdateFlight(Ped ped)
         // Dedicated landing mode: brake horizontal movement and descend gently.
         g_vel.x *= expf(-5.0f * dt);
         g_vel.y *= expf(-5.0f * dt);
-        if (g_vel.z > -4.0f) g_vel.z = -4.0f;
+        g_vel.z += (-4.0f - g_vel.z) * (1.0f - expf(-4.0f * dt));
     }
     if (h < 2.2f && g_vel.z < -0.5f && (g_diving || g_dropping || wantLand))
     {
@@ -451,6 +453,7 @@ static void UpdateGround(Ped ped, Player pl)
     if (cfg.disableParachute && AboutToSkydive(ped))
     {
         WEAPON::REMOVE_WEAPON_FROM_PED(ped, PARACHUTE_HASH);
+        PED::SET_PED_COMPONENT_VARIATION(ped, 5, 0, 0, 2);
         AI::CLEAR_PED_TASKS_IMMEDIATELY(ped);
         StartFlight(ped, false);
         g_dropping = true;
