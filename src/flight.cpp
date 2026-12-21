@@ -364,7 +364,7 @@ static void UpdateFlight(Ped ped)
         pitch = Clamp(camRot.x * cfg.pitchScale, -80.0f, 80.0f);
         anim = wantSuper ? ANIM_SUPER : (wantBoost ? ANIM_FLY : ANIM_HOVER);
     }
-    ENTITY::SET_ENTITY_ROTATION(ped, pitch, g_roll, camRot.z, 2, TRUE);
+    ENTITY::SET_ENTITY_ROTATION(ped, pitch, g_roll, g_heading, 2, TRUE);
     PlayFlightAnim(ped, anim);
     FixHead(ped, (moving || g_diving) && curSpeed > 1.0f ? Norm(g_vel) : fwd);
 
