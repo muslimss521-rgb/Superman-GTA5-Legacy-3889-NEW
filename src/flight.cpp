@@ -444,9 +444,12 @@ static void UpdateGround(Ped ped, Player pl)
     (void)pl;
     CONTROLS::DISABLE_CONTROL_ACTION(0, 22, TRUE); // пробел — наш
 
-    // Игра начинает скайдайв — перехватываем своим падением
+    // Перехватываем парашют/скайдайв до того, как стандартная задача
+    // парашюта останется на педе. Вместо неё используем собственное падение.
     if (cfg.disableParachute && AboutToSkydive(ped))
     {
+        WEAPON::REMOVE_WEAPON_FROM_PED(ped, PARACHUTE_HASH);
+        AI::CLEAR_PED_TASKS_IMMEDIATELY(ped);
         StartFlight(ped, false);
         g_dropping = true;
         return;
