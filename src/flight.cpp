@@ -181,53 +181,6 @@ static bool AboutToSkydive(Ped ped)
 }
 
 // ---------------------------------------------------------------------------
-// Якорь: персонаж крепится к невидимому объекту, пока падает — скайдайв не включается
-// ---------------------------------------------------------------------------
-
-static Object g_anchor = 0;
-
-bool AnchorActive(Ped ped)
-{
-    return g_anchor && ENTITY::DOES_ENTITY_EXIST(g_anchor) && ENTITY::IS_ENTITY_ATTACHED(ped);
-}
-
-static bool AttachToAnchor(Ped ped)
-{
-    if (AnchorActive(ped)) return true;
-    Hash model = GAMEPLAY::GET_HASH_KEY(S("prop_golf_ball"));
-    STREAMING::REQUEST_MODEL(model);
-    DWORD t0 = Now();
-    while (!STREAMING::HAS_MODEL_LOADED(model) && Now() - t0 < 1000) scriptWait(0);
-    if (!STREAMING::HAS_MODEL_LOADED(model)) return false;
-
-    V3 p = EntityPos(ped);
-    if (!g_anchor || !ENTITY::DOES_ENTITY_EXIST(g_anchor))
-        g_anchor = OBJECT::CREATE_OBJECT(model, p.x, p.y, p.z, FALSE, FALSE, FALSE);
-    STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED(model);
-    if (!g_anchor) return false;
-
-    ENTITY::SET_ENTITY_VISIBLE(g_anchor, FALSE, FALSE);
-    ENTITY::SET_ENTITY_COLLISION(g_anchor, FALSE, FALSE);
-    ENTITY::FREEZE_ENTITY_POSITION(g_anchor, TRUE);
-    ENTITY::SET_ENTITY_COORDS_NO_OFFSET(g_anchor, p.x, p.y, p.z, FALSE, FALSE, FALSE);
-    AI::CLEAR_PED_TASKS_IMMEDIATELY(ped);
-    ENTITY::ATTACH_ENTITY_TO_ENTITY(ped, g_anchor, 0, 0, 0, 0, 0, 0, 0, FALSE, FALSE, FALSE, FALSE, 2, TRUE);
-    g_curAnim = ANIM_NONE;
-    return true;
-}
-
-static void DetachFromAnchor(Ped ped)
-{
-    if (ENTITY::IS_ENTITY_ATTACHED(ped)) ENTITY::DETACH_ENTITY(ped, TRUE, TRUE);
-    if (g_anchor && ENTITY::DOES_ENTITY_EXIST(g_anchor))
-    {
-        ENTITY::SET_ENTITY_AS_MISSION_ENTITY(g_anchor, TRUE, TRUE);
-        OBJECT::DELETE_OBJECT(&g_anchor);
-    }
-    g_anchor = 0;
-}
-
-// ---------------------------------------------------------------------------
 // Приземление с ударной волной
 // ---------------------------------------------------------------------------
 
@@ -274,7 +227,6 @@ static void StartFlight(Ped ped, bool fromGround)
 void StopFlight(Ped ped)
 {
     if (!g_flying) return;
-    DetachFromAnchor(ped);
     if (g_supersonic) PostFxStop(cfg.supersonicPostFx);
     g_flying = g_diving = g_dropping = g_supersonic = false;
     g_curAnim = ANIM_NONE;
@@ -370,7 +322,6 @@ static void UpdateFlight(Ped ped)
     float tc = TimeComp();
     // Move the real ped through GTA physics so world collision remains enabled.
     // The old invisible-anchor teleport bypassed collision and could prevent landing.
-    if (AnchorActive(ped)) { DetachFromAnchor(ped); g_curAnim = ANIM_NONE; }
     ENTITY::SET_ENTITY_COLLISION(ped, TRUE, TRUE);
     ENTITY::SET_ENTITY_VELOCITY(ped, g_vel.x * tc, g_vel.y * tc, g_vel.z * tc);
 
