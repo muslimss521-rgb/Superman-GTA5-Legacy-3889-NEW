@@ -313,6 +313,13 @@ static void UpdateFlight(Ped ped)
         {
             g_supersonic = true;
             lastShiftTap = 0;
+            PostFxStart(cfg.supersonicPostFx);
+            // Sonic Boom is audio/camera feedback only; it must not stop flight.
+            if (cfg.sonicBoom && Len(g_vel) > cfg.cruiseSpeed * 0.5f)
+            {
+                Sfx("sonic_boom");
+                if (cfg.sonicCameraShake) CamShake("SMALL_EXPLOSION_SHAKE", 0.12f);
+            }
         }
         else
         {
@@ -322,16 +329,6 @@ static void UpdateFlight(Ped ped)
     }
 
     bool wantSuper = wantBoost && g_supersonic;
-    if (wantSuper && !g_supersonic /* transition guard */)
-    {
-        g_supersonic = true;
-        PostFxStart(cfg.supersonicPostFx);
-        if (cfg.sonicBoom && Len(g_vel) > cfg.cruiseSpeed * 0.5f)
-        {
-            Sfx("sonic_boom");
-            if (cfg.sonicCameraShake) CamShake("SMALL_EXPLOSION_SHAKE", 0.12f);
-        }
-    }
     if (!wantBoost)
     {
         if (g_supersonic) PostFxStop(cfg.supersonicPostFx);
