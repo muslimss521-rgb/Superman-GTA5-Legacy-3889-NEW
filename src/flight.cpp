@@ -180,6 +180,15 @@ static bool InParachuteState(Ped ped)
     return PED::GET_PED_PARACHUTE_STATE(ped) != -1 || PED::IS_PED_IN_PARACHUTE_FREE_FALL(ped);
 }
 
+// GTA может оставить штатную skydiving/chute-анимацию активной
+// после удаления предмета. Останавливаем известные стандартные клипы.
+static void StopGTAParachuteAnims(Ped ped)
+{
+    AI::STOP_ANIM_TASK(ped, S("skydive@base"), S("free_fall"), -8.0f);
+    AI::STOP_ANIM_TASK(ped, S("skydive@chute"), S("chute_idle"), -8.0f);
+    AI::STOP_ANIM_TASK(ped, S("skydive@parachute@"), S("chute_idle"), -8.0f);
+}
+
 static bool AboutToSkydive(Ped ped)
 {
     if (InParachuteState(ped)) return true;
@@ -443,15 +452,19 @@ static void UpdateGround(Ped ped, Player pl)
     if (cfg.disableParachute && InParachuteState(ped))
     {
         AI::CLEAR_PED_TASKS_IMMEDIATELY(ped);
+        StopGTAParachuteAnims(ped);
         StartFlight(ped, false);
         g_dropping = true;
+        g_curAnim = ANIM_NONE;
         return;
     }
     if (cfg.disableParachute && AboutToSkydive(ped))
     {
         AI::CLEAR_PED_TASKS_IMMEDIATELY(ped);
+        StopGTAParachuteAnims(ped);
         StartFlight(ped, false);
         g_dropping = true;
+        g_curAnim = ANIM_NONE;
         return;
     }
 
