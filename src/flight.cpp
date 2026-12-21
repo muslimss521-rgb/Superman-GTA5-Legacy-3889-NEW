@@ -115,12 +115,24 @@ static void FixHead(Ped ped, V3 dir)
 // Пассивные способности и защита от парашюта
 // ---------------------------------------------------------------------------
 
+// GTA может оставить штатную skydiving/chute-анимацию активной.
+// Останавливаем её многократно, а не только в момент перехода в падение.
+static void StopGTAParachuteAnims(Ped ped)
+{
+    AI::STOP_ANIM_TASK(ped, S("skydive@base"), S("free_fall"), -8.0f);
+    AI::STOP_ANIM_TASK(ped, S("skydive@chute"), S("chute_idle"), -8.0f);
+    AI::STOP_ANIM_TASK(ped, S("skydive@parachute@"), S("chute_idle"), -8.0f);
+}
+
 // Выполняется каждый игровой кадр: GTA не должна повторно выдавать предмет,
 // запускать раскрытие или принимать стандартные команды парашюта.
 static void EnforceNoParachute(Ped ped, Player pl)
 {
     if (!cfg.disableParachute) return;
 
+    // Повторная блокировка каждый кадр без задержки: если GTA снова
+    // поставила клип парашюта, он немедленно останавливается на этом же кадре.
+    StopGTAParachuteAnims(ped);
     WEAPON::REMOVE_WEAPON_FROM_PED(ped, PARACHUTE_HASH);
     PED::SET_PED_COMPONENT_VARIATION(ped, 5, 0, 0, 2);
     PLAYER::SET_AUTO_GIVE_PARACHUTE_WHEN_ENTER_PLANE(pl, FALSE);
@@ -178,15 +190,6 @@ void RemovePassive(Ped ped, Player pl)
 static bool InParachuteState(Ped ped)
 {
     return PED::GET_PED_PARACHUTE_STATE(ped) != -1 || PED::IS_PED_IN_PARACHUTE_FREE_FALL(ped);
-}
-
-// GTA может оставить штатную skydiving/chute-анимацию активной
-// после удаления предмета. Останавливаем известные стандартные клипы.
-static void StopGTAParachuteAnims(Ped ped)
-{
-    AI::STOP_ANIM_TASK(ped, S("skydive@base"), S("free_fall"), -8.0f);
-    AI::STOP_ANIM_TASK(ped, S("skydive@chute"), S("chute_idle"), -8.0f);
-    AI::STOP_ANIM_TASK(ped, S("skydive@parachute@"), S("chute_idle"), -8.0f);
 }
 
 static bool AboutToSkydive(Ped ped)
