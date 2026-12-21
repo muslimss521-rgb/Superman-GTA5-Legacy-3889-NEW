@@ -302,24 +302,41 @@ static void UpdateFlight(Ped ped)
     float moveR =  CONTROLS::GET_DISABLED_CONTROL_NORMAL(0, 30);
     float moveU = (InputDown(cfg.fly) ? 1.0f : 0.0f) - (InputDown(cfg.descend) ? 1.0f : 0.0f);
 
-    // Сверхзвук
-    bool wantSuper = InputDown(cfg.supersonic) && moveF > 0.2f && !g_diving && !g_dropping;
-    if (wantSuper && !g_supersonic)
+    // Boost controls: W = hover/normal flight, W+Shift = Boost,
+    // double-tap Shift while W is held = Superboost.
+    static DWORD lastShiftTap = 0;
+    bool wantBoost = InputDown(cfg.supersonic) && moveF > 0.2f && !g_diving && !g_dropping;
+    if (wantBoost && InputPressed(cfg.supersonic))
+    {
+        DWORD now = Now();
+        if (lastShiftTap != 0 && now - lastShiftTap <= 500)
+        {
+            g_supersonic = true;
+            lastShiftTap = 0;
+        }
+        else
+        {
+            lastShiftTap = now;
+            g_supersonic = false;
+        }
+    }
+
+    bool wantSuper = wantBoost && g_supersonic;
+    if (wantSuper && !g_supersonic /* transition guard */)
     {
         g_supersonic = true;
         PostFxStart(cfg.supersonicPostFx);
-        // Sonic Boom is a transition cue, not a damaging/world explosion.
-        // A blast here can visually engulf the player exactly when Shift is pressed.
         if (cfg.sonicBoom && Len(g_vel) > cfg.cruiseSpeed * 0.5f)
         {
             Sfx("sonic_boom");
             if (cfg.sonicCameraShake) CamShake("SMALL_EXPLOSION_SHAKE", 0.12f);
         }
     }
-    else if (!wantSuper && g_supersonic)
+    if (!wantBoost)
     {
+        if (g_supersonic) PostFxStop(cfg.supersonicPostFx);
         g_supersonic = false;
-        PostFxStop(cfg.supersonicPostFx);
+        lastShiftTap = 0;
     }
 
     // B в полёте — пике с ударной волной
@@ -375,7 +392,7 @@ static void UpdateFlight(Ped ped)
     int anim = ANIM_HOVER;
     if (g_diving)        { pitch = -80.0f; anim = ANIM_SUPER; }
     else if (g_dropping) { anim = ANIM_DROP; }
-    else if (moving)     { pitch = Clamp(camRot.x * cfg.pitchScale, -80.0f, 80.0f); anim = g_supersonic ? ANIM_SUPER : ANIM_FLY; }
+    else if (moving)     { pitch = Clamp(camRot.x * cfg.pitchScale, -80.0f, 80.0f); anim = g_supersonic ? ANIM_SUPER : (wantBoost ? ANIM_FLY : ANIM_HOVER); }
     ENTITY::SET_ENTITY_ROTATION(AnchorActive(ped) ? g_anchor : ped, pitch, g_roll, camRot.z, 2, TRUE);
     PlayFlightAnim(ped, anim);
     FixHead(ped, (moving || g_diving) && curSpeed > 1.0f ? Norm(g_vel) : fwd);
