@@ -115,6 +115,41 @@ static void DrawArc(const V3& from, const V3& to, int r, int g, int b)
     }
 }
 
+// Отдельный raycast из каждой точки глаз. Попадание ограничивается первой преградой.
+struct BeamTrace
+{
+    V3 start{}, end{};
+    Entity entity = 0;
+    bool hit = false;
+};
+
+static BeamTrace TraceEyeBeam(Ped self, const V3& start, const V3& direction, float range)
+{
+    BeamTrace out;
+    out.start = start;
+    V3 dir = Norm(direction);
+    V3 maxEnd = start + dir * range;
+    int ray = WORLDPROBE::_CAST_RAY_POINT_TO_POINT(
+        start.x, start.y, start.z, maxEnd.x, maxEnd.y, maxEnd.z, -1, self, 7);
+    BOOL didHit = FALSE;
+    Vector3 pos, normal;
+    Entity ent = 0;
+    WORLDPROBE::_GET_RAYCAST_RESULT(ray, &didHit, &pos, &normal, &ent);
+    out.hit = didHit != FALSE;
+    out.end = out.hit ? ToV3(pos) : maxEnd;
+    out.entity = out.hit ? ent : 0;
+
+    float limit = Len(out.end - start);
+    Ped pedOnBeam = FindPedOnBeam(self, start, dir, limit);
+    if (pedOnBeam)
+    {
+        out.entity = pedOnBeam;
+        out.end = EntityPos(pedOnBeam);
+        out.hit = true;
+    }
+    return out;
+}
+
 // ---------------------------------------------------------------------------
 // Поиск педа непосредственно на траектории луча.
 // Raycast иногда возвращает ближайший объект окружения вместо педа;
@@ -408,32 +443,18 @@ void LasersTick(Ped ped)
     V3 dir = CamForward(), right = CamRight();
     if (!g_flying) ENTITY::SET_ENTITY_HEADING(ped, CamRot().z);
 
-    V3 impact; Entity hitEnt = 0;
-    bool hit = RaycastFromCamera(ped, L.range, impact, hitEnt);
-
-    // Use the first world obstruction as the beam limit. If a ped lies on
-    // the visible segment, select it even when the native ray returned a
-    // nearby prop/vehicle instead of the ped itself.
-    V3 camOrigin = CamPos();
-    float beamLimit = hit ? Len(impact - camOrigin) : L.range;
-    Ped beamPed = FindPedOnBeam(ped, camOrigin, dir, beamLimit);
-    if (beamPed)
-    {
-        hitEnt = beamPed;
-        hit = true;
-    }
-
     V3 head = ToV3(PED::GET_PED_BONE_COORDS(ped, 31086, 0.0f, 0.0f, 0.0f));
     head.z += 0.06f;
     float half = L.eyeSeparation * 0.5f;
     V3 eyeL = head + right * -half + dir * L.eyeForward;
     V3 eyeR = head + right *  half + dir * L.eyeForward;
-    V3 endL = impact + dir * L.convergeDistance, endR = endL;
-    if (!L.converge) { endL = impact + right * -half; endR = impact + right * half; }
 
+    // Два независимых попадания: каждый луч стартует непосредственно из глаза.
+    BeamTrace leftHit = TraceEyeBeam(ped, eyeL, dir, L.range);
+    BeamTrace rightHit = TraceEyeBeam(ped, eyeR, dir, L.range);
     float flicker = 0.85f + 0.15f * Rand01();
 
-    // Импульсный режим: луч вспыхивает раз в PulseMs
+    // Импульсный режим: вспышка визуальная, урон остаётся непрерывным.
     bool drawBeam = true, doHit = true;
     if (L.mode == 1)
     {
@@ -445,21 +466,64 @@ void LasersTick(Ped ped)
             Sfx("pulse_cannon", cfg.sndBeam);
         }
         drawBeam = Now() < g_pulseFlashUntil;
-        // Pulse mode changes only the visual flash; damage remains continuous
-        // while the player holds the laser, like the other four modes.
-        doHit = true;
     }
 
-    // Глаза светятся всегда, пока держишь кнопку
     DrawGlowSphere(eyeL, 0.03f, L.r, L.g, L.b, 230);
     DrawGlowSphere(eyeR, 0.03f, L.r, L.g, L.b, 230);
-    if (L.muzzleGlowScale > 0) { DrawGlowSphere(eyeL, L.muzzleGlowScale, 255, 255, 255, 120); DrawGlowSphere(eyeR, L.muzzleGlowScale, 255, 255, 255, 120); }
-    GRAPHICS::DRAW_LIGHT_WITH_RANGE(head.x + dir.x * 0.25f, head.y + dir.y * 0.25f, head.z + dir.z * 0.25f, L.r, L.g, L.b, 2.5f, 8.0f);
+    if (L.muzzleGlowScale > 0)
+    {
+        DrawGlowSphere(eyeL, L.muzzleGlowScale, 255, 255, 255, 120);
+        DrawGlowSphere(eyeR, L.muzzleGlowScale, 255, 255, 255, 120);
+    }
+    GRAPHICS::DRAW_LIGHT_WITH_RANGE(head.x + dir.x * 0.25f, head.y + dir.y * 0.25f,
+                                    head.z + dir.z * 0.25f, L.r, L.g, L.b, 2.5f, 8.0f);
 
     if (drawBeam)
     {
-        DrawBeam(L, eyeL, endL, flicker);
-        DrawBeam(L, eyeR, endR, flicker);
+        DrawBeam(L, leftHit.start, leftHit.end, flicker);
+        DrawBeam(L, rightHit.start, rightHit.end, flicker);
+    }
+
+    if (drawBeam)
+    {
+        if (leftHit.hit)
+        {
+            DrawGlowSphere(leftHit.end, L.impactGlowScale * flicker, L.r, L.g, L.b, 190);
+            GRAPHICS::DRAW_LIGHT_WITH_RANGE(leftHit.end.x, leftHit.end.y, leftHit.end.z,
+                                            L.r, L.g, L.b, 4.0f, 12.0f);
+        }
+        if (rightHit.hit)
+        {
+            DrawGlowSphere(rightHit.end, L.impactGlowScale * flicker, L.r, L.g, L.b, 190);
+            GRAPHICS::DRAW_LIGHT_WITH_RANGE(rightHit.end.x, rightHit.end.y, rightHit.end.z,
+                                            L.r, L.g, L.b, 4.0f, 12.0f);
+        }
+        if ((leftHit.hit || rightHit.hit) && Now() - g_lastPtfx > 90)
+        {
+            const V3& fxPos = leftHit.hit ? leftHit.end : rightHit.end;
+            Ptfx(L.ptfxAsset, L.ptfxName, fxPos, L.ptfxScale);
+            g_lastPtfx = Now();
+        }
+    }
+
+    // Урон по уникальным сущностям: попадание двух глаз в одну цель не удваивает DPS.
+    if (doHit && Now() - g_lastTick >= 100)
+    {
+        float tickMs = (float)(std::min)(250UL, Now() - g_lastTick);
+        g_lastTick = Now();
+        Entity processed[2] = { 0, 0 };
+        int processedCount = 0;
+        BeamTrace* traces[2] = { &leftHit, &rightHit };
+        for (BeamTrace* trace : traces)
+        {
+            if (!trace->hit || !trace->entity) continue;
+            bool duplicate = false;
+            for (int i = 0; i < processedCount; ++i)
+                if (processed[i] == trace->entity) duplicate = true;
+            if (duplicate) continue;
+            processed[processedCount++] = trace->entity;
+            HitTick(ped, L, trace->entity, trace->start, trace->end, dir, tickMs);
+        }
     }
 
     for (Ped p : g_chain)
