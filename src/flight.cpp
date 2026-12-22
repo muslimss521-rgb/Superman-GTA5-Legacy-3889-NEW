@@ -9,6 +9,7 @@ bool g_supersonic = false;
 static bool  g_diving   = false;  // пике (B в полёте)
 static bool  g_dropping = false;  // своё падение вместо скайдайва
 static bool  g_landing  = false;  // управляемое приземление по Ctrl
+static bool  g_fastLanding = false; // скоростное приземление W+Shift+Ctrl
 static V3    g_vel      = { 0, 0, 0 };
 static float g_roll     = 0.0f;
 static float g_heading  = 0.0f; // сглаженный курс корпуса, отдельно от направления камеры
@@ -253,6 +254,7 @@ static void StartFlight(Ped ped, bool fromGround)
     g_diving     = false;
     g_dropping   = false;
     g_landing    = false;
+    g_fastLanding = false;
     g_supersonic = false;
     g_curAnim    = ANIM_NONE;
     g_flyStart   = Now();
@@ -281,7 +283,7 @@ void StopFlight(Ped ped)
 {
     if (!g_flying) return;
     if (g_supersonic) PostFxStop(cfg.supersonicPostFx);
-    g_flying = g_diving = g_dropping = g_landing = g_supersonic = false;
+    g_flying = g_diving = g_dropping = g_landing = g_fastLanding = g_supersonic = false;
     g_curAnim = ANIM_NONE;
     g_animFrozen = false;
     g_roll = 0.0f;
@@ -318,6 +320,10 @@ static void UpdateFlight(Ped ped)
         lastCtrlTap = now;
         if (!g_landing)
         {
+            // W+Shift+Ctrl requests a direct high-speed landing: keep the current
+            // flight speed instead of easing/braking before descent.
+            float forwardInput = -CONTROLS::GET_DISABLED_CONTROL_NORMAL(0, 31);
+            g_fastLanding = forwardInput > 0.2f && InputDown(cfg.supersonic);
             g_landing = true;
             g_diving = false;
             g_dropping = false;
@@ -382,16 +388,18 @@ static void UpdateFlight(Ped ped)
     float k; // доля сближения скорости с целевой за кадр
     if (g_landing)
     {
-        // Keep the flight's current speed when landing is triggered.
-        // Redirect the velocity into a 45-degree descent without easing/braking.
+        // Keep the current flight speed. The W+Shift+Ctrl variant uses a steeper
+        // descent angle, but does not reduce the magnitude of the velocity.
         float landingSpeed = Len(g_vel);
         if (landingSpeed < 3.0f) landingSpeed = 3.0f;
         V3 horizontal = Norm(V3{ g_vel.x, g_vel.y, 0.0f });
         if (Len(horizontal) < 0.01f)
             horizontal = { -sinf(Rad(g_heading)), cosf(Rad(g_heading)), 0.0f };
-        target = horizontal * (landingSpeed * 0.70710678f) +
-                 V3{ 0.0f, 0.0f, -landingSpeed * 0.70710678f };
-        k = 1.0f; // apply landing velocity immediately; no gradual slowdown
+        const float horizontalFactor = g_fastLanding ? 0.5f : 0.70710678f;
+        const float verticalFactor = g_fastLanding ? 0.8660254f : 0.70710678f;
+        target = horizontal * (landingSpeed * horizontalFactor) +
+                 V3{ 0.0f, 0.0f, -landingSpeed * verticalFactor };
+        k = 1.0f; // instant velocity change; no gradual slowdown
     }
     else if (g_diving)
     {
