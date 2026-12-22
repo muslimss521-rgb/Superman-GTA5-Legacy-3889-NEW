@@ -9,7 +9,6 @@ bool g_debug   = false;
 
 static void DisableAll(Ped ped, Player pl)
 {
-    StopFlight(ped);
     LasersStop();
     PowersStop(ped);
     VisionStop();
@@ -60,13 +59,11 @@ static void Update()
 
     if (!ENTITY::DOES_ENTITY_EXIST(ped) || ENTITY::IS_ENTITY_DEAD(ped))
     {
-        StopFlight(ped);
         LasersStop();
         return;
     }
 
     ApplyPassive(ped, pl);
-    FlightTick(ped, pl);
 
     bool inVehicle = PED::IS_PED_IN_ANY_VEHICLE(ped, FALSE);
     if (!inVehicle) LasersTick(ped); else LasersStop();
@@ -86,9 +83,6 @@ static void Preload()
     const std::string anims[] = { cfg.anThunder, cfg.anTornado, cfg.anBreath, cfg.anHeat, cfg.anPound, cfg.anLift,
                                   cfg.anCarryIdle, cfg.anCarryWalk, cfg.anCarryRun, cfg.anThrow };
     for (const auto& a : anims) EnsureAnimDict(ParsePowerAnim(a).dict);
-    EnsureAnimDict(cfg.flyDict);
-    EnsureAnimDict(cfg.hoverDict);
-    EnsureAnimDict(cfg.supersonicDict);
     EnsurePtfx("core");
     EnsurePtfx(cfg.fbAsset);
     for (const auto& L : cfg.lasers) EnsurePtfx(L.ptfxAsset);
