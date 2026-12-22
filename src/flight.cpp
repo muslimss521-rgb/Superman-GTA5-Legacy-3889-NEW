@@ -1,14 +1,6 @@
 // Полёт полностью отключён. Пассивные способности персонажа сохранены.
 #include "common.h"
 
-bool g_flying = false;
-bool g_supersonic = false;
-
-float FlightSpeed() { return 0.0f; }
-void FlightTick(Ped ped, Player pl) { (void)ped; (void)pl; }
-void StopFlight(Ped ped) { (void)ped; }
-void LandingShockwave(Ped ped, float strength) { (void)ped; (void)strength; }
-
 void ApplyPassive(Ped ped, Player pl)
 {
     if (cfg.invincible)
