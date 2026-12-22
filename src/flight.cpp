@@ -303,14 +303,27 @@ void StopFlight(Ped ped)
 
 static void UpdateFlight(Ped ped)
 {
-    // Ctrl starts a dedicated controlled landing; flight otherwise has no height-based exit.
-    if (!g_landing && (InputPressed(cfg.land) || InputPressed(cfg.descend)))
+    // Single Ctrl starts controlled landing; double-tap Ctrl exits flight immediately.
+    static DWORD lastCtrlTap = 0;
+    if (InputPressed(cfg.land) || InputPressed(cfg.descend))
     {
-        g_landing = true;
-        g_diving = false;
-        g_dropping = false;
-        if (g_supersonic) PostFxStop(cfg.supersonicPostFx);
-        g_supersonic = false;
+        DWORD now = Now();
+        if (lastCtrlTap != 0 && now - lastCtrlTap <= 450)
+        {
+            lastCtrlTap = 0;
+            StopFlight(ped);
+            return;
+        }
+
+        lastCtrlTap = now;
+        if (!g_landing)
+        {
+            g_landing = true;
+            g_diving = false;
+            g_dropping = false;
+            if (g_supersonic) PostFxStop(cfg.supersonicPostFx);
+            g_supersonic = false;
+        }
     }
 
     EnforceNoParachute(ped, PLAYER::PLAYER_ID());
