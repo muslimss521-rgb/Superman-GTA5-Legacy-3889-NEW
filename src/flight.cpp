@@ -263,7 +263,10 @@ static void StartFlight(Ped ped, bool fromGround)
     else                     AI::CLEAR_PED_TASKS(ped);
     ENTITY::SET_ENTITY_COLLISION(ped, TRUE, TRUE);
     ENTITY::SET_ENTITY_HAS_GRAVITY(ped, FALSE);
-    PED::SET_PED_CAN_HEAD_IK(ped, TRUE);
+    // Не даём штатному head-IK и look-at задачам разворачивать лицо
+    // к игровой камере во время полёта. Ориентацией управляет g_heading.
+    PED::SET_PED_CAN_HEAD_IK(ped, FALSE);
+    AI::TASK_CLEAR_LOOK_AT(ped);
 
     if (fromGround)
     {
@@ -412,7 +415,8 @@ static void UpdateFlight(Ped ped)
     }
     ENTITY::SET_ENTITY_ROTATION(ped, pitch, g_roll, g_heading, 2, TRUE);
     PlayFlightAnim(ped, anim);
-    FixHead(ped, (moving || g_diving) && curSpeed > 1.0f ? Norm(g_vel) : fwd);
+    // Не запускаем TASK_LOOK_AT_COORD в полёте: он конфликтует с
+    // ориентацией корпуса и заставляет персонажа смотреть на камеру.
 
     SfxLoop("flight_loop", true, cfg.sndFlight * Clamp(curSpeed / cfg.cruiseSpeed, 0.15f, 1.0f));
 
