@@ -149,7 +149,6 @@ extern int  g_laserIndex;   // 0..4
 extern bool g_laserFiring;
 extern bool g_debug;
 
-static const Hash PARACHUTE_HASH = 0xFBAB5776; // GADGET_PARACHUTE
 
 // flight.cpp
 void  FlightTick(Ped ped, Player pl);
