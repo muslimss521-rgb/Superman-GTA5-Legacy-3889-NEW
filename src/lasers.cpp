@@ -233,7 +233,9 @@ static void UpdateDisintegration()
 
 static void DamageVehicle(const LaserCfg& L, Vehicle v, const V3& impact, float dtMs, TargetState& t)
 {
-    float dmg = L.vehDps * L.vehDamageMult * dtMs / 1000.0f;
+    // Zero-DPS presets (Pulse/Cryo) still deal real scripted vehicle damage.
+    const float vehicleDps = (std::max)(L.vehDps, 900.0f);
+    float dmg = vehicleDps * L.vehDamageMult * dtMs / 1000.0f;
     float body = VEHICLE::GET_VEHICLE_BODY_HEALTH(v) - dmg;
     float eng  = VEHICLE::GET_VEHICLE_ENGINE_HEALTH(v) - dmg * 0.5f;
 
@@ -244,7 +246,8 @@ static void DamageVehicle(const LaserCfg& L, Vehicle v, const V3& impact, float 
     }
 
     {
-        // Лазеры повреждают машины, но никогда не вызывают взрыв
+        // Кузов и двигатель получают накопительный урон. Не восстанавливаем бак
+        // и не удерживаем двигатель выше нуля: GTA сама включает пожар при критическом уроне.
         float frac = t.heatMs / (std::max)(300, L.meltTimeMs * 2);
         if (L.structuralOnly)
         {
@@ -254,9 +257,8 @@ static void DamageVehicle(const LaserCfg& L, Vehicle v, const V3& impact, float 
             if (stage >= 4) VEHICLE::SET_VEHICLE_DOOR_BROKEN(v, rand() % 6, FALSE);
             if (stage >= 6) VEHICLE::SET_VEHICLE_UNDRIVEABLE(v, TRUE);
         }
-        VEHICLE::SET_VEHICLE_PETROL_TANK_HEALTH(v, 1000.0f);
-        if (eng < 50.0f) eng = 50.0f; // ниже нуля двигатель загорается и машина взрывается
-        if (body < 1.0f) body = 1.0f;
+        if (eng < -4000.0f) eng = -4000.0f;
+        if (body < 0.0f) body = 0.0f;
     }
     VEHICLE::SET_VEHICLE_BODY_HEALTH(v, body);
     VEHICLE::SET_VEHICLE_ENGINE_HEALTH(v, eng);
@@ -292,19 +294,34 @@ static void HitTick(Ped self, const LaserCfg& L, Entity ent, const V3& eye, cons
     TargetState* t = nullptr;
     if (ent && type != 3) { t = &g_targets[ent]; t->heatMs += dtMs; t->lastHit = Now(); }
 
-    // Все пять лазеров наносят урон на уровне выстрела Heavy Sniper:
-    // 230 единиц за 100 мс (2300 DPS). Не зависит от weapon asset или настроек INI.
+    // Тепловые лазеры поджигают цель сразу; урон остаётся непрерывным,
+    // без физических пуль и взрывных снарядов. Cryo сохраняет заморозку.
     if (type == 1 && ent != self)
     {
+        if (!cryo && t && !t->ignited)
+        {
+            FIRE::START_ENTITY_FIRE(ent);
+            PED::APPLY_PED_DAMAGE_PACK(ent, S("Burnt_Ped_0"), 1.0f, 1.0f);
+            t->ignited = true;
+            t->charred = true;
+        }
         constexpr float kHeavySniperEquivalentDps = 2300.0f;
         int damage = (std::max)(1, (int)ceilf(kHeavySniperEquivalentDps * dtMs / 1000.0f));
         PED::APPLY_DAMAGE_TO_PED(ent, damage, FALSE);
     }
     else if (type == 2)
     {
-        // Урон по корпусу и двигателю также применяется для крио-лазера;
-        // его EMP/заморозка остаются дополнительным эффектом.
-        if (t) DamageVehicle(L, ent, impact, dtMs, *t);
+        // Все пять режимов повреждают кузов и двигатель. Тепловые лучи
+        // поджигают автомобиль после короткого прогрева; Cryo не поджигает цель.
+        if (t)
+        {
+            DamageVehicle(L, ent, impact, dtMs, *t);
+            if (!cryo && !t->ignited && t->heatMs >= 250.0f)
+            {
+                FIRE::START_ENTITY_FIRE(ent);
+                t->ignited = true;
+            }
+        }
     }
 
     if (L.knockback > 0)
