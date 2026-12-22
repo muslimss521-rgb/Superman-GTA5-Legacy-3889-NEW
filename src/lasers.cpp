@@ -95,6 +95,36 @@ static void DrawArc(const V3& from, const V3& to, int r, int g, int b)
 }
 
 // ---------------------------------------------------------------------------
+// Поиск педа непосредственно на траектории луча.
+// Raycast иногда возвращает ближайший объект окружения вместо педа;
+// проверяем капсулу луча до первой преграды, чтобы все 5 лазеров
+// одинаково попадали в NPC и игроков.
+// ---------------------------------------------------------------------------
+static Ped FindPedOnBeam(Ped self, const V3& start, const V3& direction, float maxDistance)
+{
+    int n = GetPeds(g_entBuf2, 1024);
+    Ped best = 0;
+    float bestAlong = maxDistance + 1.0f;
+    const V3 ray = Norm(direction);
+    for (int i = 0; i < n; ++i)
+    {
+        Ped p = g_entBuf2[i];
+        if (p == self || !ENTITY::DOES_ENTITY_EXIST(p) || ENTITY::IS_ENTITY_DEAD(p)) continue;
+        V3 delta = EntityPos(p) - start;
+        float along = Dot(delta, ray);
+        if (along < 0.0f || along > maxDistance || along >= bestAlong) continue;
+        V3 closest = start + ray * along;
+        float radius = Len(EntityPos(p) - closest);
+        if (radius <= 1.15f)
+        {
+            best = p;
+            bestAlong = along;
+        }
+    }
+    return best;
+}
+
+// ---------------------------------------------------------------------------
 // Урон
 // ---------------------------------------------------------------------------
 
@@ -360,6 +390,18 @@ void LasersTick(Ped ped)
     V3 impact; Entity hitEnt = 0;
     bool hit = RaycastFromCamera(ped, L.range, impact, hitEnt);
 
+    // Use the first world obstruction as the beam limit. If a ped lies on
+    // the visible segment, select it even when the native ray returned a
+    // nearby prop/vehicle instead of the ped itself.
+    V3 camOrigin = CamPos();
+    float beamLimit = hit ? Len(impact - camOrigin) : L.range;
+    Ped beamPed = FindPedOnBeam(ped, camOrigin, dir, beamLimit);
+    if (beamPed)
+    {
+        hitEnt = beamPed;
+        hit = true;
+    }
+
     V3 head = ToV3(PED::GET_PED_BONE_COORDS(ped, 31086, 0.0f, 0.0f, 0.0f));
     head.z += 0.06f;
     float half = L.eyeSeparation * 0.5f;
@@ -382,7 +424,9 @@ void LasersTick(Ped ped)
             Sfx("pulse_cannon", cfg.sndBeam);
         }
         drawBeam = Now() < g_pulseFlashUntil;
-        doHit = drawBeam;
+        // Pulse mode changes only the visual flash; damage remains continuous
+        // while the player holds the laser, like the other four modes.
+        doHit = true;
     }
 
     // Глаза светятся всегда, пока держишь кнопку
