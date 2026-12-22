@@ -174,14 +174,14 @@ static bool g_breathAnim = false;
 static void BreathAnim(Ped ped, bool on)
 {
     PowerAnim a = ParsePowerAnim(cfg.anBreath);
-    if (on && !g_breathAnim && !g_flying) { PlayPowerAnim(ped, a, 1 | 16 | 32); g_breathAnim = true; }
+    if (on && !g_breathAnim && !false) { PlayPowerAnim(ped, a, 1 | 16 | 32); g_breathAnim = true; }
     if (!on && g_breathAnim) { AI::STOP_ANIM_TASK(ped, S(a.dict), S(a.anim), -4.0f); g_breathAnim = false; }
 }
 
 static void FreezeBreath(Ped ped)
 {
     V3 dir = CamForward(), mouth = MouthPos(ped);
-    if (!g_flying) ENTITY::SET_ENTITY_HEADING(ped, CamRot().z);
+    if (!false) ENTITY::SET_ENTITY_HEADING(ped, CamRot().z);
     BreathVisuals(mouth, dir, cfg.fbRange, cfg.fbCone, true);
 
     int n = GetPeds(g_entBuf, 1024);
@@ -215,7 +215,7 @@ static void FreezeBreath(Ped ped)
 static void SuperBreath(Ped ped)
 {
     V3 dir = CamForward(), mouth = MouthPos(ped);
-    if (!g_flying) ENTITY::SET_ENTITY_HEADING(ped, CamRot().z);
+    if (!false) ENTITY::SET_ENTITY_HEADING(ped, CamRot().z);
     BreathVisuals(mouth, dir, cfg.sbRange, cfg.sbCone, false);
 
     float dt = FrameTime();
@@ -377,7 +377,7 @@ static void LiftThrowTick(Ped ped)
 
     // Анимация переноски по скорости
     float sp = ENTITY::GET_ENTITY_SPEED(ped);
-    int state = g_flying ? 0 : (sp > 4.0f ? 2 : (sp > 0.6f ? 1 : 0));
+    int state = false ? 0 : (sp > 4.0f ? 2 : (sp > 0.6f ? 1 : 0));
     if (state != g_carryAnimState)
     {
         const std::string& s = state == 2 ? cfg.anCarryRun : (state == 1 ? cfg.anCarryWalk : cfg.anCarryIdle);
@@ -515,7 +515,7 @@ void PowersTick(Ped ped, Player pl)
     // Дыхания и торнадо — общий перегрев
     bool fb = !bulletKeys && InputDown(cfg.freezeBreath) && !IsCarrying();
     bool sb = !bulletKeys && InputDown(cfg.superBreath) && !IsCarrying() && !fb;
-    bool tn = InputDown(cfg.tornado) && !g_flying && !IsCarrying();
+    bool tn = InputDown(cfg.tornado) && !false && !IsCarrying();
     bool any = fb || sb || tn;
     bool ok = any && OverheatUse(g_breathHeat, (float)cfg.ohBreathMax, (float)cfg.ohBreathCool, dtMs);
     if (!any) OverheatCool(g_breathHeat, dtMs, (float)cfg.ohBreathMax);
@@ -533,8 +533,8 @@ void PowersTick(Ped ped, Player pl)
     if (ok && tn && !tornadoAnim) { PlayPowerAnim(ped, ta, 1); tornadoAnim = true; }
     if (!(ok && tn) && tornadoAnim) { AI::STOP_ANIM_TASK(ped, S(ta.dict), S(ta.anim), -4.0f); tornadoAnim = false; }
 
-    // Удар о землю (в полёте — пике, обрабатывается в flight.cpp)
-    if (!g_flying && InputPressed(cfg.groundPound) && CooldownReady(CD_POUND))
+    // Наземный удар: режим полёта удалён.
+    if (!false && InputPressed(cfg.groundPound) && CooldownReady(CD_POUND))
     {
         PowerAnim a = ParsePowerAnim(cfg.anPound);
         PlayPowerAnim(ped, a, 0, 1200);
@@ -544,8 +544,8 @@ void PowersTick(Ped ped, Player pl)
     if (InputPressed(cfg.thunderClap) && CooldownReady(CD_THUNDER))
     {
         PowerAnim a = ParsePowerAnim(cfg.anThunder);
-        if (!g_flying) PlayPowerAnim(ped, a, 0, 1500);
-        g_pending.push_back({ Now() + (DWORD)(g_flying ? 0 : a.impactMs), P_THUNDER });
+        if (!false) PlayPowerAnim(ped, a, 0, 1500);
+        g_pending.push_back({ Now() + (DWORD)(false ? 0 : a.impactMs), P_THUNDER });
         CooldownStart(CD_THUNDER);
     }
     static DWORD flareFxUntil = 0;
