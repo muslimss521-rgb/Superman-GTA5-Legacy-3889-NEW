@@ -118,6 +118,7 @@ static void FixHead(Ped ped, V3 dir)
 // Объявление нужно здесь, чтобы блокировать не только известные клипы,
 // но и сам активный parachute/free-fall task GTA.
 static bool InParachuteState(Ped ped);
+static bool g_parachuteTaskWasActive = false;
 
 // GTA может запускать несколько вариантов skydiving-анимаций в разных dict.
 // STOP_ANIM_TASK ниже — дополнительная очистка; основной барьер — сброс
@@ -140,15 +141,17 @@ static void EnforceNoParachute(Ped ped, Player pl)
     // Пока native сообщает о парашюте/свободном падении, немедленно очищаем
     // именно штатную задачу каждый кадр; собственное управление полётом
     // продолжает работать через UpdateFlight.
-    if (InParachuteState(ped))
-    {
+    const bool parachuteTaskActive = InParachuteState(ped);
+    // CLEAR_PED_TASKS_IMMEDIATELY вызывается только при входе в штатное
+    // состояние парашюта. Повторный сброс каждый кадр уничтожает и наши
+    // собственные hover/boost-анимации, поэтому используем edge-trigger.
+    if (parachuteTaskActive && !g_parachuteTaskWasActive)
         AI::CLEAR_PED_TASKS_IMMEDIATELY(ped);
-        StopGTAParachuteAnims(ped);
-    }
-    else
-    {
-        StopGTAParachuteAnims(ped);
-    }
+    g_parachuteTaskWasActive = parachuteTaskActive;
+
+    // Именованные клипы дополнительно подавляются каждый кадр, но без
+    // очистки всего дерева задач, чтобы кастомный полёт продолжал играть.
+    StopGTAParachuteAnims(ped);
 
     WEAPON::REMOVE_WEAPON_FROM_PED(ped, PARACHUTE_HASH);
     PED::SET_PED_COMPONENT_VARIATION(ped, 5, 0, 0, 2);
@@ -206,7 +209,12 @@ void RemovePassive(Ped ped, Player pl)
 
 static bool InParachuteState(Ped ped)
 {
-    return PED::GET_PED_PARACHUTE_STATE(ped) != -1 || PED::IS_PED_IN_PARACHUTE_FREE_FALL(ped);
+    // GET_PED_PARACHUTE_STATE:
+    // -1 = normal, 0 = parachute on back (not deployed),
+    // 1 = opening, 2 = open, 3 = falling after parachute.
+    // State 0 must NOT trigger CLEAR_PED_TASKS_IMMEDIATELY.
+    const int state = PED::GET_PED_PARACHUTE_STATE(ped);
+    return state >= 1 || PED::IS_PED_IN_PARACHUTE_FREE_FALL(ped);
 }
 
 static bool AboutToSkydive(Ped ped)
@@ -471,8 +479,7 @@ static void UpdateGround(Ped ped, Player pl)
     // Обычное свободное падение также перехватывается ниже, как и раньше.
     if (cfg.disableParachute && InParachuteState(ped))
     {
-        AI::CLEAR_PED_TASKS_IMMEDIATELY(ped);
-        StopGTAParachuteAnims(ped);
+        // EnforceNoParachute уже однократно снял штатную задачу.
         StartFlight(ped, false);
         g_dropping = true;
         g_curAnim = ANIM_NONE;
@@ -480,8 +487,7 @@ static void UpdateGround(Ped ped, Player pl)
     }
     if (cfg.disableParachute && AboutToSkydive(ped))
     {
-        AI::CLEAR_PED_TASKS_IMMEDIATELY(ped);
-        StopGTAParachuteAnims(ped);
+        // Перехватываем обычное падение и передаём его своей физике.
         StartFlight(ped, false);
         g_dropping = true;
         g_curAnim = ANIM_NONE;
