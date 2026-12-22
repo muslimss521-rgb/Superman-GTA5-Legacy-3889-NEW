@@ -8,6 +8,7 @@ bool g_supersonic = false;
 
 static bool  g_diving   = false;  // пике (B в полёте)
 static bool  g_dropping = false;  // своё падение вместо скайдайва
+static bool  g_landing  = false;  // управляемое приземление по Ctrl
 static V3    g_vel      = { 0, 0, 0 };
 static float g_roll     = 0.0f;
 static float g_heading  = 0.0f; // сглаженный курс корпуса, отдельно от направления камеры
@@ -251,6 +252,7 @@ static void StartFlight(Ped ped, bool fromGround)
     g_flying     = true;
     g_diving     = false;
     g_dropping   = false;
+    g_landing    = false;
     g_supersonic = false;
     g_curAnim    = ANIM_NONE;
     g_flyStart   = Now();
@@ -279,7 +281,7 @@ void StopFlight(Ped ped)
 {
     if (!g_flying) return;
     if (g_supersonic) PostFxStop(cfg.supersonicPostFx);
-    g_flying = g_diving = g_dropping = g_supersonic = false;
+    g_flying = g_diving = g_dropping = g_landing = g_supersonic = false;
     g_curAnim = ANIM_NONE;
     g_animFrozen = false;
     g_roll = 0.0f;
@@ -301,11 +303,14 @@ void StopFlight(Ped ped)
 
 static void UpdateFlight(Ped ped)
 {
-    // Ctrl exits flight immediately; there is no automatic height-based exit/landing mode.
-    if (InputPressed(cfg.land) || InputPressed(cfg.descend))
+    // Ctrl starts a dedicated controlled landing; flight otherwise has no height-based exit.
+    if (!g_landing && (InputPressed(cfg.land) || InputPressed(cfg.descend)))
     {
-        StopFlight(ped);
-        return;
+        g_landing = true;
+        g_diving = false;
+        g_dropping = false;
+        if (g_supersonic) PostFxStop(cfg.supersonicPostFx);
+        g_supersonic = false;
     }
 
     EnforceNoParachute(ped, PLAYER::PLAYER_ID());
@@ -362,7 +367,13 @@ static void UpdateFlight(Ped ped)
 
     V3 target;
     float k; // доля сближения скорости с целевой за кадр
-    if (g_diving)
+    if (g_landing)
+    {
+        // Brake horizontal drift and descend gently until the ped physically touches ground.
+        target = { 0.0f, 0.0f, -3.0f };
+        k = 1.0f - expf(-3.5f * dt);
+    }
+    else if (g_diving)
     {
         target = { 0.0f, 0.0f, -cfg.diveSpeed * 1.4f };
         k = 1.0f - expf(-6.0f * dt);
@@ -405,7 +416,7 @@ static void UpdateFlight(Ped ped)
     // Поворот как в JulioNIB: взгляд задаёт курс, корпус плавно доворачивается,
     // а крен зависит от реального угла поворота, а не только от бокового стика.
     float curSpeed = Len(g_vel);
-    bool  moving = !g_diving && !g_dropping && moveF > 0.15f && curSpeed > 4.0f;
+    bool  moving = !g_landing && !g_diving && !g_dropping && moveF > 0.15f && curSpeed > 4.0f;
     float pitch = 0.0f;
     float bankInput = Clamp(g_turnDelta / 32.0f, -1.0f, 1.0f);
     float rollTarget = moving ? Clamp(-bankInput * cfg.bankAngle - moveR * cfg.bankAngle * 0.35f,
@@ -413,7 +424,8 @@ static void UpdateFlight(Ped ped)
     float bankBlend = 1.0f - expf(-(wantSuper ? 3.2f : 5.5f) * dt);
     g_roll += (rollTarget - g_roll) * bankBlend;
     int anim = ANIM_HOVER;
-    if (g_diving)        { pitch = -80.0f; anim = ANIM_SUPER; }
+    if (g_landing)       { pitch = 0.0f; anim = ANIM_DROP; }
+    else if (g_diving)   { pitch = -80.0f; anim = ANIM_SUPER; }
     else if (g_dropping) { anim = ANIM_DROP; }
     else if (moving)
     {
@@ -439,7 +451,20 @@ static void UpdateFlight(Ped ped)
         g_lastCrash = Now();
     }
 
-    // Flight remains active at every height until Ctrl is pressed.
+    // Complete landing only after Ctrl was pressed and ground contact is reached.
+    if (g_landing)
+    {
+        float height = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(ped);
+        bool onGround = !ENTITY::IS_ENTITY_IN_AIR(ped);
+        if (height <= 0.35f && (onGround || g_vel.z > -0.5f))
+        {
+            float impactSpeed = fabsf(g_vel.z);
+            StopFlight(ped);
+            if (impactSpeed >= cfg.shockMinSpeed)
+                LandingShockwave(ped, Clamp(impactSpeed / cfg.shockMinSpeed, 1.0f, 2.0f));
+            return;
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
