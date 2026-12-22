@@ -18,7 +18,7 @@ struct TargetState
 
 static std::map<Entity, TargetState> g_targets;
 static std::vector<Ped> g_chain;           // цели цепной молнии
-static DWORD g_lastTick = 0, g_lastPtfx = 0, g_lastFire = 0, g_lastPulse = 0;
+static DWORD g_lastTick = 0, g_lastPtfx = 0, g_lastFire = 0, g_lastPulse = 0, g_lastExplosion = 0;
 static DWORD g_pulseFlashUntil = 0, g_lastEmp = 0, g_lastSmoke = 0;
 static std::string g_activePostFx;
 static bool  g_animOn = false;
@@ -188,11 +188,10 @@ static Ped FindPedOnBeam(Ped self, const V3& start, const V3& direction, float m
 
 static void Disintegrate(Ped p)
 {
-    TargetState& t = g_targets[p];
-    if (t.dying) return;
-    t.dying = true;
-    t.dieStart = Now();
-    ENTITY::SET_ENTITY_HEALTH(p, 0);
+    // Убиваем обычным игровым уроном, но не запускаем визуальное исчезновение
+    // и не удаляем NPC из мира.
+    if (ENTITY::DOES_ENTITY_EXIST(p) && !ENTITY::IS_ENTITY_DEAD(p))
+        ENTITY::SET_ENTITY_HEALTH(p, 0);
 }
 
 static void UpdateDisintegration()
@@ -280,6 +279,14 @@ static void HitTick(Ped self, const LaserCfg& L, Entity ent, const V3& eye, cons
     int type = ent ? ENTITY::GET_ENTITY_TYPE(ent) : 0; // 1 человек, 2 машина, 3 объект
     const std::string& fx = L.effect;
     bool cryo = (L.mode == 2) || fx == "freeze";
+
+    // Взрывные эффекты берутся из ExplosionType/ExplosionIntervalMs.
+    // -1 отключает взрыв; общий таймер не даёт двум глазным лучам удваивать частоту.
+    if (L.explosionType >= 0 && (L.explosionIntervalMs <= 0 || Now() - g_lastExplosion >= (DWORD)L.explosionIntervalMs))
+    {
+        FIRE::ADD_EXPLOSION(impact.x, impact.y, impact.z, L.explosionType, 1.0f, TRUE, FALSE, 0.35f, FALSE);
+        g_lastExplosion = Now();
+    }
 
     // Человек под лучом мог упасть — ищем ближайшего к точке попадания
     if (type != 1 && type != 2)
