@@ -140,8 +140,6 @@ void  DrawReticle();
 // ---------------------------------------------------------------------------
 
 extern bool g_enabled;
-extern bool g_flying;
-extern bool g_supersonic;
 extern bool g_xray;
 extern bool g_hearing;
 extern bool g_bulletTime;
@@ -150,13 +148,9 @@ extern bool g_laserFiring;
 extern bool g_debug;
 
 
-// flight.cpp
-void  FlightTick(Ped ped, Player pl);
-void  StopFlight(Ped ped);
-float FlightSpeed();
+// Passive character effects (kept independently of flight).
 void  ApplyPassive(Ped ped, Player pl);
 void  RemovePassive(Ped ped, Player pl);
-void  LandingShockwave(Ped ped, float strength);
 float TimeComp();   // множитель скорости игрока при замедлении времени
 
 // lasers.cpp
