@@ -115,8 +115,13 @@ static void FixHead(Ped ped, V3 dir)
 // Пассивные способности и защита от парашюта
 // ---------------------------------------------------------------------------
 
-// GTA может оставить штатную skydiving/chute-анимацию активной.
-// Останавливаем её многократно, а не только в момент перехода в падение.
+// Объявление нужно здесь, чтобы блокировать не только известные клипы,
+// но и сам активный parachute/free-fall task GTA.
+static bool InParachuteState(Ped ped);
+
+// GTA может запускать несколько вариантов skydiving-анимаций в разных dict.
+// STOP_ANIM_TASK ниже — дополнительная очистка; основной барьер — сброс
+// штатной задачи, пока native сообщает о parachute/free-fall состоянии.
 static void StopGTAParachuteAnims(Ped ped)
 {
     AI::STOP_ANIM_TASK(ped, S("skydive@base"), S("free_fall"), -8.0f);
@@ -130,9 +135,21 @@ static void EnforceNoParachute(Ped ped, Player pl)
 {
     if (!cfg.disableParachute) return;
 
-    // Повторная блокировка каждый кадр без задержки: если GTA снова
-    // поставила клип парашюта, он немедленно останавливается на этом же кадре.
-    StopGTAParachuteAnims(ped);
+    // Критическое исправление: GTA может воспроизводить парашютную анимацию
+    // как штатную задачу, которую STOP_ANIM_TASK с одним dict не перехватывает.
+    // Пока native сообщает о парашюте/свободном падении, немедленно очищаем
+    // именно штатную задачу каждый кадр; собственное управление полётом
+    // продолжает работать через UpdateFlight.
+    if (InParachuteState(ped))
+    {
+        AI::CLEAR_PED_TASKS_IMMEDIATELY(ped);
+        StopGTAParachuteAnims(ped);
+    }
+    else
+    {
+        StopGTAParachuteAnims(ped);
+    }
+
     WEAPON::REMOVE_WEAPON_FROM_PED(ped, PARACHUTE_HASH);
     PED::SET_PED_COMPONENT_VARIATION(ped, 5, 0, 0, 2);
     PLAYER::SET_AUTO_GIVE_PARACHUTE_WHEN_ENTER_PLANE(pl, FALSE);
