@@ -528,26 +528,9 @@ void LasersTick(Ped ped)
         }
     }
 
+    // Цепные дуги начинаются от конца одного из двух реальных глазных лучей.
+    V3 chainOrigin = leftHit.hit ? leftHit.end : rightHit.end;
     for (Ped p : g_chain)
         if (ENTITY::DOES_ENTITY_EXIST(p))
-            DrawArc(impact, EntityPos(p), L.r, L.g, L.b);
-
-    if (hit && drawBeam)
-    {
-        DrawGlowSphere(impact, L.impactGlowScale * flicker, L.r, L.g, L.b, 190);
-        GRAPHICS::DRAW_LIGHT_WITH_RANGE(impact.x, impact.y, impact.z, L.r, L.g, L.b, 4.0f, 12.0f);
-        if (Now() - g_lastPtfx > 90)
-        {
-            Ptfx(L.ptfxAsset, L.ptfxName, impact, L.ptfxScale);
-            g_lastPtfx = Now();
-        }
-    }
-
-    // Урон тиками по 100 мс
-    if (hit && doHit && Now() - g_lastTick >= 100)
-    {
-        float tickMs = (float)(std::min)(250UL, Now() - g_lastTick);
-        g_lastTick = Now();
-        HitTick(ped, L, hitEnt, head, impact, dir, tickMs);
-    }
+            DrawArc(chainOrigin, EntityPos(p), L.r, L.g, L.b);
 }
