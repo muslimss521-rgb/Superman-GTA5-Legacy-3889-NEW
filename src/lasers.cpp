@@ -284,7 +284,7 @@ static void HitTick(Ped self, const LaserCfg& L, Entity ent, const V3& eye, cons
     // -1 отключает взрыв; общий таймер не даёт двум глазным лучам удваивать частоту.
     if (L.explosionType >= 0 && (L.explosionIntervalMs <= 0 || Now() - g_lastExplosion >= (DWORD)L.explosionIntervalMs))
     {
-        FIRE::ADD_EXPLOSION(impact.x, impact.y, impact.z, L.explosionType, 1.0f, TRUE, FALSE, 0.35f, FALSE);
+        FIRE::ADD_EXPLOSION(impact.x, impact.y, impact.z, L.explosionType, 1.0f, TRUE, FALSE, 0.35f);
         g_lastExplosion = Now();
     }
 
