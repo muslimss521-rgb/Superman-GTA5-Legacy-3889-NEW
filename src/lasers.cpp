@@ -454,8 +454,9 @@ void LasersTick(Ped ped)
     float dtMs = FrameTime() * 1000.0f;
 
     bool want = InputDown(cfg.heatVision) && !IsCarrying();
-    bool ok = want && OverheatUse(g_laserHeat, (float)cfg.ohLaserMax, (float)cfg.ohLaserCool, dtMs);
-    if (!want) OverheatCool(g_laserHeat, dtMs, (float)cfg.ohLaserMax);
+    // Все пять лазеров работают без перегрева, блокировки и времени перезарядки.
+    // Счётчик перегрева не используется; стрельба прекращается только при отпускании кнопки.
+    bool ok = want;
     if (!ok) { LasersStop(); return; }
     if (!g_laserFiring) StartFiring(ped, L);
 
@@ -469,8 +470,10 @@ void LasersTick(Ped ped)
     V3 eyeR = head + right *  half + dir * L.eyeForward;
 
     // Два независимых попадания: каждый луч стартует непосредственно из глаза.
-    BeamTrace leftHit = TraceEyeBeam(ped, eyeL, dir, L.range);
-    BeamTrace rightHit = TraceEyeBeam(ped, eyeR, dir, L.range);
+    // Практически неограниченная дальность лучей; попадание всё равно останавливается первой преградой.
+    constexpr float kUnlimitedLaserRange = 1000000.0f;
+    BeamTrace leftHit = TraceEyeBeam(ped, eyeL, dir, kUnlimitedLaserRange);
+    BeamTrace rightHit = TraceEyeBeam(ped, eyeR, dir, kUnlimitedLaserRange);
     float flicker = 0.85f + 0.15f * Rand01();
 
     // Импульсный режим: вспышка визуальная, урон остаётся непрерывным.
