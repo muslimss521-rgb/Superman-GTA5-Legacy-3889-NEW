@@ -444,7 +444,7 @@ static void UpdateFlight(Ped ped)
         g_vel.y *= expf(-5.0f * dt);
         g_vel.z += (-4.0f - g_vel.z) * (1.0f - expf(-4.0f * dt));
     }
-    if (h < 2.2f && g_vel.z < -0.5f && (g_diving || g_dropping || wantLand))
+    if (h < 0.01f && g_vel.z < -0.5f && (g_diving || g_dropping || wantLand))
     {
         float fall = -g_vel.z;
         bool diving = g_diving;
