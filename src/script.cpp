@@ -21,13 +21,12 @@ static void DrawDebug(Ped ped)
 {
     char buf[200];
     V3 v = ToV3(ENTITY::GET_ENTITY_VELOCITY(ped));
-    snprintf(buf, sizeof(buf), "SuperHero V %s  on:%d fly:%d super:%d laser:%d firing:%d carry:%d bt:%d",
-             SHV_VERSION, g_enabled, g_flying, g_supersonic, g_laserIndex + 1,
+    snprintf(buf, sizeof(buf), "SuperHero V %s  on:%d laser:%d firing:%d carry:%d bt:%d",
+             SHV_VERSION, g_enabled, g_laserIndex + 1,
              g_laserFiring, IsCarrying(), g_bulletTime);
     DrawText2D(buf, 0.3f, 0.05f, 0.32f, 255, 255, 0, 255);
-    snprintf(buf, sizeof(buf), "h:%.1f vz:%.1f speed:%.1f inAir:%d chute:%d freefall:%d pad:%d",
-             ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(ped), v.z, FlightSpeed(), ENTITY::IS_ENTITY_IN_AIR(ped),
-             PED::GET_PED_PARACHUTE_STATE(ped), PED::IS_PED_IN_PARACHUTE_FREE_FALL(ped), UsingPad());
+    snprintf(buf, sizeof(buf), "height:%.1f vz:%.1f pad:%d",
+             ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(ped), v.z, UsingPad());
     DrawText2D(buf, 0.3f, 0.08f, 0.32f, 255, 255, 0, 255);
 }
 
