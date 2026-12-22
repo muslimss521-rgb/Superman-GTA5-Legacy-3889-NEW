@@ -13,6 +13,7 @@ struct TargetState
     bool  ignited = false;
     bool  charred = false;
     bool  dying = false;    // распадается в пепел
+    bool  microExploded = false;
     DWORD dieStart = 0;
 };
 
@@ -263,6 +264,12 @@ static void DamageVehicle(const LaserCfg& L, Vehicle v, const V3& impact, float 
     VEHICLE::SET_VEHICLE_BODY_HEALTH(v, body);
     VEHICLE::SET_VEHICLE_ENGINE_HEALTH(v, eng);
 
+    // Небольшой невидимый микровзрыв только один раз при критическом повреждении машины.
+    if (!t.microExploded && (body <= 0.0f || eng <= -1000.0f))
+    {
+        FIRE::ADD_EXPLOSION(impact.x, impact.y, impact.z, 18, 0.35f, FALSE, TRUE, 0.0f);
+        t.microExploded = true;
+    }
 }
 
 static void EmpBurst(const V3& at, float radius, int durationMs)
@@ -274,11 +281,33 @@ static void EmpBurst(const V3& at, float radius, int durationMs)
     Ptfx("core", "ent_brk_sparking_wires", at, 2.0f);
 }
 
+// Физический урон через невидимую пулю GTA V. Луч уже проверен Raycast,
+// поэтому выстрел проходит по той же линии и не создаёт видимого оружия/трассера.
+static void FireInvisibleLaserBullet(Ped owner, Entity target, const V3& from, const V3& to, float dtMs)
+{
+    if (!target || !ENTITY::DOES_ENTITY_EXIST(target)) return;
+    const int type = ENTITY::GET_ENTITY_TYPE(target);
+    if (type != 1 && type != 2) return;
+
+    // Минимальный DPS действует и для Pulse/Cryo: все пять режимов наносят урон.
+    const float dps = type == 1 ? (std::max)(800.0f, cfg.lasers[g_laserIndex].pedDps)
+                                : (std::max)(1800.0f, cfg.lasers[g_laserIndex].vehDps);
+    const int damage = (std::max)(1, (int)ceilf(dps * dtMs / 1000.0f));
+    const Hash weapon = MISC::GET_HASH_KEY(S(type == 2 ? "WEAPON_RAILGUN" : "WEAPON_MINIGUN"));
+
+    WEAPON::SHOOT_SINGLE_BULLET_BETWEEN_COORDS(
+        from.x, from.y, from.z, to.x, to.y, to.z,
+        damage, TRUE, weapon, owner, FALSE, FALSE, 10000.0f);
+}
+
 static void HitTick(Ped self, const LaserCfg& L, Entity ent, const V3& eye, const V3& impact, const V3& dir, float dtMs)
 {
     int type = ent ? ENTITY::GET_ENTITY_TYPE(ent) : 0; // 1 человек, 2 машина, 3 объект
     const std::string& fx = L.effect;
     bool cryo = (L.mode == 2) || fx == "freeze";
+
+    // Один невидимый физический выстрел на каждую уникальную цель за тик.
+    FireInvisibleLaserBullet(self, ent, eye, impact, dtMs);
 
     // Взрывные эффекты берутся из ExplosionType/ExplosionIntervalMs.
     // -1 отключает взрыв; общий таймер не даёт двум глазным лучам удваивать частоту.
@@ -313,13 +342,7 @@ static void HitTick(Ped self, const LaserCfg& L, Entity ent, const V3& eye, cons
             t->ignited = true;
             t->charred = true;
         }
-        // Урон педу — строго по PedDamagePerSecond из Superman.ini.
-        // Нулевое значение не наносит прямой урон (режим Cryo/Pulse по пресету).
-        if (L.pedDps > 0.0f)
-        {
-            int damage = (int)ceilf(L.pedDps * dtMs / 1000.0f);
-            if (damage > 0) PED::APPLY_DAMAGE_TO_PED(ent, damage, FALSE);
-        }
+        // Прямой урон наносит невидимая физическая пуля выше; здесь остаются эффекты.
     }
     else if (type == 2)
     {
@@ -386,7 +409,7 @@ static void HitTick(Ped self, const LaserCfg& L, Entity ent, const V3& eye, cons
     {
         if (type == 1)
         {
-            PED::APPLY_DAMAGE_TO_PED(ent, (int)(L.pedDps * 3.0f * dtMs / 1000.0f), FALSE);
+            // Урон уже нанесён невидимой пулей; сохраняем отбрасывание.
             PushPed(ent, Norm(dir + V3{ 0, 0, 0.4f }), 40.0f);
             if (ENTITY::IS_ENTITY_DEAD(ent) && L.disintegrate) Disintegrate(ent);
         }
