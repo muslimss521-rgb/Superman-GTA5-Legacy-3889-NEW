@@ -382,9 +382,16 @@ static void UpdateFlight(Ped ped)
     float k; // доля сближения скорости с целевой за кадр
     if (g_landing)
     {
-        // Brake horizontal drift and descend gently until the ped physically touches ground.
-        target = { 0.0f, 0.0f, -3.0f };
-        k = 1.0f - expf(-3.5f * dt);
+        // Keep the flight's current speed when landing is triggered.
+        // Redirect the velocity into a 45-degree descent without easing/braking.
+        float landingSpeed = Len(g_vel);
+        if (landingSpeed < 3.0f) landingSpeed = 3.0f;
+        V3 horizontal = Norm(V3{ g_vel.x, g_vel.y, 0.0f });
+        if (Len(horizontal) < 0.01f)
+            horizontal = { -sinf(Rad(g_heading)), cosf(Rad(g_heading)), 0.0f };
+        target = horizontal * (landingSpeed * 0.70710678f) +
+                 V3{ 0.0f, 0.0f, -landingSpeed * 0.70710678f };
+        k = 1.0f; // apply landing velocity immediately; no gradual slowdown
     }
     else if (g_diving)
     {
