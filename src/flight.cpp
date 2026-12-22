@@ -301,6 +301,13 @@ void StopFlight(Ped ped)
 
 static void UpdateFlight(Ped ped)
 {
+    // Ctrl exits flight immediately; there is no automatic height-based exit/landing mode.
+    if (InputPressed(cfg.land) || InputPressed(cfg.descend))
+    {
+        StopFlight(ped);
+        return;
+    }
+
     EnforceNoParachute(ped, PLAYER::PLAYER_ID());
     static const int disabled[] = { 21, 22, 30, 31, 32, 33, 34, 35, 36, 44 };
     for (int c : disabled) CONTROLS::DISABLE_CONTROL_ACTION(0, c, TRUE);
@@ -432,36 +439,7 @@ static void UpdateFlight(Ped ped)
         g_lastCrash = Now();
     }
 
-    // Посадка
-    if (Now() - g_flyStart < 500) return;
-    float h = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(ped);
-    float horiz = sqrtf(g_vel.x * g_vel.x + g_vel.y * g_vel.y);
-    bool wantLand = InputDown(cfg.land) || InputDown(cfg.descend);
-    if (wantLand && !g_diving && !g_dropping)
-    {
-        // Dedicated landing mode: brake horizontal movement and descend gently.
-        g_vel.x *= expf(-5.0f * dt);
-        g_vel.y *= expf(-5.0f * dt);
-        g_vel.z += (-4.0f - g_vel.z) * (1.0f - expf(-4.0f * dt));
-    }
-    if (h < 0.01f && g_vel.z < -0.5f && (g_diving || g_dropping || wantLand))
-    {
-        float fall = -g_vel.z;
-        bool diving = g_diving;
-        StopFlight(ped);
-        ENTITY::SET_ENTITY_COLLISION(ped, TRUE, TRUE);
-        ENTITY::SET_ENTITY_HAS_GRAVITY(ped, TRUE);
-        ENTITY::SET_ENTITY_VELOCITY(ped, 0.0f, 0.0f, -1.0f);
-        if (diving)
-        {
-            LandingShockwave(ped, 2.0f); // пике — огромная волна
-            CooldownStart(CD_POUND);
-        }
-        else if (fall > cfg.shockMinSpeed)
-        {
-            LandingShockwave(ped, Clamp(fall / cfg.shockMinSpeed, 1.0f, 2.0f));
-        }
-    }
+    // Flight remains active at every height until Ctrl is pressed.
 }
 
 // ---------------------------------------------------------------------------
