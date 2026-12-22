@@ -233,8 +233,9 @@ static void UpdateDisintegration()
 
 static void DamageVehicle(const LaserCfg& L, Vehicle v, const V3& impact, float dtMs, TargetState& t)
 {
-    // Zero-DPS presets (Pulse/Cryo) still deal real scripted vehicle damage.
-    const float vehicleDps = (std::max)(L.vehDps, 900.0f);
+    // DPS берётся непосредственно из настроек конкретного лазера.
+    // Нулевой VehicleDamagePerSecond означает отсутствие урона машине (например, Cryo/Pulse).
+    const float vehicleDps = (std::max)(0.0f, L.vehDps);
     float dmg = vehicleDps * L.vehDamageMult * dtMs / 1000.0f;
     float body = VEHICLE::GET_VEHICLE_BODY_HEALTH(v) - dmg;
     float eng  = VEHICLE::GET_VEHICLE_ENGINE_HEALTH(v) - dmg * 0.5f;
@@ -305,9 +306,13 @@ static void HitTick(Ped self, const LaserCfg& L, Entity ent, const V3& eye, cons
             t->ignited = true;
             t->charred = true;
         }
-        constexpr float kHeavySniperEquivalentDps = 2300.0f;
-        int damage = (std::max)(1, (int)ceilf(kHeavySniperEquivalentDps * dtMs / 1000.0f));
-        PED::APPLY_DAMAGE_TO_PED(ent, damage, FALSE);
+        // Урон педу — строго по PedDamagePerSecond из Superman.ini.
+        // Нулевое значение не наносит прямой урон (режим Cryo/Pulse по пресету).
+        if (L.pedDps > 0.0f)
+        {
+            int damage = (int)ceilf(L.pedDps * dtMs / 1000.0f);
+            if (damage > 0) PED::APPLY_DAMAGE_TO_PED(ent, damage, FALSE);
+        }
     }
     else if (type == 2)
     {
