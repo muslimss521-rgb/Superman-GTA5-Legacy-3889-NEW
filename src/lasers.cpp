@@ -59,6 +59,27 @@ static void DrawBeam(const LaserCfg& L, const V3& from, const V3& to, float flic
                                 to.x + off.x, to.y + off.y, to.z + off.z, r, g, bb, alpha);
         }
     }
+    // Объёмная оболочка: поперечные кольца соединяют продольные
+    // энергетические нити в читаемый 3D-трубчатый луч.
+    // Это процедурная геометрия без внешних моделей и без игровых снарядов.
+    const int ringCount = 10;
+    const int ringSides = 12;
+    const float tubeRadius = (std::max)(L.spread * flicker, L.coreWidth * 2.5f);
+    for (int ring = 1; ring < ringCount; ++ring)
+    {
+        float t = (float)ring / ringCount;
+        V3 center = from + (to - from) * t;
+        V3 prev = center + (a * cosf(0.0f) + b * sinf(0.0f)) * tubeRadius;
+        for (int side = 1; side <= ringSides; ++side)
+        {
+            float ang = 6.2831853f * side / ringSides;
+            V3 next = center + (a * cosf(ang) + b * sinf(ang)) * tubeRadius;
+            GRAPHICS::DRAW_LINE(prev.x, prev.y, prev.z, next.x, next.y, next.z,
+                                L.r, L.g, L.b, 72);
+            prev = next;
+        }
+    }
+
     // Белое горячее ядро
     for (int s = 0; s < 4; ++s)
     {
