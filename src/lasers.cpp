@@ -293,9 +293,9 @@ static void FireInvisibleLaserBullet(Ped owner, Entity target, const V3& from, c
     const float dps = type == 1 ? (std::max)(800.0f, cfg.lasers[g_laserIndex].pedDps)
                                 : (std::max)(1800.0f, cfg.lasers[g_laserIndex].vehDps);
     const int damage = (std::max)(1, (int)ceilf(dps * dtMs / 1000.0f));
-    const Hash weapon = MISC::GET_HASH_KEY(S(type == 2 ? "WEAPON_RAILGUN" : "WEAPON_MINIGUN"));
+    const Hash weapon = GAMEPLAY::GET_HASH_KEY(S(type == 2 ? "WEAPON_RAILGUN" : "WEAPON_MINIGUN"));
 
-    WEAPON::SHOOT_SINGLE_BULLET_BETWEEN_COORDS(
+    GAMEPLAY::SHOOT_SINGLE_BULLET_BETWEEN_COORDS(
         from.x, from.y, from.z, to.x, to.y, to.z,
         damage, TRUE, weapon, owner, FALSE, FALSE, 10000.0f);
 }
