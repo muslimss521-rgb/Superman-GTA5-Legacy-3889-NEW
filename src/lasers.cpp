@@ -115,6 +115,8 @@ static void DrawArc(const V3& from, const V3& to, int r, int g, int b)
     }
 }
 
+static Ped FindPedOnBeam(Ped self, const V3& start, const V3& direction, float maxDistance);
+
 // Отдельный raycast из каждой точки глаз. Попадание ограничивается первой преградой.
 struct BeamTrace
 {
