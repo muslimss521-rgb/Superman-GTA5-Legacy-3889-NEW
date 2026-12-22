@@ -64,7 +64,7 @@ void PollKeys()
     }
     if (!pad) return;
     // Опрашиваем только используемые контролы
-    const Bind* binds[] = { &cfg.fly, &cfg.descend, &cfg.land, &cfg.supersonic, &cfg.heatVision, &cfg.freezeBreath,
+    const Bind* binds[] = { &cfg.heatVision, &cfg.freezeBreath,
                             &cfg.liftThrow, &cfg.groundPound, &cfg.xray, &cfg.thunderClap, &cfg.tornado, &cfg.superBreath,
                             &cfg.bulletTime, &cfg.uppercut, &cfg.takedown, &cfg.lockTarget, &cfg.laserCycle, &cfg.telescope,
                             &cfg.hearing, &cfg.piledrive, &cfg.solarFlare, &cfg.combatMode, &cfg.toggle };
