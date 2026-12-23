@@ -4,6 +4,7 @@
 // double-tap Shift while W is held = superboost.
 static int g_flightMode = 0;
 static DWORD g_lastShiftTap = 0;
+static DWORD g_lastForwardAt = 0;
 static bool g_shiftTapArmed = false;
 static std::string g_activeFlightDict;
 static std::string g_activeFlightAnim;
@@ -54,15 +55,18 @@ void FlightStop(Ped ped)
 
 void FlightTick(Ped ped)
 {
-    const bool forward = KeyDown('W');
+    const bool forward = InputDown(cfg.fly);
     const bool shift = KeyDown(VK_LSHIFT) || KeyDown(VK_RSHIFT);
+    if (forward) g_lastForwardAt = Now();
     if (PED::IS_PED_IN_ANY_VEHICLE(ped, FALSE) || PED::IS_PED_IN_PARACHUTE_FREE_FALL(ped))
     {
         FlightStop(ped);
         return;
     }
 
-    if (!forward)
+    // Короткий запас времени защищает от единичного пропуска опроса клавиши.
+    // Полёт по-прежнему прекращается, если клавиша полёта действительно отпущена.
+    if (!forward && (g_flightMode == 0 || Now() - g_lastForwardAt > 180))
     {
         FlightStop(ped);
         return;
