@@ -149,7 +149,9 @@ extern bool g_debug;
 
 
 // Passive character effects (kept independently of flight).
-void  ApplyPassive(Ped ped, Player pl);\nvoid  FlightTick(Ped ped);\nvoid  FlightStop(Ped ped);
+void  ApplyPassive(Ped ped, Player pl);
+void  FlightTick(Ped ped);
+void  FlightStop(Ped ped);
 void  RemovePassive(Ped ped, Player pl);
 float TimeComp();   // множитель скорости игрока при замедлении времени
 
