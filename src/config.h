@@ -71,7 +71,7 @@ struct LaserCfg
 struct Config
 {
     // [Keys] / [Controller]
-    Bind toggle{ VK_F10, -1 }, fly{ 'W', 22 }, descend{ VK_LCONTROL, 44 }, land{ VK_LCONTROL, -1 },
+    Bind toggle{ VK_F10, -1 }, fly{ VK_SPACE, -1 }, descend{ VK_LCONTROL, 44 }, land{ VK_LCONTROL, -1 },
          supersonic{ VK_LSHIFT, 21 }, heatVision{ 'R', 45 }, freezeBreath{ 'G', 37 }, liftThrow{ 'F', 23 },
          groundPound{ 'B', 26 }, xray{ 'N', 27 }, thunderClap{ 'V', -1 }, tornado{ 'T', -1 },
          superBreath{ 'H', -1 }, bulletTime{ 'Y', -1 }, uppercut{ 'U', -1 }, takedown{ 'Z', 44 },
