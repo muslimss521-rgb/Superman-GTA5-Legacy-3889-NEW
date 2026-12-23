@@ -105,7 +105,7 @@ void DrawHud(Ped ped)
         y += 0.022f;
     }
 
-    HeatBar("Лазер", g_laserHeat, (float)cfg.ohLaserMax, (float)cfg.ohLaserCool, x, y);
+    if (cfg.ohLaserEnabled) HeatBar("Лазер", g_laserHeat, (float)cfg.ohLaserMax, (float)cfg.ohLaserCool, x, y);
     HeatBar("Дыхание", g_breathHeat, (float)cfg.ohBreathMax, (float)cfg.ohBreathCool, x, y);
 
     if (cfg.cdEnabled && cfg.cdShowHud)
