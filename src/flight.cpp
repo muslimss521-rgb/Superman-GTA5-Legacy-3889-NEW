@@ -4,8 +4,8 @@
 // double-tap Shift while W is held = superboost.
 static int g_flightMode = 0;
 static DWORD g_lastShiftTap = 0;
-static DWORD g_lastForwardAt = 0;
 static bool g_shiftTapArmed = false;
+static bool g_landing = false;
 static std::string g_activeFlightDict;
 static std::string g_activeFlightAnim;
 
@@ -41,13 +41,48 @@ float FlightSpeed()
     return Len(ToV3(ENTITY::GET_ENTITY_VELOCITY(ped)));
 }
 
+static void FinishLanding(Ped ped, float impactSpeed)
+{
+    V3 p = EntityPos(ped);
+    ENTITY::SET_ENTITY_VELOCITY(ped, 0.0f, 0.0f, 0.0f);
+    ENTITY::SET_ENTITY_HAS_GRAVITY(ped, TRUE);
+
+    // Невидимый нативный взрыв даёт импульс/толчок без огненного спрайта.
+    // Видимый эффект посадки — только пыль.
+    if (impactSpeed >= cfg.shockMinSpeed)
+    {
+        Explosion(p, cfg.shockExplosionType, 0.0f, false, true,
+                  cfg.shockCameraShake);
+        PushAround(ped, p, cfg.shockRadius, cfg.shockForce,
+                   { 0, 0, 0 }, cfg.shockLift / (std::max)(1.0f, cfg.shockForce), 0.8f);
+        CamShake("LARGE_EXPLOSION_SHAKE", cfg.shockCameraShake);
+
+        Ptfx("core", "ent_dst_dust", p + V3{0, 0, 0.05f}, 3.2f);
+        for (int n = 0; n < 12; ++n)
+        {
+            float a = 6.2831853f * n / 12.0f;
+            float r = 1.2f + (cfg.shockRadius * 0.35f) * (0.35f + Rand01() * 0.65f);
+            V3 dust = p + V3{ cosf(a) * r, sinf(a) * r, 0.08f };
+            Ptfx("core", "ent_dst_dust", dust, 1.4f + Rand01() * 1.2f);
+        }
+    }
+
+    StopFlightAnimation(ped);
+    g_flightMode = 0;
+    g_landing = false;
+    g_shiftTapArmed = false;
+    PostFxStop(cfg.supersonicPostFx);
+    SfxLoop("flight_loop", false, cfg.sndFlight);
+}
+
 void FlightStop(Ped ped)
 {
-    if (g_flightMode == 0) return;
+    if (g_flightMode == 0 && !g_landing) return;
     StopFlightAnimation(ped);
     ENTITY::SET_ENTITY_HAS_GRAVITY(ped, TRUE);
     ENTITY::SET_ENTITY_VELOCITY(ped, 0.0f, 0.0f, 0.0f);
     g_flightMode = 0;
+    g_landing = false;
     g_shiftTapArmed = false;
     PostFxStop(cfg.supersonicPostFx);
     SfxLoop("flight_loop", false, cfg.sndFlight);
@@ -55,23 +90,57 @@ void FlightStop(Ped ped)
 
 void FlightTick(Ped ped)
 {
-    const bool forward = InputDown(cfg.fly);
-    const bool shift = KeyDown(VK_LSHIFT) || KeyDown(VK_RSHIFT);
-    if (forward) g_lastForwardAt = Now();
     if (PED::IS_PED_IN_ANY_VEHICLE(ped, FALSE) || PED::IS_PED_IN_PARACHUTE_FREE_FALL(ped))
     {
         FlightStop(ped);
         return;
     }
 
-    // Короткий запас времени защищает от единичного пропуска опроса клавиши.
-    // Полёт по-прежнему прекращается, если клавиша полёта действительно отпущена.
-    if (!forward && (g_flightMode == 0 || Now() - g_lastForwardAt > 180))
+    // Пробел работает как переключатель: первое нажатие включает полёт,
+    // следующее начинает скоростное автоматическое снижение и посадку.
+    if (InputPressed(cfg.fly))
     {
-        FlightStop(ped);
+        if (g_flightMode == 0)
+        {
+            g_flightMode = 1;
+            g_landing = false;
+            g_shiftTapArmed = false;
+            g_lastShiftTap = 0;
+        }
+        else if (!g_landing)
+        {
+            g_landing = true;
+            StopFlightAnimation(ped);
+            PostFxStop(cfg.supersonicPostFx);
+            SfxLoop("flight_loop", false, cfg.sndFlight);
+            ENTITY::SET_ENTITY_HAS_GRAVITY(ped, TRUE);
+        }
+    }
+
+    if (g_flightMode == 0) return;
+
+    if (g_landing)
+    {
+        float dt = FrameTime();
+        V3 v = ToV3(ENTITY::GET_ENTITY_VELOCITY(ped));
+        float horizontalDamp = (std::max)(0.0f, 1.0f - 0.85f * dt);
+        v.x *= horizontalDamp;
+        v.y *= horizontalDamp;
+        float impactSpeed = (std::max)(Len(v), FlightSpeed());
+        v.z = -(std::min)(55.0f, (std::max)(14.0f, impactSpeed * 0.35f));
+        ENTITY::SET_ENTITY_HAS_GRAVITY(ped, TRUE);
+        ENTITY::SET_ENTITY_COLLISION(ped, TRUE, TRUE);
+        ENTITY::SET_ENTITY_VELOCITY(ped, v.x, v.y, v.z);
+
+        if (ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(ped) <= 1.7f ||
+            !ENTITY::IS_ENTITY_IN_AIR(ped))
+        {
+            FinishLanding(ped, impactSpeed);
+        }
         return;
     }
 
+    bool shift = KeyDown(VK_LSHIFT) || KeyDown(VK_RSHIFT);
     if (KeyPressed(VK_LSHIFT) || KeyPressed(VK_RSHIFT))
     {
         DWORD now = Now();
@@ -89,8 +158,6 @@ void FlightTick(Ped ped)
 
     if (!shift) g_flightMode = 1;
     else if (g_flightMode != 3) g_flightMode = 2;
-
-    if (g_flightMode == 0) g_flightMode = shift ? 2 : 1;
 
     ENTITY::SET_ENTITY_HAS_GRAVITY(ped, FALSE);
     ENTITY::SET_ENTITY_COLLISION(ped, TRUE, TRUE);
