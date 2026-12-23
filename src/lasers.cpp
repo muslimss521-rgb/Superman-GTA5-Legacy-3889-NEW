@@ -24,12 +24,6 @@ static DWORD g_pulseFlashUntil = 0, g_lastEmp = 0, g_lastSmoke = 0;
 static std::string g_activePostFx;
 static bool  g_animOn = false;
 
-static const char* SoundFor(int i)
-{
-    static const char* names[5] = { "heat_vision", "plasma_arc", "solar_flare_emp", "pulse_cannon", "cryo_beam" };
-    return names[i % 5];
-}
-
 // ---------------------------------------------------------------------------
 // Рисование луча
 // ---------------------------------------------------------------------------
@@ -298,9 +292,6 @@ static void HitTick(Ped self, const LaserCfg& L, Entity ent, const V3& eye, cons
     const std::string& fx = L.effect;
     bool cryo = (L.mode == 2) || fx == "freeze";
 
-    // Прямой урон педам без создания игровых пуль и звука оружия.
-    if (type == 1 && ent != self) ApplyLaserPedDamage(ent, L, dtMs);
-
     // Взрывные эффекты берутся из ExplosionType/ExplosionIntervalMs.
     // -1 отключает взрыв; общий таймер не даёт двум глазным лучам удваивать частоту.
     if (L.explosionType >= 0 && (L.explosionIntervalMs <= 0 || Now() - g_lastExplosion >= (DWORD)L.explosionIntervalMs))
@@ -319,6 +310,9 @@ static void HitTick(Ped self, const LaserCfg& L, Entity ent, const V3& eye, cons
             if (p != self && Len(EntityPos(p) - impact) < 0.9f) { ent = p; type = 1; break; }
         }
     }
+
+    // Прямой урон педам без создания игровых пуль и звука оружия.
+    if (type == 1 && ent != self) ApplyLaserPedDamage(ent, L, dtMs);
 
     TargetState* t = nullptr;
     if (ent && type != 3) { t = &g_targets[ent]; t->heatMs += dtMs; t->lastHit = Now(); }
