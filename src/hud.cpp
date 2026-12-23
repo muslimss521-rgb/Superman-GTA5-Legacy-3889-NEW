@@ -88,7 +88,7 @@ void DrawHud(Ped ped)
     float s = cfg.hudScale;
 
     std::string line = "~b~SUPERMAN~s~";
-    if (g_flying)     line += g_supersonic ? "  ~r~СВЕРХЗВУК~s~" : "  ПОЛЁТ";
+    if (FlightMode() > 0) line += FlightMode() == 3 ? "  ~r~СВЕРХЗВУК~s~" : (FlightMode() == 2 ? "  ~y~УСКОРЕНИЕ~s~" : "  ПОЛЁТ");
     line += "  ~y~" + cfg.lasers[g_laserIndex].name + "~s~";
     if (g_xray)       line += "  ~g~РЕНТГЕН~s~";
     if (g_hearing)    line += "  ~g~СЛУХ~s~";
@@ -97,7 +97,7 @@ void DrawHud(Ped ped)
     DrawText2D(line, x, y, s, 255, 255, 255, 230);
     y += 0.03f;
 
-    if (g_flying)
+    if (FlightMode() > 0)
     {
         char buf[48];
         snprintf(buf, sizeof(buf), "%.0f км/ч", FlightSpeed() * 3.6f);
