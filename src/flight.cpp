@@ -86,6 +86,7 @@ void FlightStop(Ped ped)
     g_flightMode = 0;
     g_landing = false;
     g_shiftTapArmed = false;
+    g_superboostLatched = false;
     PostFxStop(cfg.supersonicPostFx);
     SfxLoop("flight_loop", false, cfg.sndFlight);
 }
