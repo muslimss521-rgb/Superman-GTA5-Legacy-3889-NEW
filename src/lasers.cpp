@@ -286,7 +286,7 @@ static void ApplyLaserPedDamage(Entity target, const LaserCfg& L, float dtMs)
     PED::APPLY_DAMAGE_TO_PED((Ped)target, damage, FALSE);
 }
 
-static void HitTick(Ped self, const LaserCfg& L, Entity ent, const V3& eye, const V3& impact, const V3& dir, float dtMs)
+static void HitTick(Ped self, const LaserCfg& L, Entity ent, const V3& impact, const V3& dir, float dtMs)
 {
     int type = ent ? ENTITY::GET_ENTITY_TYPE(ent) : 0; // 1 человек, 2 машина, 3 объект
     const std::string& fx = L.effect;
@@ -328,7 +328,7 @@ static void HitTick(Ped self, const LaserCfg& L, Entity ent, const V3& eye, cons
             t->ignited = true;
             t->charred = true;
         }
-        // Прямой урон наносит невидимая физическая пуля выше; здесь остаются эффекты.
+        // Урон уже применён напрямую; здесь остаются огонь, плавление и другие эффекты.
     }
     else if (type == 2)
     {
@@ -563,7 +563,7 @@ void LasersTick(Ped ped)
                 if (processed[i] == trace->entity) duplicate = true;
             if (duplicate) continue;
             processed[processedCount++] = trace->entity;
-            HitTick(ped, L, trace->entity, trace->start, trace->end, dir, tickMs);
+            HitTick(ped, L, trace->entity, trace->end, dir, tickMs);
         }
     }
 
