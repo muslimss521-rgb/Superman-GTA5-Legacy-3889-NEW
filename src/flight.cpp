@@ -28,6 +28,18 @@ static void SetFlightAnimation(Ped ped, int mode)
     g_activeFlightAnim = *anim;
 }
 
+int FlightMode()
+{
+    return g_flightMode;
+}
+
+float FlightSpeed()
+{
+    Ped ped = PLAYER::PLAYER_PED_ID();
+    if (!ENTITY::DOES_ENTITY_EXIST(ped)) return 0.0f;
+    return Len(ToV3(ENTITY::GET_ENTITY_VELOCITY(ped)));
+}
+
 void FlightStop(Ped ped)
 {
     if (g_flightMode == 0) return;
