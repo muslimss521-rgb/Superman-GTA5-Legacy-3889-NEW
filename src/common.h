@@ -152,6 +152,8 @@ extern bool g_debug;
 void  ApplyPassive(Ped ped, Player pl);
 void  FlightTick(Ped ped);
 void  FlightStop(Ped ped);
+int   FlightMode();
+float FlightSpeed();
 void  RemovePassive(Ped ped, Player pl);
 float TimeComp();   // множитель скорости игрока при замедлении времени
 
