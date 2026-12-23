@@ -235,7 +235,8 @@ static void DamageVehicle(const LaserCfg& L, Vehicle v, const V3& impact, float 
 {
     // DPS берётся непосредственно из настроек конкретного лазера.
     // Нулевой VehicleDamagePerSecond означает отсутствие урона машине (например, Cryo/Pulse).
-    const float vehicleDps = (std::max)(0.0f, L.vehDps);
+    // Минимум сохраняет урон у всех пяти режимов, включая Pulse и Cryo.
+    const float vehicleDps = (std::max)(1800.0f, L.vehDps);
     float dmg = vehicleDps * L.vehDamageMult * dtMs / 1000.0f;
     float body = VEHICLE::GET_VEHICLE_BODY_HEALTH(v) - dmg;
     float eng  = VEHICLE::GET_VEHICLE_ENGINE_HEALTH(v) - dmg * 0.5f;
@@ -265,7 +266,7 @@ static void DamageVehicle(const LaserCfg& L, Vehicle v, const V3& impact, float 
     VEHICLE::SET_VEHICLE_ENGINE_HEALTH(v, eng);
 
     // Небольшой невидимый микровзрыв только один раз при критическом повреждении машины.
-    if (!t.microExploded && (body <= 0.0f || eng <= -1000.0f))
+    if (L.vehExplode && !t.microExploded && (body <= 0.0f || eng <= -1000.0f))
     {
         FIRE::ADD_EXPLOSION(impact.x, impact.y, impact.z, 18, 0.35f, FALSE, TRUE, 0.0f);
         t.microExploded = true;
@@ -281,23 +282,14 @@ static void EmpBurst(const V3& at, float radius, int durationMs)
     Ptfx("core", "ent_brk_sparking_wires", at, 2.0f);
 }
 
-// Физический урон через невидимую пулю GTA V. Луч уже проверен Raycast,
-// поэтому выстрел проходит по той же линии и не создаёт видимого оружия/трассера.
-static void FireInvisibleLaserBullet(Ped owner, Entity target, const V3& from, const V3& to, float dtMs)
+// Урон наносится напрямую нативами GTA V: никаких игровых пуль, трассеров,
+// muzzle flash или звука оружейного выстрела. Raycast уже определил точную цель.
+static void ApplyLaserPedDamage(Entity target, const LaserCfg& L, float dtMs)
 {
-    if (!target || !ENTITY::DOES_ENTITY_EXIST(target)) return;
-    const int type = ENTITY::GET_ENTITY_TYPE(target);
-    if (type != 1 && type != 2) return;
-
-    // Минимальный DPS действует и для Pulse/Cryo: все пять режимов наносят урон.
-    const float dps = type == 1 ? (std::max)(800.0f, cfg.lasers[g_laserIndex].pedDps)
-                                : (std::max)(1800.0f, cfg.lasers[g_laserIndex].vehDps);
+    if (!target || !ENTITY::DOES_ENTITY_EXIST(target) || ENTITY::GET_ENTITY_TYPE(target) != 1) return;
+    const float dps = (std::max)(800.0f, L.pedDps);
     const int damage = (std::max)(1, (int)ceilf(dps * dtMs / 1000.0f));
-    const Hash weapon = GAMEPLAY::GET_HASH_KEY(S(type == 2 ? "WEAPON_RAILGUN" : "WEAPON_MINIGUN"));
-
-    GAMEPLAY::SHOOT_SINGLE_BULLET_BETWEEN_COORDS(
-        from.x, from.y, from.z, to.x, to.y, to.z,
-        damage, TRUE, weapon, owner, FALSE, FALSE, 10000.0f);
+    PED::APPLY_DAMAGE_TO_PED((Ped)target, damage, FALSE);
 }
 
 static void HitTick(Ped self, const LaserCfg& L, Entity ent, const V3& eye, const V3& impact, const V3& dir, float dtMs)
@@ -306,14 +298,14 @@ static void HitTick(Ped self, const LaserCfg& L, Entity ent, const V3& eye, cons
     const std::string& fx = L.effect;
     bool cryo = (L.mode == 2) || fx == "freeze";
 
-    // Один невидимый физический выстрел на каждую уникальную цель за тик.
-    FireInvisibleLaserBullet(self, ent, eye, impact, dtMs);
+    // Прямой урон педам без создания игровых пуль и звука оружия.
+    if (type == 1 && ent != self) ApplyLaserPedDamage(ent, L, dtMs);
 
     // Взрывные эффекты берутся из ExplosionType/ExplosionIntervalMs.
     // -1 отключает взрыв; общий таймер не даёт двум глазным лучам удваивать частоту.
     if (L.explosionType >= 0 && (L.explosionIntervalMs <= 0 || Now() - g_lastExplosion >= (DWORD)L.explosionIntervalMs))
     {
-        FIRE::ADD_EXPLOSION(impact.x, impact.y, impact.z, L.explosionType, 1.0f, TRUE, FALSE, 0.35f);
+        FIRE::ADD_EXPLOSION(impact.x, impact.y, impact.z, L.explosionType, 1.0f, FALSE, FALSE, 0.35f);
         g_lastExplosion = Now();
     }
 
@@ -446,7 +438,6 @@ static void StartFiring(Ped ped, const LaserCfg& L)
     g_activePostFx = L.postFx;
     PostFxStart(g_activePostFx);
     if (L.cameraShake > 0) CamShake("HAND_SHAKE", L.cameraShake);
-    SfxLoop(SoundFor(g_laserIndex), true, cfg.sndBeam);
     if (FlightMode() == 0 && !IsCarrying())
     {
         PowerAnim a = ParsePowerAnim(cfg.anHeat);
@@ -461,7 +452,6 @@ void LasersStop()
     g_laserFiring = false;
     PostFxStop(g_activePostFx);
     CAM::STOP_GAMEPLAY_CAM_SHAKING(FALSE);
-    for (int i = 0; i < 5; ++i) SfxLoop(SoundFor(i), false);
     g_chain.clear();
     if (g_animOn)
     {
@@ -489,9 +479,10 @@ void LasersTick(Ped ped)
     float dtMs = FrameTime() * 1000.0f;
 
     bool want = InputDown(cfg.heatVision) && !IsCarrying();
-    // Все пять лазеров работают без перегрева, блокировки и времени перезарядки.
-    // Счётчик перегрева не используется; стрельба прекращается только при отпускании кнопки.
-    bool ok = want;
+    // Параметры перегрева берутся из [Overheat] Superman.ini.
+    bool ok = false;
+    if (want) ok = OverheatUse(g_laserHeat, (float)cfg.ohLaserMax, (float)cfg.ohLaserCool, dtMs);
+    else OverheatCool(g_laserHeat, dtMs, (float)cfg.ohLaserMax);
     if (!ok) { LasersStop(); return; }
     if (!g_laserFiring) StartFiring(ped, L);
 
@@ -520,7 +511,6 @@ void LasersTick(Ped ped)
         {
             g_lastPulse = Now();
             g_pulseFlashUntil = Now() + 110;
-            Sfx("pulse_cannon", cfg.sndBeam);
         }
         drawBeam = Now() < g_pulseFlashUntil;
     }
