@@ -36,6 +36,7 @@ void FlightStop(Ped ped)
     ENTITY::SET_ENTITY_VELOCITY(ped, 0.0f, 0.0f, 0.0f);
     g_flightMode = 0;
     g_shiftTapArmed = false;
+    PostFxStop(cfg.supersonicPostFx);
     SfxLoop("flight_loop", false, cfg.sndFlight);
 }
 
