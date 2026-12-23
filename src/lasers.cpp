@@ -447,7 +447,7 @@ static void StartFiring(Ped ped, const LaserCfg& L)
     PostFxStart(g_activePostFx);
     if (L.cameraShake > 0) CamShake("HAND_SHAKE", L.cameraShake);
     SfxLoop(SoundFor(g_laserIndex), true, cfg.sndBeam);
-    if (!g_flying && !IsCarrying())
+    if (FlightMode() == 0 && !IsCarrying())
     {
         PowerAnim a = ParsePowerAnim(cfg.anHeat);
         PlayPowerAnim(ped, a, 1 | 16 | 32); // цикл, только верх тела, можно двигаться
@@ -496,7 +496,7 @@ void LasersTick(Ped ped)
     if (!g_laserFiring) StartFiring(ped, L);
 
     V3 dir = CamForward(), right = CamRight();
-    if (!g_flying) ENTITY::SET_ENTITY_HEADING(ped, CamRot().z);
+    if (FlightMode() == 0) ENTITY::SET_ENTITY_HEADING(ped, CamRot().z);
 
     V3 head = ToV3(PED::GET_PED_BONE_COORDS(ped, 31086, 0.0f, 0.0f, 0.0f));
     head.z += 0.06f;
