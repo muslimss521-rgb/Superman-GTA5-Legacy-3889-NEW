@@ -13,7 +13,8 @@ static void DisableAll(Ped ped, Player pl)
     PowersStop(ped);
     VisionStop();
     SoundStopAll();
-    FlightStop(ped);\n    RemovePassive(ped, pl);
+    FlightStop(ped);
+    RemovePassive(ped, pl);
     PostFxStop(cfg.supersonicPostFx);
 }
 
@@ -62,7 +63,8 @@ static void Update()
         return;
     }
 
-    ApplyPassive(ped, pl);\n    FlightTick(ped);
+    ApplyPassive(ped, pl);
+    FlightTick(ped);
 
     bool inVehicle = PED::IS_PED_IN_ANY_VEHICLE(ped, FALSE);
     if (!inVehicle) LasersTick(ped); else LasersStop();
