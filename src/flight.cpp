@@ -90,6 +90,10 @@ void FlightStop(Ped ped)
 
 void FlightTick(Ped ped)
 {
+    // Space управляет полётом, а не стандартным прыжком GTA.
+    if (InputDown(cfg.fly) || g_flightMode != 0)
+        CONTROLS::DISABLE_CONTROL_ACTION(0, 22, TRUE);
+
     if (PED::IS_PED_IN_ANY_VEHICLE(ped, FALSE) || PED::IS_PED_IN_PARACHUTE_FREE_FALL(ped))
     {
         FlightStop(ped);
