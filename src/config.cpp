@@ -241,7 +241,7 @@ void LoadConfig()
     const char* cdNames[8] = { "ThunderClapMs", "GroundPoundMs", "PiledriveMs", "SolarFlareMs", "TakedownMs", "UppercutMs", "BulletTimeMs", "SuperJumpMs" };
     for (int i = 0; i < 8; ++i) Int("Cooldowns", cdNames[i], cfg.cdMs[i]);
 
-    Bool("Overheat", "Enabled", cfg.ohEnabled); Int("Overheat", "LaserMaxMs", cfg.ohLaserMax);
+    Bool("Overheat", "Enabled", cfg.ohEnabled); Bool("Overheat", "LaserEnabled", cfg.ohLaserEnabled); Int("Overheat", "LaserMaxMs", cfg.ohLaserMax);
     Int("Overheat", "LaserCooldownMs", cfg.ohLaserCool); Int("Overheat", "BreathMaxMs", cfg.ohBreathMax);
     Int("Overheat", "BreathCooldownMs", cfg.ohBreathCool);
 
