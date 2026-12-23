@@ -6,6 +6,7 @@ static int g_flightMode = 0;
 static DWORD g_lastShiftTap = 0;
 static bool g_shiftTapArmed = false;
 static bool g_landing = false;
+static bool g_superboostLatched = false;
 static std::string g_activeFlightDict;
 static std::string g_activeFlightAnim;
 
@@ -71,6 +72,7 @@ static void FinishLanding(Ped ped, float impactSpeed)
     g_flightMode = 0;
     g_landing = false;
     g_shiftTapArmed = false;
+    g_superboostLatched = false;
     PostFxStop(cfg.supersonicPostFx);
     SfxLoop("flight_loop", false, cfg.sndFlight);
 }
@@ -90,9 +92,11 @@ void FlightStop(Ped ped)
 
 void FlightTick(Ped ped)
 {
-    // Space управляет полётом, а не стандартным прыжком GTA.
-    if (InputDown(cfg.fly) || g_flightMode != 0)
-        CONTROLS::DISABLE_CONTROL_ACTION(0, 22, TRUE);
+    // W удерживается для полёта. W+Shift — Boost.
+    // Двойное нажатие Shift во время удержания W фиксирует Superboost
+    // до отпускания W или начала посадки.
+    const bool flyHeld = InputDown(cfg.fly);
+    if (flyHeld) CONTROLS::DISABLE_CONTROL_ACTION(0, 32, TRUE);
 
     if (PED::IS_PED_IN_ANY_VEHICLE(ped, FALSE) || PED::IS_PED_IN_PARACHUTE_FREE_FALL(ped))
     {
@@ -100,25 +104,24 @@ void FlightTick(Ped ped)
         return;
     }
 
-    // Пробел работает как переключатель: первое нажатие включает полёт,
-    // следующее начинает скоростное автоматическое снижение и посадку.
-    if (InputPressed(cfg.fly))
+    if (g_flightMode == 0 && flyHeld)
     {
-        if (g_flightMode == 0)
-        {
-            g_flightMode = 1;
-            g_landing = false;
-            g_shiftTapArmed = false;
-            g_lastShiftTap = 0;
-        }
-        else if (!g_landing)
-        {
-            g_landing = true;
-            StopFlightAnimation(ped);
-            PostFxStop(cfg.supersonicPostFx);
-            SfxLoop("flight_loop", false, cfg.sndFlight);
-            ENTITY::SET_ENTITY_HAS_GRAVITY(ped, TRUE);
-        }
+        g_flightMode = 1;
+        g_landing = false;
+        g_shiftTapArmed = false;
+        g_superboostLatched = false;
+        g_lastShiftTap = 0;
+    }
+
+    // Ctrl запускает скоростное автоматическое приземление.
+    if (g_flightMode != 0 && !g_landing && InputPressed(cfg.land))
+    {
+        g_landing = true;
+        g_superboostLatched = false;
+        StopFlightAnimation(ped);
+        PostFxStop(cfg.supersonicPostFx);
+        SfxLoop("flight_loop", false, cfg.sndFlight);
+        ENTITY::SET_ENTITY_HAS_GRAVITY(ped, TRUE);
     }
 
     if (g_flightMode == 0) return;
@@ -144,13 +147,20 @@ void FlightTick(Ped ped)
         return;
     }
 
-    bool shift = KeyDown(VK_LSHIFT) || KeyDown(VK_RSHIFT);
+    // Отпускание W завершает полёт; Ctrl — отдельная команда посадки.
+    if (!flyHeld)
+    {
+        FlightStop(ped);
+        return;
+    }
+
+    const bool shift = KeyDown(VK_LSHIFT) || KeyDown(VK_RSHIFT);
     if (KeyPressed(VK_LSHIFT) || KeyPressed(VK_RSHIFT))
     {
-        DWORD now = Now();
+        const DWORD now = Now();
         if (g_shiftTapArmed && now - g_lastShiftTap <= 450)
         {
-            g_flightMode = 3;
+            g_superboostLatched = true;
             g_shiftTapArmed = false;
         }
         else
@@ -160,8 +170,9 @@ void FlightTick(Ped ped)
         }
     }
 
-    if (!shift) g_flightMode = 1;
-    else if (g_flightMode != 3) g_flightMode = 2;
+    if (g_superboostLatched) g_flightMode = 3;
+    else if (shift) g_flightMode = 2;
+    else g_flightMode = 1;
 
     ENTITY::SET_ENTITY_HAS_GRAVITY(ped, FALSE);
     ENTITY::SET_ENTITY_COLLISION(ped, TRUE, TRUE);
