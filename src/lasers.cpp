@@ -473,10 +473,19 @@ void LasersTick(Ped ped)
     float dtMs = FrameTime() * 1000.0f;
 
     bool want = InputDown(cfg.heatVision) && !IsCarrying();
-    // Параметры перегрева берутся из [Overheat] Superman.ini.
-    bool ok = false;
-    if (want) ok = OverheatUse(g_laserHeat, (float)cfg.ohLaserMax, (float)cfg.ohLaserCool, dtMs);
-    else OverheatCool(g_laserHeat, dtMs, (float)cfg.ohLaserMax);
+    // Перегрев лазеров отключается отдельно от перегрева дыхания.
+    // При выключенной настройке лазеры можно использовать непрерывно.
+    bool ok = true;
+    if (cfg.ohLaserEnabled)
+    {
+        if (want) ok = OverheatUse(g_laserHeat, (float)cfg.ohLaserMax, (float)cfg.ohLaserCool, dtMs);
+        else OverheatCool(g_laserHeat, dtMs, (float)cfg.ohLaserMax);
+    }
+    else
+    {
+        g_laserHeat.heatMs = 0.0f;
+        g_laserHeat.lockedUntil = 0;
+    }
     if (!ok) { LasersStop(); return; }
     if (!g_laserFiring) StartFiring(ped, L);
 
