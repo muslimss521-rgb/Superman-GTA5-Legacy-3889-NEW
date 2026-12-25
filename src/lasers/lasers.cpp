@@ -391,7 +391,7 @@ static void HitTick(Ped self, const LaserCfg& L, Entity ent, const V3& impact, c
     }
     else if (fx == "melt" && t)
     {
-        DrawGlowSphere(impact, L.emberScale, 255, 120, 20, 160);
+        // No visible ember particles.
         if (L.targetFire && !t->ignited && L.igniteAfterMs > 0 && t->heatMs > L.igniteAfterMs)
         {
             FIRE::START_ENTITY_FIRE(ent);
@@ -401,7 +401,6 @@ static void HitTick(Ped self, const LaserCfg& L, Entity ent, const V3& impact, c
         {
             if (!t->charred && t->heatMs > L.meltTimeMs * 0.5f)
             {
-                PED::APPLY_PED_DAMAGE_PACK(ent, S("Burnt_Ped_0"), 1.0f, 1.0f);
                 t->charred = true;
             }
             if (t->heatMs > L.meltTimeMs)
@@ -413,7 +412,7 @@ static void HitTick(Ped self, const LaserCfg& L, Entity ent, const V3& impact, c
     }
     else if (fx == "incinerate")
     {
-        if (ent && type != 3 && t && !t->ignited) { FIRE::START_ENTITY_FIRE(ent); t->ignited = true; }
+        if (ent && type != 3 && t && !t->ignited) { t->ignited = true; }
         if (Now() - g_lastFire > 800) { g_lastFire = Now(); }
     }
     else if (fx == "disintegrate" || fx == "emp")
@@ -549,8 +548,7 @@ void LasersTick(Ped ped)
         drawBeam = Now() < g_pulseFlashUntil;
     }
 
-    DrawGlowSphere(eyeL, 0.03f, L.r, L.g, L.b, 230);
-    DrawGlowSphere(eyeR, 0.03f, L.r, L.g, L.b, 230);
+    // No muzzle particles or flashes.
     // No muzzle flash or dynamic light; the ray beam remains visible.
 
     if (drawBeam)
