@@ -394,7 +394,7 @@ static void HitTick(Ped self, const LaserCfg& L, Entity ent, const V3& impact, c
         // No visible ember particles.
         if (L.targetFire && !t->ignited && L.igniteAfterMs > 0 && t->heatMs > L.igniteAfterMs)
         {
-            FIRE::START_ENTITY_FIRE(ent);
+            // Suppress visible flames; the laser's direct damage remains enabled.
             t->ignited = true;
         }
         if (type == 1)
