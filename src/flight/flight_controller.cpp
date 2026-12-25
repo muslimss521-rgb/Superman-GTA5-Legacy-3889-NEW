@@ -88,10 +88,11 @@ void FlightController::update(float deltaSeconds) {
         return;
     }
 
-    WEAPON::REMOVE_WEAPON_FROM_PED(player, GAMEPLAY::GET_HASH_KEY("GADGET_PARACHUTE"));
+    char parachuteWeaponName[] = "GADGET_PARACHUTE";
+    WEAPON::REMOVE_WEAPON_FROM_PED(player, GAMEPLAY::GET_HASH_KEY(parachuteWeaponName));
 
     if (PED::IS_PED_IN_PARACHUTE_FREE_FALL(player)) {
-        TASK::CLEAR_PED_TASKS_IMMEDIATELY(player);
+        AI::CLEAR_PED_TASKS_IMMEDIATELY(player);
         ENTITY::SET_ENTITY_HAS_GRAVITY(player, false);
         ENTITY::SET_ENTITY_VELOCITY(player, 0.0f, 0.0f, 0.0f);
         state_ = FlightState::Hover;
@@ -136,7 +137,7 @@ void FlightController::update(float deltaSeconds) {
         return;
     }
 
-    const bool moveForward = PAD::IS_CONTROL_PRESSED(0, kMoveForwardControl);
+    const bool moveForward = CONTROLS::IS_CONTROL_PRESSED(0, kMoveForwardControl);
     if (!moveForward) {
         ENTITY::SET_ENTITY_VELOCITY(player, 0.0f, 0.0f, 0.0f);
         state_ = FlightState::Hover;
