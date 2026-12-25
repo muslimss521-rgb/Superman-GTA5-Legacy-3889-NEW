@@ -136,7 +136,7 @@ void LoadConfig()
     cfg = Config();
     LaserDefaults();
 
-    Key("Toggle", cfg.toggle);        Key("Fly", cfg.fly);               Key("Descend", cfg.descend);
+    Key("Toggle", cfg.toggle);        Key("FlightToggle", cfg.flightToggle); Key("Fly", cfg.fly);               Key("Descend", cfg.descend);
     Key("Land", cfg.land);            Key("Supersonic", cfg.supersonic); Key("HeatVision", cfg.heatVision);
     Key("FreezeBreath", cfg.freezeBreath); Key("LiftThrow", cfg.liftThrow); Key("GroundPound", cfg.groundPound);
     Key("XRayVision", cfg.xray);      Key("ThunderClap", cfg.thunderClap); Key("TornadoSpin", cfg.tornado);
