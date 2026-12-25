@@ -51,6 +51,9 @@ void FlightController::enable() {
 
     // Cancel momentum and gravity so H starts with a stable stationary hover.
     ENTITY::SET_ENTITY_VELOCITY(player, 0.0f, 0.0f, 0.0f);
+    PED::SET_PED_CAN_RAGDOLL(player, false);
+    PED::SET_PED_CONFIG_FLAG(player, 362, false); // HasReserveParachute
+    PED::SET_PED_CONFIG_FLAG(player, 363, false); // UseReserveParachute
     ENTITY::SET_ENTITY_HAS_GRAVITY(player, false);
 }
 
@@ -59,6 +62,9 @@ void FlightController::disable() {
     if (player != 0 && ENTITY::DOES_ENTITY_EXIST(player)) {
         ENTITY::SET_ENTITY_VELOCITY(player, 0.0f, 0.0f, 0.0f);
         ENTITY::SET_ENTITY_HAS_GRAVITY(player, true);
+        PED::SET_PED_CAN_RAGDOLL(player, true);
+        PED::SET_PED_CONFIG_FLAG(player, 362, true);
+        PED::SET_PED_CONFIG_FLAG(player, 363, true);
     }
 
     active_ = false;
@@ -106,6 +112,11 @@ void FlightController::update(float deltaSeconds) {
     // Suppress parachute controls every frame while custom flight is active.
     CONTROLS::DISABLE_CONTROL_ACTION(0, 144, true); // parachute deploy
     CONTROLS::DISABLE_CONTROL_ACTION(0, 145, true); // parachute detach
+
+    // Keep RAGE from switching this custom flight into a ragdoll/parachute path.
+    PED::SET_PED_CAN_RAGDOLL(player, false);
+    PED::SET_PED_CONFIG_FLAG(player, 362, false); // HasReserveParachute
+    PED::SET_PED_CONFIG_FLAG(player, 363, false); // UseReserveParachute
 
     // Reset flag 217 is Rockstar's DisableParachuting ped reset flag.
     // Reset flags are frame-scoped, so it must be asserted on every flight tick.
