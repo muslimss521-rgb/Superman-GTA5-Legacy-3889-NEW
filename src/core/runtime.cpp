@@ -12,11 +12,20 @@ void Runtime::initialize() {
 
 void Runtime::update() {
     if (!initialized_) return;
+
     flightController_.update(MISC::GET_FRAME_TIME());
+
+    const Ped player = PLAYER::PLAYER_PED_ID();
+    animationController_.update(
+        player,
+        flightController_.state(),
+        flightController_.isActive()
+    );
 }
 
 void Runtime::shutdown() {
     if (!initialized_) return;
+    animationController_.shutdown();
     flightController_.shutdown();
     initialized_ = false;
 }
