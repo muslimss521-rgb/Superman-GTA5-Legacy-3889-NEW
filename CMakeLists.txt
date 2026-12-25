@@ -4,15 +4,21 @@ project(SupermanGTA5Legacy VERSION 0.1.0 LANGUAGES CXX)
 if(NOT WIN32)
   message(FATAL_ERROR "Superman GTA 5 Legacy currently targets Windows x64.")
 endif()
+if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+  message(FATAL_ERROR "Configure this project for x64.")
+endif()
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 set(SCRIPHOOKV_SDK_DIR "" CACHE PATH "Path to the ScriptHookV SDK directory")
-if(NOT SCRIPHOOKV_SDK_DIR)
-  message(FATAL_ERROR "Set SCRIPHOOKV_SDK_DIR to your ScriptHookV SDK directory.")
-endif()
+find_path(SCRIPHOOKV_INCLUDE_DIR main.h
+  HINTS "${SCRIPHOOKV_SDK_DIR}/inc" "${SCRIPHOOKV_SDK_DIR}"
+  REQUIRED)
+find_library(SCRIPHOOKV_LIBRARY NAMES ScriptHookV
+  HINTS "${SCRIPHOOKV_SDK_DIR}/lib" "${SCRIPHOOKV_SDK_DIR}"
+  REQUIRED)
 
 add_library(Superman SHARED
   src/core/dllmain.cpp
@@ -27,12 +33,8 @@ add_library(Superman SHARED
   src/audio/audio_system.cpp
   src/ui/hud.cpp
 )
-
-target_include_directories(Superman PRIVATE
-  "${SCRIPHOOKV_SDK_DIR}"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src"
-)
-
+target_include_directories(Superman PRIVATE "${SCRIPHOOKV_INCLUDE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(Superman PRIVATE "${SCRIPHOOKV_LIBRARY}")
 target_compile_definitions(Superman PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_compile_options(Superman PRIVATE /W4 /permissive-)
 set_target_properties(Superman PROPERTIES PREFIX "" SUFFIX ".asi")
