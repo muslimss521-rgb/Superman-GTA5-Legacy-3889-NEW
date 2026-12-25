@@ -294,10 +294,10 @@ static void FireWeaponBeamDamage(Ped self, const LaserCfg& L, const V3& impact, 
     V3 start = ToV3(PED::GET_PED_BONE_COORDS(self, 31086, L.eyeForward, 0.0f, 0.0f));
     V3 end = impact;
     if (Len(end - start) < 0.25f) end = start + Norm(dir) * L.range;
-    Hash weaponHash = MISC::GET_HASH_KEY(S(L.weapon));
+    Hash weaponHash = GAMEPLAY::GET_HASH_KEY(S(L.weapon));
     WEAPON::SHOOT_SINGLE_BULLET_BETWEEN_COORDS(
         start.x, start.y, start.z, end.x, end.y, end.z,
-        L.bulletDamage, TRUE, weaponHash, self, FALSE, TRUE, 1000.0f);
+        L.bulletDamage, TRUE, weaponHash, self, FALSE, FALSE, 1000.0f);
     g_lastWeaponBeamShot = now;
 }
 
