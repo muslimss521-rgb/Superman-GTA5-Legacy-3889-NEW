@@ -33,14 +33,16 @@ void FlightController::enable() {
     active_ = true;
     state_ = FlightState::Hover;
 
-    // Remove existing momentum so enabling flight never launches the player.
+    // Cancel momentum and gravity so H starts with a stable stationary hover.
     ENTITY::SET_ENTITY_VELOCITY(player, 0.0f, 0.0f, 0.0f);
+    ENTITY::SET_ENTITY_HAS_GRAVITY(player, false);
 }
 
 void FlightController::disable() {
     const Ped player = PLAYER::PLAYER_PED_ID();
     if (player != 0 && ENTITY::DOES_ENTITY_EXIST(player)) {
         ENTITY::SET_ENTITY_VELOCITY(player, 0.0f, 0.0f, 0.0f);
+        ENTITY::SET_ENTITY_HAS_GRAVITY(player, true);
     }
 
     active_ = false;
