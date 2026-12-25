@@ -95,21 +95,35 @@ void FlightController::update(float deltaSeconds) {
         return;
     }
 
-    const bool parachuteFreeFall = PED::IS_PED_IN_PARACHUTE_FREE_FALL(player);
-    if (parachuteFreeFall) {
-        // Clear the parachute task only on its transition, not every frame.
-        // Per-frame CLEAR_PED_TASKS_IMMEDIATELY caused animation churn and stutter.
-        if (!wasParachuteFreeFall_) {
-            AI::CLEAR_PED_TASKS_IMMEDIATELY(player);
-        }
-        wasParachuteFreeFall_ = true;
-        ENTITY::SET_ENTITY_HAS_GRAVITY(player, false);
-        ENTITY::SET_ENTITY_VELOCITY(player, 0.0f, 0.0f, 0.0f);
-        state_ = FlightState::Hover;
-        superboostWasAirborne_ = false;
-        return;
+    // Suppress parachute controls every frame while custom flight is active.
+    CONTROLS::DISABLE_CONTROL_ACTION(0, 144, true); // parachute deploy
+    CONTROLS::DISABLE_CONTROL_ACTION(0, 145, true); // parachute detach
+
+    // Remove any parachute equipment that another script may have restored.
+    char parachuteWeaponName[] = "GADGET_PARACHUTE";
+    WEAPON::REMOVE_WEAPON_FROM_PED(
+        player, GAMEPLAY::GET_HASH_KEY(parachuteWeaponName));
+
+    // Detect parachute/free-fall tasks. Clear them only on entry to avoid
+    // restarting the ped task stack every frame (a major source of stutter).
+    const int parachuteState = PED::GET_PED_PARACHUTE_STATE(player);
+    const bool parachuteFreeFall =
+        PED::IS_PED_IN_PARACHUTE_FREE_FALL(player);
+    const bool falling = PED::IS_PED_FALLING(player);
+    const bool parachuteTaskActive =
+        (parachuteState > 0) || parachuteFreeFall;
+
+    if (parachuteTaskActive && !wasParachuteFreeFall_) {
+        AI::CLEAR_PED_TASKS_IMMEDIATELY(player);
     }
-    wasParachuteFreeFall_ = false;
+    wasParachuteFreeFall_ = parachuteTaskActive;
+
+    // Keep custom flight independent from RAGE's falling animation state.
+    ENTITY::SET_ENTITY_HAS_GRAVITY(player, false);
+
+    // Reassert flight animation through AnimationController after this update.
+    // Do not return here: movement input and velocity must still be processed.
+    (void)falling;
 
     const bool shiftDown = keyDown(kShiftKey);
     if (shiftDown && !previousShiftDown_) {
