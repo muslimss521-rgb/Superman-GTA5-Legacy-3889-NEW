@@ -14,6 +14,8 @@ constexpr int kShiftKey = VK_SHIFT;
 constexpr float kHoverSpeed = 8.0f;
 constexpr float kBoostSpeed = 28.0f;
 constexpr float kSuperboostSpeed = 65.0f;
+constexpr float kLandingTouchHeight = 0.65f;
+constexpr float kMinimumLandingSpeed = 8.0f;
 constexpr std::uint64_t kDoubleTapWindowMs = 400;
 
 constexpr float kDegreesToRadians = 0.017453292519943295769f;
@@ -32,6 +34,7 @@ void FlightController::enable() {
 
     active_ = true;
     state_ = FlightState::Hover;
+    superboostWasAirborne_ = false;
 
     // Cancel momentum and gravity so H starts with a stable stationary hover.
     ENTITY::SET_ENTITY_VELOCITY(player, 0.0f, 0.0f, 0.0f);
@@ -48,12 +51,14 @@ void FlightController::disable() {
     active_ = false;
     state_ = FlightState::Grounded;
     superboostUntilShiftRelease_ = false;
+    superboostWasAirborne_ = false;
 }
 
 void FlightController::shutdown() noexcept {
     // Called during DLL detach; do not invoke game natives under the loader lock.
     active_ = false;
     state_ = FlightState::Grounded;
+    superboostWasAirborne_ = false;
 }
 
 void FlightController::update(float deltaSeconds) {
@@ -77,6 +82,7 @@ void FlightController::update(float deltaSeconds) {
     if (player == 0 || !ENTITY::DOES_ENTITY_EXIST(player)) {
         active_ = false;
         state_ = FlightState::Grounded;
+        superboostWasAirborne_ = false;
         return;
     }
 
@@ -91,6 +97,7 @@ void FlightController::update(float deltaSeconds) {
         ENTITY::SET_ENTITY_HAS_GRAVITY(player, false);
         ENTITY::SET_ENTITY_VELOCITY(player, 0.0f, 0.0f, 0.0f);
         state_ = FlightState::Hover;
+        superboostWasAirborne_ = false;
         return;
     }
 
@@ -110,7 +117,6 @@ void FlightController::update(float deltaSeconds) {
 
     const bool moveForward = PAD::IS_CONTROL_PRESSED(0, kMoveForwardControl);
     if (!moveForward) {
-        // Keep the character stationary while flight is enabled.
         ENTITY::SET_ENTITY_VELOCITY(player, 0.0f, 0.0f, 0.0f);
         state_ = FlightState::Hover;
         return;
@@ -143,6 +149,33 @@ void FlightController::update(float deltaSeconds) {
         directionY * speed,
         directionZ * speed
     );
+
+    // Arm landing only after superboost has actually carried Superman airborne.
+    // This prevents a superboost started while standing on the ground from
+    // instantly entering the landing state.
+    if (state_ == FlightState::Superboost &&
+        (PED::IS_PED_IN_AIR(player) ||
+         ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(player) > 1.2f)) {
+        superboostWasAirborne_ = true;
+    }
+
+    const float heightAboveGround = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(player);
+    const float currentSpeed = ENTITY::GET_ENTITY_SPEED(player);
+    const bool hasTouchedGround =
+        !ENTITY::IS_ENTITY_IN_AIR(player) &&
+        heightAboveGround <= kLandingTouchHeight;
+
+    if (superboostWasAirborne_ &&
+        hasTouchedGround &&
+        currentSpeed >= kMinimumLandingSpeed) {
+        // Superboost touchdown: hand control to the landing state and restore
+        // normal gravity. AnimationController will stop the flight loop.
+        state_ = FlightState::Landing;
+        active_ = false;
+        superboostUntilShiftRelease_ = false;
+        superboostWasAirborne_ = false;
+        ENTITY::SET_ENTITY_HAS_GRAVITY(player, true);
+    }
 }
 
 } // namespace superman
