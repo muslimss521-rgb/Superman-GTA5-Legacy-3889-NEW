@@ -1,0 +1,11 @@
+/build/
+/out/
+/.vs/
+*.asi
+*.dll
+*.pdb
+*.ilk
+*.obj
+*.log
+*.user
+*.suo
