@@ -80,6 +80,20 @@ void FlightController::update(float deltaSeconds) {
         return;
     }
 
+    // The parachute is not part of this Superman mod: remove it continuously
+    // so the game cannot re-add/equip it through the normal weapon inventory.
+    WEAPON::REMOVE_WEAPON_FROM_PED(player, GAMEPLAY::GET_HASH_KEY("GADGET_PARACHUTE"));
+
+    // If a parachute free-fall task was already started before the weapon was
+    // removed, cancel that task and restore the stable Superman hover state.
+    if (PED::IS_PED_IN_PARACHUTE_FREE_FALL(player)) {
+        TASK::CLEAR_PED_TASKS_IMMEDIATELY(player);
+        ENTITY::SET_ENTITY_HAS_GRAVITY(player, false);
+        ENTITY::SET_ENTITY_VELOCITY(player, 0.0f, 0.0f, 0.0f);
+        state_ = FlightState::Hover;
+        return;
+    }
+
     const bool shiftDown = keyDown(kShiftKey);
     if (shiftDown && !previousShiftDown_) {
         const std::uint64_t now = GetTickCount64();
