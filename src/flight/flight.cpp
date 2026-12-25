@@ -255,7 +255,10 @@ void FlightTick(Ped ped)
 {
     // H переключает режим полёта. Полёт остаётся активным до повторного H
     // или завершения автоматической посадки на Ctrl.
-    if (PED::IS_PED_IN_ANY_VEHICLE(ped, FALSE) || PED::IS_PED_IN_PARACHUTE_FREE_FALL(ped))
+    // Не останавливаем полёт по IS_PED_IN_PARACHUTE_FREE_FALL:
+    // GTA может продолжать считать персонажа находящимся в свободном падении
+    // после старта собственного полёта. Это сбрасывало режим через несколько метров.
+    if (PED::IS_PED_IN_ANY_VEHICLE(ped, FALSE))
     {
         FlightStop(ped);
         return;
