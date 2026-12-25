@@ -1,0 +1,44 @@
+name: Build SuperHeroV.asi
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Windows x64 ASI
+    runs-on: windows-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Configure x64 build
+        run: >
+          cmake -S . -B build -A x64
+          -DSCRIPHOOKV_SDK_DIR="${{ github.workspace }}/sdk/ScriptHookV"
+
+      - name: Compile Release ASI
+        run: cmake --build build --config Release --parallel
+
+      - name: Verify ASI output
+        shell: pwsh
+        run: |
+          $asi = Get-ChildItem -Path build -Filter Superman.asi -Recurse -File | Select-Object -First 1
+          if (-not $asi) { throw "Superman.asi was not produced." }
+          Write-Host "Built: $($asi.FullName)"
+          Get-Item $asi.FullName | Format-List FullName, Length
+
+      - name: Package ASI, config and animations
+        uses: actions/upload-artifact@v4
+        with:
+          name: SuperHeroV-ASI-Windows-x64
+          path: |
+            build/**/Superman.asi
+            Superman.ini
+            anims/*.ycd
+          if-no-files-found: error
+          compression-level: 6
