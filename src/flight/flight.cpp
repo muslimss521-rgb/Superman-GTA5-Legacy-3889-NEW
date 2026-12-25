@@ -190,6 +190,67 @@ void FlightStop(Ped ped)
     SfxLoop("flight_loop", false, cfg.sndFlight);
 }
 
+// Detect a descending approach and finish it as either a soft landing or a Ground Smash.
+static bool CheckGroundLandingOrSmash(Ped ped, const V3& currentVel)
+{
+    const float height = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(ped);
+    const float verticalSpeed = currentVel.z;
+    if (height > 1.35f || verticalSpeed >= -1.5f)
+        return false;
+
+    const V3 pos = EntityPos(ped);
+    // Height-above-ground is robust on uneven terrain and avoids a failed
+    // GET_GROUND_Z query leaving the player at an invalid coordinate.
+    const float groundZ = pos.z - height;
+    const float totalSpeed = Len(currentVel);
+    const bool hardImpact = verticalSpeed < -35.0f || totalSpeed > 65.0f;
+
+    ResetFlightCameraEffects();
+    StopFlightAnimation(ped);
+    g_flightMode = 0;
+    g_landing = false;
+    g_shiftTapArmed = false;
+    g_superboostLatched = false;
+    g_wasSupersonic = false;
+    g_hasBrokenSoundBarrier = false;
+    PostFxStop(cfg.supersonicPostFx);
+    SfxLoop("flight_loop", false, cfg.sndFlight);
+
+    ENTITY::SET_ENTITY_HAS_GRAVITY(ped, TRUE);
+    ENTITY::SET_ENTITY_COLLISION(ped, TRUE, TRUE);
+    V3 rotation = ToV3(ENTITY::GET_ENTITY_ROTATION(ped, 2));
+    ENTITY::SET_ENTITY_ROTATION(ped, 0.0f, 0.0f, rotation.z, 2, TRUE);
+    ENTITY::SET_ENTITY_COORDS_NO_OFFSET(ped, pos.x, pos.y, groundZ + 0.95f,
+                                        FALSE, FALSE, FALSE);
+
+    if (hardImpact)
+    {
+        ENTITY::SET_ENTITY_VELOCITY(ped, 0.0f, 0.0f, 0.0f);
+        // Invisible, zero-damage explosion: visual impact is supplied by dust PTFX.
+        Explosion({ pos.x, pos.y, groundZ }, 0, 0.0f, false, true, 0.0f);
+        EnsurePtfx("core");
+        Ptfx("core", "ent_dst_concrete_large",
+             { pos.x, pos.y, groundZ + 0.05f }, 3.0f);
+        Ptfx("core", "ent_dst_dust",
+             { pos.x, pos.y, groundZ + 0.08f }, 2.2f);
+        CamShake("LARGE_EXPLOSION_SHAKE", 1.0f);
+        ApplySonicBoomShockwave(ped, { pos.x, pos.y, groundZ }, 20.0f, 55.0f);
+
+        const std::string landDict = "move_fall@beastjump";
+        if (EnsureAnimDict(landDict))
+            AI::TASK_PLAY_ANIM(ped, S(landDict), S("low_land_stand"),
+                               8.0f, -4.0f, 1200, 0, 0.0f,
+                               FALSE, FALSE, FALSE);
+    }
+    else
+    {
+        // Keep some horizontal momentum for a natural transition into running.
+        ENTITY::SET_ENTITY_VELOCITY(ped, currentVel.x * 0.45f,
+                                    currentVel.y * 0.45f, 0.0f);
+    }
+    return true;
+}
+
 void FlightTick(Ped ped)
 {
     // H переключает режим полёта. Полёт остаётся активным до повторного H
@@ -329,6 +390,9 @@ void FlightTick(Ped ped)
     else PostFxStop(cfg.supersonicPostFx);
 
     SfxLoop("flight_loop", true, cfg.sndFlight);
+
+    // Camera-directed downward flight can finish automatically at ground level.
+    if (CheckGroundLandingOrSmash(ped, velocity)) return;
 }
 
 void ApplyPassive(Ped ped, Player pl)
