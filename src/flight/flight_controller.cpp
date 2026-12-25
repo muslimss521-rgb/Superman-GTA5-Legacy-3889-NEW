@@ -47,6 +47,7 @@ void FlightController::enable() {
     char parachuteWeaponName[] = "GADGET_PARACHUTE";
     WEAPON::REMOVE_WEAPON_FROM_PED(player, GAMEPLAY::GET_HASH_KEY(parachuteWeaponName));
     wasParachuteFreeFall_ = false;
+    wasFreeFalling_ = false;
 
     // Cancel momentum and gravity so H starts with a stable stationary hover.
     ENTITY::SET_ENTITY_VELOCITY(player, 0.0f, 0.0f, 0.0f);
@@ -65,6 +66,7 @@ void FlightController::disable() {
     superboostUntilShiftRelease_ = false;
     superboostWasAirborne_ = false;
     wasParachuteFreeFall_ = false;
+    wasFreeFalling_ = false;
 }
 
 void FlightController::shutdown() noexcept {
@@ -73,6 +75,7 @@ void FlightController::shutdown() noexcept {
     state_ = FlightState::Grounded;
     superboostWasAirborne_ = false;
     wasParachuteFreeFall_ = false;
+    wasFreeFalling_ = false;
 }
 
 void FlightController::update(float deltaSeconds) {
@@ -123,6 +126,17 @@ void FlightController::update(float deltaSeconds) {
         AI::CLEAR_PED_TASKS_IMMEDIATELY(player);
     }
     wasParachuteFreeFall_ = parachuteTaskActive;
+
+    // GTA can independently switch the player into its ordinary free-fall
+    // task when the ped approaches the ground. Cancel that task only on its
+    // rising edge; AnimationController reapplies the selected Superman loop
+    // later in this same Runtime tick. This does not disable ground detection
+    // or the custom Superboost touchdown logic.
+    const bool ordinaryFreeFall = PED::IS_PED_FALLING(player);
+    if (ordinaryFreeFall && !wasFreeFalling_) {
+        AI::CLEAR_PED_TASKS_IMMEDIATELY(player);
+    }
+    wasFreeFalling_ = ordinaryFreeFall;
 
     // Keep custom flight independent from RAGE's falling animation state.
     ENTITY::SET_ENTITY_HAS_GRAVITY(player, false);
