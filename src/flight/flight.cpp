@@ -111,6 +111,31 @@ static void StopFlightAnimation(Ped ped)
     g_activeFlightAnim.clear();
 }
 
+// Suppress GTA's automatic parachute deployment while the mod is active.
+// Generic falling is not used as a clear condition because it may be reported
+// during legitimate Superman flight and would cancel the custom flight animation.
+void BlockParachuteAndFallState(Ped ped)
+{
+    const Hash parachuteHash = GAMEPLAY::GET_HASH_KEY("GADGET_PARACHUTE");
+    if (WEAPON::HAS_PED_GOT_WEAPON(ped, parachuteHash, FALSE))
+        WEAPON::REMOVE_WEAPON_FROM_PED(ped, parachuteHash);
+
+    PED::SET_PED_CONFIG_FLAG(ped, 362, TRUE);
+    PED::SET_PED_CONFIG_FLAG(ped, 60, FALSE);
+    PED::SET_PED_RESET_FLAG(ped, 217, TRUE);
+
+    CONTROLS::DISABLE_CONTROL_ACTION(0, 144, TRUE);
+    CONTROLS::DISABLE_CONTROL_ACTION(0, 145, TRUE);
+
+    // Clear only a confirmed parachute task, then let FlightTick reapply pose.
+    if (g_flightMode != 0 && PED::GET_PED_PARACHUTE_STATE(ped) != -1)
+    {
+        AI::CLEAR_PED_TASKS_IMMEDIATELY(ped);
+        g_activeFlightDict.clear();
+        g_activeFlightAnim.clear();
+    }
+}
+
 static void SetFlightAnimation(Ped ped, int mode)
 {
     const std::string* dict = mode == 3 ? &cfg.supersonicDict : (mode == 2 ? &cfg.flyDict : &cfg.hoverDict);
