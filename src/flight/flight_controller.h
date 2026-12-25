@@ -8,7 +8,8 @@ enum class FlightState {
     Grounded,
     Hover,
     Boost,
-    Superboost
+    Superboost,
+    Landing
 };
 
 class FlightController {
@@ -24,6 +25,7 @@ private:
     bool previousToggleKeyDown_ = false;
     bool previousShiftDown_ = false;
     bool superboostUntilShiftRelease_ = false;
+    bool superboostWasAirborne_ = false;
 
     std::uint64_t lastShiftTapMs_ = 0;
     FlightState state_ = FlightState::Grounded;
