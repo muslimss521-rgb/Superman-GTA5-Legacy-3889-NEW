@@ -99,19 +99,20 @@ void FlightController::update(float deltaSeconds) {
     CONTROLS::DISABLE_CONTROL_ACTION(0, 144, true); // parachute deploy
     CONTROLS::DISABLE_CONTROL_ACTION(0, 145, true); // parachute detach
 
-    // Remove any parachute equipment that another script may have restored.
-    char parachuteWeaponName[] = "GADGET_PARACHUTE";
-    WEAPON::REMOVE_WEAPON_FROM_PED(
-        player, GAMEPLAY::GET_HASH_KEY(parachuteWeaponName));
+    // Reset flag 217 is Rockstar's DisableParachuting ped reset flag.
+    // Reset flags are frame-scoped, so it must be asserted on every flight tick.
+    // This blocks the engine parachute task at its source instead of only
+    // removing the gadget or hiding its controls.
+    PED::SET_PED_RESET_FLAG(player, 217, true);
 
-    // Detect parachute/free-fall tasks. Clear them only on entry to avoid
-    // restarting the ped task stack every frame (a major source of stutter).
+    // Detect an already-running parachute task. State 0 means only that the
+    // parachute pack is worn; states 1-3 represent deployment/open/fall states.
+    // Clear tasks only on entry, never every frame, to avoid task-stack stutter.
     const int parachuteState = PED::GET_PED_PARACHUTE_STATE(player);
     const bool parachuteFreeFall =
         PED::IS_PED_IN_PARACHUTE_FREE_FALL(player);
-    const bool falling = PED::IS_PED_FALLING(player);
     const bool parachuteTaskActive =
-        (parachuteState > 0) || parachuteFreeFall;
+        (parachuteState >= 1 && parachuteState <= 3) || parachuteFreeFall;
 
     if (parachuteTaskActive && !wasParachuteFreeFall_) {
         AI::CLEAR_PED_TASKS_IMMEDIATELY(player);
@@ -123,7 +124,6 @@ void FlightController::update(float deltaSeconds) {
 
     // Reassert flight animation through AnimationController after this update.
     // Do not return here: movement input and velocity must still be processed.
-    (void)falling;
 
     const bool shiftDown = keyDown(kShiftKey);
     if (shiftDown && !previousShiftDown_) {
