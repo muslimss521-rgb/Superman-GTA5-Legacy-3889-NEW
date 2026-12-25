@@ -1,0 +1,15 @@
+build/
+out/
+.vs/
+*.asi
+*.pdb
+*.ilk
+*.obj
+*.lib
+*.exp
+CMakeSettings.json
+CMakeUserPresets.json
+
+# SDK не коммитим
+sdk/inc/
+sdk/lib/
