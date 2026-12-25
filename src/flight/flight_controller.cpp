@@ -38,6 +38,11 @@ void FlightController::enable() {
     state_ = FlightState::Hover;
     superboostWasAirborne_ = false;
 
+    // Remove the parachute once when flight starts; never repeat this native every frame.
+    char parachuteWeaponName[] = "GADGET_PARACHUTE";
+    WEAPON::REMOVE_WEAPON_FROM_PED(player, GAMEPLAY::GET_HASH_KEY(parachuteWeaponName));
+    wasParachuteFreeFall_ = false;
+
     // Cancel momentum and gravity so H starts with a stable stationary hover.
     ENTITY::SET_ENTITY_VELOCITY(player, 0.0f, 0.0f, 0.0f);
     ENTITY::SET_ENTITY_HAS_GRAVITY(player, false);
@@ -54,6 +59,7 @@ void FlightController::disable() {
     state_ = FlightState::Grounded;
     superboostUntilShiftRelease_ = false;
     superboostWasAirborne_ = false;
+    wasParachuteFreeFall_ = false;
 }
 
 void FlightController::shutdown() noexcept {
@@ -61,6 +67,7 @@ void FlightController::shutdown() noexcept {
     active_ = false;
     state_ = FlightState::Grounded;
     superboostWasAirborne_ = false;
+    wasParachuteFreeFall_ = false;
 }
 
 void FlightController::update(float deltaSeconds) {
@@ -88,17 +95,21 @@ void FlightController::update(float deltaSeconds) {
         return;
     }
 
-    char parachuteWeaponName[] = "GADGET_PARACHUTE";
-    WEAPON::REMOVE_WEAPON_FROM_PED(player, GAMEPLAY::GET_HASH_KEY(parachuteWeaponName));
-
-    if (PED::IS_PED_IN_PARACHUTE_FREE_FALL(player)) {
-        AI::CLEAR_PED_TASKS_IMMEDIATELY(player);
+    const bool parachuteFreeFall = PED::IS_PED_IN_PARACHUTE_FREE_FALL(player);
+    if (parachuteFreeFall) {
+        // Clear the parachute task only on its transition, not every frame.
+        // Per-frame CLEAR_PED_TASKS_IMMEDIATELY caused animation churn and stutter.
+        if (!wasParachuteFreeFall_) {
+            AI::CLEAR_PED_TASKS_IMMEDIATELY(player);
+        }
+        wasParachuteFreeFall_ = true;
         ENTITY::SET_ENTITY_HAS_GRAVITY(player, false);
         ENTITY::SET_ENTITY_VELOCITY(player, 0.0f, 0.0f, 0.0f);
         state_ = FlightState::Hover;
         superboostWasAirborne_ = false;
         return;
     }
+    wasParachuteFreeFall_ = false;
 
     const bool shiftDown = keyDown(kShiftKey);
     if (shiftDown && !previousShiftDown_) {
