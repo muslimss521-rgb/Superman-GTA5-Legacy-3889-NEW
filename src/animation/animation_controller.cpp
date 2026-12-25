@@ -30,7 +30,22 @@ AnimationEntry animationForState(FlightState state) noexcept {
 } // namespace
 
 void AnimationController::update(Ped player, FlightState state, bool flying) {
-    if (!flying || player == 0 || !ENTITY::DOES_ENTITY_EXIST(player)) {
+    if (!flying) {
+        // Stop only the animation owned by this controller when flight ends.
+        if (hasCurrentAnimation_ && player != 0 &&
+            ENTITY::DOES_ENTITY_EXIST(player)) {
+            TASK::STOP_ANIM_TASK(
+                player,
+                const_cast<char*>(currentDictionary_),
+                const_cast<char*>(currentClip_),
+                0.0f
+            );
+        }
+        shutdown();
+        return;
+    }
+
+    if (player == 0 || !ENTITY::DOES_ENTITY_EXIST(player)) {
         shutdown();
         return;
     }
