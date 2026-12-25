@@ -27,6 +27,7 @@ private:
     bool superboostUntilShiftRelease_ = false;
     bool superboostWasAirborne_ = false;
     bool wasParachuteFreeFall_ = false;
+    bool wasFreeFalling_ = false;
 
     std::uint64_t lastShiftTapMs_ = 0;
     FlightState state_ = FlightState::Grounded;
