@@ -86,12 +86,8 @@ void FlightController::update(float deltaSeconds) {
         return;
     }
 
-    // The parachute is not part of this Superman mod: remove it continuously
-    // so the game cannot re-add/equip it through the normal weapon inventory.
     WEAPON::REMOVE_WEAPON_FROM_PED(player, GAMEPLAY::GET_HASH_KEY("GADGET_PARACHUTE"));
 
-    // If a parachute free-fall task was already started before the weapon was
-    // removed, cancel that task and restore the stable Superman hover state.
     if (PED::IS_PED_IN_PARACHUTE_FREE_FALL(player)) {
         TASK::CLEAR_PED_TASKS_IMMEDIATELY(player);
         ENTITY::SET_ENTITY_HAS_GRAVITY(player, false);
@@ -114,6 +110,29 @@ void FlightController::update(float deltaSeconds) {
         superboostUntilShiftRelease_ = false;
     }
     previousShiftDown_ = shiftDown;
+
+    // Remember that the double-shift superboost actually left the ground.
+    if (state_ == FlightState::Superboost &&
+        (ENTITY::IS_ENTITY_IN_AIR(player) ||
+         ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(player) > 1.2f)) {
+        superboostWasAirborne_ = true;
+    }
+
+    // Check touchdown before processing this frame's movement input. This
+    // also catches a landing if W is released just before ground contact.
+    const float heightBeforeMovement = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(player);
+    const float speedBeforeMovement = ENTITY::GET_ENTITY_SPEED(player);
+    if (superboostWasAirborne_ &&
+        !ENTITY::IS_ENTITY_IN_AIR(player) &&
+        heightBeforeMovement <= kLandingTouchHeight &&
+        speedBeforeMovement >= kMinimumLandingSpeed) {
+        state_ = FlightState::Landing;
+        active_ = false;
+        superboostUntilShiftRelease_ = false;
+        superboostWasAirborne_ = false;
+        ENTITY::SET_ENTITY_HAS_GRAVITY(player, true);
+        return;
+    }
 
     const bool moveForward = PAD::IS_CONTROL_PRESSED(0, kMoveForwardControl);
     if (!moveForward) {
@@ -150,26 +169,18 @@ void FlightController::update(float deltaSeconds) {
         directionZ * speed
     );
 
-    // Arm landing only after superboost has actually carried Superman airborne.
-    // This prevents a superboost started while standing on the ground from
-    // instantly entering the landing state.
+    // Arm touchdown detection once superboost has actually become airborne.
     if (state_ == FlightState::Superboost &&
-        (PED::IS_PED_IN_AIR(player) ||
+        (ENTITY::IS_ENTITY_IN_AIR(player) ||
          ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(player) > 1.2f)) {
         superboostWasAirborne_ = true;
     }
 
-    const float heightAboveGround = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(player);
-    const float currentSpeed = ENTITY::GET_ENTITY_SPEED(player);
-    const bool hasTouchedGround =
-        !ENTITY::IS_ENTITY_IN_AIR(player) &&
-        heightAboveGround <= kLandingTouchHeight;
-
+    // Also catch touchdown in the same frame as the superboost velocity update.
     if (superboostWasAirborne_ &&
-        hasTouchedGround &&
-        currentSpeed >= kMinimumLandingSpeed) {
-        // Superboost touchdown: hand control to the landing state and restore
-        // normal gravity. AnimationController will stop the flight loop.
+        !ENTITY::IS_ENTITY_IN_AIR(player) &&
+        ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(player) <= kLandingTouchHeight &&
+        ENTITY::GET_ENTITY_SPEED(player) >= kMinimumLandingSpeed) {
         state_ = FlightState::Landing;
         active_ = false;
         superboostUntilShiftRelease_ = false;
