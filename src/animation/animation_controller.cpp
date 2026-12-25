@@ -6,7 +6,6 @@
 
 namespace superman {
 namespace {
-constexpr std::uint64_t kAnimationCheckIntervalMs = 100;
 constexpr int kLoopFlag = 1; // ANIM_FLAG_LOOPING
 
 struct AnimationEntry {
@@ -62,12 +61,9 @@ void AnimationController::update(Ped player, FlightState state, bool flying) {
         currentDictionary_ != desired.dictionary ||
         currentClip_ != desired.clip;
 
-    const std::uint64_t now = GetTickCount64();
-    if (!stateChanged && now - lastCheckMs_ < kAnimationCheckIntervalMs) {
-        return;
-    }
-
-    lastCheckMs_ = now;
+    // Verify the requested loop every game tick. If GTA interrupts it with
+    // a falling animation, restore the Superman pose on this same update.
+    // TASK_PLAY_ANIM is only issued when the requested animation is absent.
     currentState_ = state;
     currentDictionary_ = desired.dictionary;
     currentClip_ = desired.clip;
