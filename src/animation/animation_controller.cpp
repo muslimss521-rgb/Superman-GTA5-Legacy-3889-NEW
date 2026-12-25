@@ -61,9 +61,17 @@ void AnimationController::update(Ped player, FlightState state, bool flying) {
         currentDictionary_ != desired.dictionary ||
         currentClip_ != desired.clip;
 
-    // Verify the requested loop every game tick. If GTA interrupts it with
-    // a falling animation, restore the Superman pose on this same update.
-    // TASK_PLAY_ANIM is only issued when the requested animation is absent.
+    // When the flight mode changes, explicitly stop the previous clip first.
+    // Otherwise GTA can keep the Boost task alive while Superboost is requested.
+    if (stateChanged && hasCurrentAnimation_ && currentDictionary_ && currentClip_) {
+        AI::STOP_ANIM_TASK(
+            player,
+            const_cast<char*>(currentDictionary_),
+            const_cast<char*>(currentClip_),
+            0.0f
+        );
+    }
+
     currentState_ = state;
     currentDictionary_ = desired.dictionary;
     currentClip_ = desired.clip;
@@ -74,8 +82,9 @@ void AnimationController::update(Ped player, FlightState state, bool flying) {
         return;
     }
 
-    // Do not restart a healthy loop: only issue TASK_PLAY_ANIM after GTA
-    // has actually interrupted or replaced the requested animation.
+    // Re-issue only the requested full-body looping clip when it is not active.
+    // Flag 1 is ANIM_FLAG_LOOPING; blend-in/out are deliberately high enough
+    // to replace the default walking/falling locomotion cleanly.
     if (ENTITY::IS_ENTITY_PLAYING_ANIM(
             player,
             const_cast<char*>(currentDictionary_),
