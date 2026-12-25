@@ -16,6 +16,9 @@ constexpr int kShiftKey = VK_SHIFT;
 constexpr float kHoverSpeed = 10.0f;
 constexpr float kBoostSpeed = 100.0f;
 constexpr float kSuperboostSpeed = 333.3333f;
+constexpr float kMaxPhysicsFlightSpeed = 120.0f;
+constexpr float kCollisionClearance = 1.0f;
+constexpr float kMaxMovementDeltaSeconds = 0.05f;
 constexpr float kLandingTouchHeight = 0.65f;
 constexpr float kMinimumLandingSpeed = 8.0f;
 constexpr std::uint64_t kDoubleTapWindowMs = 400;
@@ -24,6 +27,39 @@ constexpr float kDegreesToRadians = 0.017453292519943295769f;
 
 bool keyDown(int key) noexcept {
     return (GetAsyncKeyState(key) & 0x8000) != 0;
+}
+
+// ScriptHookV SDK in this repository does not expose SHAPETEST wrappers,
+// so call the documented GTA native hashes through the SDK native invoker.
+bool raycastWorld(
+    const Vector3& from,
+    const Vector3& to,
+    Entity ignoredEntity,
+    Vector3& hitPosition
+) noexcept {
+    constexpr std::uint64_t kStartShapeTestLosProbe = 0x7EE9F5D83DD4F90E;
+    constexpr std::uint64_t kGetShapeTestResult = 0x3D87450E15D98694;
+
+    const int handle = invoke<int>(
+        kStartShapeTestLosProbe,
+        from.x, from.y, from.z,
+        to.x, to.y, to.z,
+        511, ignoredEntity, 7
+    );
+    if (handle == 0) {
+        return false;
+    }
+
+    BOOL didHit = FALSE;
+    Vector3 surfaceNormal{};
+    Entity hitEntity = 0;
+    const int result = invoke<int>(
+        kGetShapeTestResult,
+        handle, &didHit, &hitPosition, &surfaceNormal, &hitEntity
+    );
+
+    // Asynchronous probe: only trust output after it has completed.
+    return result == 2 && didHit != FALSE;
 }
 
 } // namespace
@@ -43,17 +79,20 @@ void FlightController::enable() {
     state_ = FlightState::Hover;
     superboostWasAirborne_ = false;
 
-    // Remove the parachute once when flight starts; never repeat this native every frame.
-    char parachuteWeaponName[] = "GADGET_PARACHUTE";
-    WEAPON::REMOVE_WEAPON_FROM_PED(player, GAMEPLAY::GET_HASH_KEY(parachuteWeaponName));
+    // Remove any currently equipped parachute. Config flags 362/363 are
+    // HasReserveParachute / UseReserveParachute; false clears both states.
+    constexpr Hash kParachuteWeaponHash = 0xFBAB5776;
+    WEAPON::REMOVE_WEAPON_FROM_PED(player, kParachuteWeaponHash);
     wasParachuteFreeFall_ = false;
     wasFreeFalling_ = false;
 
+    // Keep the ped out of ragdoll/parachute fallback while custom flight runs.
+    PED::SET_PED_CAN_RAGDOLL(player, false);
+    PED::SET_PED_CONFIG_FLAG(player, 362, false);
+    PED::SET_PED_CONFIG_FLAG(player, 363, false);
+
     // Cancel momentum and gravity so H starts with a stable stationary hover.
     ENTITY::SET_ENTITY_VELOCITY(player, 0.0f, 0.0f, 0.0f);
-    PED::SET_PED_CAN_RAGDOLL(player, false);
-    PED::SET_PED_CONFIG_FLAG(player, 362, false); // HasReserveParachute
-    PED::SET_PED_CONFIG_FLAG(player, 363, false); // UseReserveParachute
     ENTITY::SET_ENTITY_HAS_GRAVITY(player, false);
 }
 
@@ -63,8 +102,8 @@ void FlightController::disable() {
         ENTITY::SET_ENTITY_VELOCITY(player, 0.0f, 0.0f, 0.0f);
         ENTITY::SET_ENTITY_HAS_GRAVITY(player, true);
         PED::SET_PED_CAN_RAGDOLL(player, true);
-        PED::SET_PED_CONFIG_FLAG(player, 362, true);
-        PED::SET_PED_CONFIG_FLAG(player, 363, true);
+        PED::SET_PED_CONFIG_FLAG(player, 362, false);
+        PED::SET_PED_CONFIG_FLAG(player, 363, false);
     }
 
     active_ = false;
@@ -113,25 +152,27 @@ void FlightController::update(float deltaSeconds) {
     CONTROLS::DISABLE_CONTROL_ACTION(0, 144, true); // parachute deploy
     CONTROLS::DISABLE_CONTROL_ACTION(0, 145, true); // parachute detach
 
-    // Keep RAGE from switching this custom flight into a ragdoll/parachute path.
+    // RAGE may re-grant the parachute at altitude. Remove it whenever it
+    // reappears, and clear the parachute backpack component only in that case.
+    constexpr Hash kParachuteWeaponHash = 0xFBAB5776;
+    if (WEAPON::HAS_PED_GOT_WEAPON(player, kParachuteWeaponHash, FALSE)) {
+        WEAPON::REMOVE_WEAPON_FROM_PED(player, kParachuteWeaponHash);
+        PED::SET_PED_COMPONENT_VARIATION(player, 5, 0, 0, 0);
+    }
+
+    CONTROLS::DISABLE_CONTROL_ACTION(0, 144, true); // parachute deploy
+    CONTROLS::DISABLE_CONTROL_ACTION(0, 145, true); // parachute detach
     PED::SET_PED_CAN_RAGDOLL(player, false);
     PED::SET_PED_CONFIG_FLAG(player, 362, false); // HasReserveParachute
     PED::SET_PED_CONFIG_FLAG(player, 363, false); // UseReserveParachute
+    PED::SET_PED_RESET_FLAG(player, 217, true);   // DisableParachuting
 
-    // Reset flag 217 is Rockstar's DisableParachuting ped reset flag.
-    // Reset flags are frame-scoped, so it must be asserted on every flight tick.
-    // This blocks the engine parachute task at its source instead of only
-    // removing the gadget or hiding its controls.
-    PED::SET_PED_RESET_FLAG(player, 217, true);
-
-    // Detect an already-running parachute task. State 0 means only that the
-    // parachute pack is worn; states 1-3 represent deployment/open/fall states.
-    // Clear tasks only on entry, never every frame, to avoid task-stack stutter.
+    // State 0 means no parachute task is active; only 1..3 or explicit
+    // free-fall indicate a deployed/falling parachute task.
     const int parachuteState = PED::GET_PED_PARACHUTE_STATE(player);
-    const bool parachuteFreeFall =
-        PED::IS_PED_IN_PARACHUTE_FREE_FALL(player);
     const bool parachuteTaskActive =
-        (parachuteState >= 1 && parachuteState <= 3) || parachuteFreeFall;
+        (parachuteState >= 1 && parachuteState <= 3) ||
+        PED::IS_PED_IN_PARACHUTE_FREE_FALL(player);
 
     if (parachuteTaskActive && !wasParachuteFreeFall_) {
         AI::CLEAR_PED_TASKS_IMMEDIATELY(player);
@@ -220,12 +261,73 @@ void FlightController::update(float deltaSeconds) {
     }
 
     ENTITY::SET_ENTITY_HEADING(player, cameraRotation.z);
-    ENTITY::SET_ENTITY_VELOCITY(
-        player,
-        directionX * speed,
-        directionY * speed,
-        directionZ * speed
-    );
+
+    if (state_ == FlightState::Superboost) {
+        // Keep RAGE's physical velocity within a conservative range. The
+        // remaining Superboost distance is applied as a swept, raycast-checked
+        // position step so the ped does not tunnel through world geometry.
+        const float physicsSpeed = (speed < kMaxPhysicsFlightSpeed)
+            ? speed : kMaxPhysicsFlightSpeed;
+        ENTITY::SET_ENTITY_VELOCITY(
+            player,
+            directionX * physicsSpeed,
+            directionY * physicsSpeed,
+            directionZ * physicsSpeed
+        );
+
+        const float dt = (deltaSeconds > 0.0f)
+            ? (deltaSeconds < kMaxMovementDeltaSeconds
+                ? deltaSeconds : kMaxMovementDeltaSeconds)
+            : 0.0f;
+        const float extraDistance = (speed - physicsSpeed) * dt;
+        if (extraDistance > 0.0f) {
+            const Vector3 current = ENTITY::GET_ENTITY_COORDS(player, TRUE);
+            const Vector3 direction{
+                directionX, directionY, directionZ
+            };
+            const Vector3 fullTarget{
+                current.x + direction.x * speed * dt,
+                current.y + direction.y * speed * dt,
+                current.z + direction.z * speed * dt
+            };
+
+            Vector3 hitPosition{};
+            if (raycastWorld(current, fullTarget, player, hitPosition)) {
+                const float dx = hitPosition.x - current.x;
+                const float dy = hitPosition.y - current.y;
+                const float dz = hitPosition.z - current.z;
+                const float hitDistance = std::sqrt(dx * dx + dy * dy + dz * dz);
+                const float safeDistance = (hitDistance > kCollisionClearance)
+                    ? (hitDistance - kCollisionClearance) : 0.0f;
+
+                ENTITY::SET_ENTITY_COORDS_NO_OFFSET(
+                    player,
+                    current.x + direction.x * safeDistance,
+                    current.y + direction.y * safeDistance,
+                    current.z + direction.z * safeDistance,
+                    FALSE, FALSE, FALSE
+                );
+                ENTITY::SET_ENTITY_VELOCITY(player, 0.0f, 0.0f, 0.0f);
+            } else {
+                // Add only the speed above the physical 120 m/s. The physics
+                // step supplies the base 120 m/s movement for this frame.
+                ENTITY::SET_ENTITY_COORDS_NO_OFFSET(
+                    player,
+                    current.x + direction.x * extraDistance,
+                    current.y + direction.y * extraDistance,
+                    current.z + direction.z * extraDistance,
+                    FALSE, FALSE, FALSE
+                );
+            }
+        }
+    } else {
+        ENTITY::SET_ENTITY_VELOCITY(
+            player,
+            directionX * speed,
+            directionY * speed,
+            directionZ * speed
+        );
+    }
 
     // Arm touchdown detection once superboost has actually become airborne.
     if (state_ == FlightState::Superboost &&
