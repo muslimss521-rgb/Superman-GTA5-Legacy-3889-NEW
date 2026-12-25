@@ -34,6 +34,11 @@ void FlightController::enable() {
         return;
     }
 
+    // Clear the previous GTA task stack once at takeoff. This removes any
+    // residual free-fall/falling task before Runtime immediately starts Hover.
+    // Do not call this from update(): repeated task clearing causes stutter.
+    AI::CLEAR_PED_TASKS_IMMEDIATELY(player);
+
     active_ = true;
     state_ = FlightState::Hover;
     superboostWasAirborne_ = false;
