@@ -11,6 +11,44 @@ static bool g_wasSupersonic = false;
 static std::string g_activeFlightDict;
 static std::string g_activeFlightAnim;
 
+static bool g_flightCameraShaking = false;
+
+static void ResetFlightCameraEffects()
+{
+    if (g_flightCameraShaking)
+        CAM::STOP_GAMEPLAY_CAM_SHAKING(TRUE);
+    GRAPHICS::CLEAR_TIMECYCLE_MODIFIER();
+    g_flightCameraShaking = false;
+}
+
+static void UpdateFlightCameraEffects(const V3& velocity)
+{
+    const float speed = Len(velocity);
+    const float maxSpeed = (std::max)(1.0f, cfg.supersonicSpeed);
+    const float speedRatio = Clamp(speed / maxSpeed, 0.0f, 1.0f);
+
+    if (speed > 55.0f)
+    {
+        float shakeAmplitude = Clamp((speedRatio - 0.35f) * 0.7f, 0.05f, 0.45f);
+        if (!g_flightCameraShaking)
+        {
+            CAM::SHAKE_GAMEPLAY_CAM("SKY_DIVING_SHAKE", shakeAmplitude);
+            g_flightCameraShaking = true;
+        }
+        else
+        {
+            CAM::SET_GAMEPLAY_CAM_SHAKE_AMPLITUDE(shakeAmplitude);
+        }
+
+        GRAPHICS::SET_TIMECYCLE_MODIFIER("glasses_visored");
+        GRAPHICS::SET_TIMECYCLE_MODIFIER_STRENGTH(speedRatio * 0.65f);
+    }
+    else
+    {
+        ResetFlightCameraEffects();
+    }
+}
+
 static void StopFlightAnimation(Ped ped)
 {
     if (!g_activeFlightDict.empty() && !g_activeFlightAnim.empty())
@@ -45,6 +83,7 @@ float FlightSpeed()
 
 static void FinishLanding(Ped ped, float impactSpeed)
 {
+    ResetFlightCameraEffects();
     V3 p = EntityPos(ped);
     ENTITY::SET_ENTITY_VELOCITY(ped, 0.0f, 0.0f, 0.0f);
     ENTITY::SET_ENTITY_HAS_GRAVITY(ped, TRUE);
@@ -81,6 +120,7 @@ static void FinishLanding(Ped ped, float impactSpeed)
 
 void FlightStop(Ped ped)
 {
+    ResetFlightCameraEffects();
     if (g_flightMode == 0 && !g_landing) return;
     StopFlightAnimation(ped);
     ENTITY::SET_ENTITY_HAS_GRAVITY(ped, TRUE);
@@ -120,6 +160,7 @@ void FlightTick(Ped ped)
     if (g_flightMode != 0 && !g_landing && InputPressed(cfg.land))
     {
         g_landing = true;
+        ResetFlightCameraEffects();
         g_superboostLatched = false;
         StopFlightAnimation(ped);
         PostFxStop(cfg.supersonicPostFx);
@@ -186,6 +227,7 @@ void FlightTick(Ped ped)
                         (g_flightMode == 2 ? cfg.boostSpeed : cfg.cruiseSpeed);
     V3 velocity = direction * speed;
     ENTITY::SET_ENTITY_VELOCITY(ped, velocity.x, velocity.y, velocity.z);
+    UpdateFlightCameraEffects(velocity);
 
     // Align the complete body orientation with the gameplay camera.
     // GTA rotation order 2 keeps camera pitch/yaw coherent while roll is applied
