@@ -11,9 +11,11 @@ constexpr int kFlightToggleKey = 'H';
 constexpr int kMoveForwardControl = 32; // INPUT_MOVE_UP_ONLY
 constexpr int kShiftKey = VK_SHIFT;
 
-constexpr float kHoverSpeed = 8.0f;
-constexpr float kBoostSpeed = 28.0f;
-constexpr float kSuperboostSpeed = 65.0f;
+// Cinematic Justice League-inspired target speeds, converted from km/h to GTA velocity units (m/s).
+// Hover: 36 km/h, Boost: 360 km/h, Superboost: 1,200 km/h.
+constexpr float kHoverSpeed = 10.0f;
+constexpr float kBoostSpeed = 100.0f;
+constexpr float kSuperboostSpeed = 333.3333f;
 constexpr float kLandingTouchHeight = 0.65f;
 constexpr float kMinimumLandingSpeed = 8.0f;
 constexpr std::uint64_t kDoubleTapWindowMs = 400;
