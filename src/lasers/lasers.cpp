@@ -202,7 +202,7 @@ static void UpdateDisintegration()
             float k = (Now() - t.dieStart) / 900.0f;
             if (Now() - g_lastSmoke > 120)
             {
-                Ptfx("core", "ent_amb_smoke_foundry", EntityPos(e), 0.6f, 0.2f, 0.2f, 0.2f);
+                // No visible smoke while the laser damage/disintegration state updates.
                 g_lastSmoke = Now();
             }
             if (k >= 1.0f)
@@ -273,7 +273,7 @@ static void EmpBurst(const V3& at, float radius, int durationMs)
     for (int i = 0; i < n; ++i)
         if (Len(EntityPos(g_entBuf2[i]) - at) < radius)
             EmpVehicle(g_entBuf2[i], durationMs);
-    Ptfx("core", "ent_brk_sparking_wires", at, 2.0f);
+    // EMP gameplay effect only; suppress visible sparks.
 }
 
 // Урон наносится напрямую нативами GTA V: никаких игровых пуль, трассеров,
@@ -297,7 +297,7 @@ static void FireWeaponBeamDamage(Ped self, const LaserCfg& L, const V3& impact, 
     Hash weaponHash = GAMEPLAY::GET_HASH_KEY(S(L.weapon));
     GAMEPLAY::SHOOT_SINGLE_BULLET_BETWEEN_COORDS(
         start.x, start.y, start.z, end.x, end.y, end.z,
-        L.bulletDamage, TRUE, weaponHash, self, FALSE, FALSE, 1000.0f);
+        L.bulletDamage, TRUE, weaponHash, self, FALSE, TRUE, 1000.0f);
     g_lastWeaponBeamShot = now;
 }
 
@@ -319,7 +319,7 @@ static void HitTick(Ped self, const LaserCfg& L, Entity ent, const V3& impact, c
     // -1 отключает взрыв; общий таймер не даёт двум глазным лучам удваивать частоту.
     if (L.explosionType >= 0 && (L.explosionIntervalMs <= 0 || Now() - g_lastExplosion >= (DWORD)L.explosionIntervalMs))
     {
-        FIRE::ADD_EXPLOSION(impact.x, impact.y, impact.z, L.explosionType, 1.0f, FALSE, FALSE, 0.35f);
+        FIRE::ADD_EXPLOSION(impact.x, impact.y, impact.z, L.explosionType, 1.0f, FALSE, TRUE, 0.0f);
         g_lastExplosion = Now();
     }
 
@@ -350,8 +350,7 @@ static void HitTick(Ped self, const LaserCfg& L, Entity ent, const V3& impact, c
     {
         if (!cryo && t && !t->ignited)
         {
-            FIRE::START_ENTITY_FIRE(ent);
-            PED::APPLY_PED_DAMAGE_PACK(ent, S("Burnt_Ped_0"), 1.0f, 1.0f);
+            // Keep the damage; suppress flames and visible burn decals.
             t->ignited = true;
             t->charred = true;
         }
@@ -366,7 +365,6 @@ static void HitTick(Ped self, const LaserCfg& L, Entity ent, const V3& impact, c
             DamageVehicle(L, ent, impact, dtMs, *t);
             if (!cryo && !t->ignited && t->heatMs >= 250.0f)
             {
-                FIRE::START_ENTITY_FIRE(ent);
                 t->ignited = true;
             }
         }
@@ -380,7 +378,7 @@ static void HitTick(Ped self, const LaserCfg& L, Entity ent, const V3& impact, c
 
     if (L.startFires && Now() - g_lastFire >= (DWORD)(std::max)(300, L.fireIntervalMs))
     {
-        FIRE::START_SCRIPT_FIRE(impact.x, impact.y, impact.z, 2, FALSE);
+        // Suppress visible ground fire; direct laser damage remains active.
         g_lastFire = Now();
     }
 
@@ -416,7 +414,7 @@ static void HitTick(Ped self, const LaserCfg& L, Entity ent, const V3& impact, c
     else if (fx == "incinerate")
     {
         if (ent && type != 3 && t && !t->ignited) { FIRE::START_ENTITY_FIRE(ent); t->ignited = true; }
-        if (Now() - g_lastFire > 800) { FIRE::START_SCRIPT_FIRE(impact.x, impact.y, impact.z, 3, FALSE); g_lastFire = Now(); }
+        if (Now() - g_lastFire > 800) { g_lastFire = Now(); }
     }
     else if (fx == "disintegrate" || fx == "emp")
     {
@@ -553,13 +551,7 @@ void LasersTick(Ped ped)
 
     DrawGlowSphere(eyeL, 0.03f, L.r, L.g, L.b, 230);
     DrawGlowSphere(eyeR, 0.03f, L.r, L.g, L.b, 230);
-    if (L.muzzleGlowScale > 0)
-    {
-        DrawGlowSphere(eyeL, L.muzzleGlowScale, 255, 255, 255, 120);
-        DrawGlowSphere(eyeR, L.muzzleGlowScale, 255, 255, 255, 120);
-    }
-    GRAPHICS::DRAW_LIGHT_WITH_RANGE(head.x + dir.x * 0.25f, head.y + dir.y * 0.25f,
-                                    head.z + dir.z * 0.25f, L.r, L.g, L.b, 2.5f, 8.0f);
+    // No muzzle flash or dynamic light; the ray beam remains visible.
 
     if (drawBeam)
     {
@@ -571,22 +563,13 @@ void LasersTick(Ped ped)
     {
         if (leftHit.hit)
         {
-            DrawGlowSphere(leftHit.end, L.impactGlowScale * flicker, L.r, L.g, L.b, 190);
-            GRAPHICS::DRAW_LIGHT_WITH_RANGE(leftHit.end.x, leftHit.end.y, leftHit.end.z,
-                                            L.r, L.g, L.b, 4.0f, 12.0f);
+            // Suppress impact flash and light.
         }
         if (rightHit.hit)
         {
-            DrawGlowSphere(rightHit.end, L.impactGlowScale * flicker, L.r, L.g, L.b, 190);
-            GRAPHICS::DRAW_LIGHT_WITH_RANGE(rightHit.end.x, rightHit.end.y, rightHit.end.z,
-                                            L.r, L.g, L.b, 4.0f, 12.0f);
+            // Suppress impact flash and light.
         }
-        if ((leftHit.hit || rightHit.hit) && Now() - g_lastPtfx > 90)
-        {
-            const V3& fxPos = leftHit.hit ? leftHit.end : rightHit.end;
-            Ptfx(L.ptfxAsset, L.ptfxName, fxPos, L.ptfxScale);
-            g_lastPtfx = Now();
-        }
+        // Suppress all laser impact particle effects.
     }
 
     // Урон по уникальным сущностям: попадание двух глаз в одну цель не удваивает DPS.
@@ -611,7 +594,5 @@ void LasersTick(Ped ped)
 
     // Цепные дуги начинаются от конца одного из двух реальных глазных лучей.
     V3 chainOrigin = leftHit.hit ? leftHit.end : rightHit.end;
-    for (Ped p : g_chain)
-        if (ENTITY::DOES_ENTITY_EXIST(p))
-            DrawArc(chainOrigin, EntityPos(p), L.r, L.g, L.b);
+    // Chain damage remains active; suppress visible electric arcs.
 }
