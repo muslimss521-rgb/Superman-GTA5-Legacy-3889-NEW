@@ -278,6 +278,29 @@ static void EmpBurst(const V3& at, float radius, int durationMs)
 
 // Урон наносится напрямую нативами GTA V: никаких игровых пуль, трассеров,
 // muzzle flash или звука оружейного выстрела. Raycast уже определил точную цель.
+static DWORD g_lastWeaponBeamShot = 0;
+
+// DamageMode=1 reproduces the ASI's documented real-bullet path.
+// The projectile is deliberately inaudible and invisible; only the weapon's
+// native hit/damage response is retained. A shared throttle prevents the two
+// eye traces from doubling the fire rate on the same frame.
+static void FireWeaponBeamDamage(Ped self, const LaserCfg& L, const V3& impact, const V3& dir)
+{
+    if (L.damageMode != 1 || L.mode == 2) return;
+    const DWORD now = Now();
+    const DWORD interval = (L.mode == 1 && L.pulseMs > 0) ? (DWORD)L.pulseMs : 100u;
+    if (now - g_lastWeaponBeamShot < interval) return;
+
+    V3 start = ToV3(PED::GET_PED_BONE_COORDS(self, 31086, L.eyeForward, 0.0f, 0.0f));
+    V3 end = impact;
+    if (Len(end - start) < 0.25f) end = start + Norm(dir) * L.range;
+    Hash weaponHash = MISC::GET_HASH_KEY(S(L.weapon));
+    WEAPON::SHOOT_SINGLE_BULLET_BETWEEN_COORDS(
+        start.x, start.y, start.z, end.x, end.y, end.z,
+        L.bulletDamage, TRUE, weaponHash, self, FALSE, TRUE, 1000.0f);
+    g_lastWeaponBeamShot = now;
+}
+
 static void ApplyLaserPedDamage(Entity target, const LaserCfg& L, float dtMs)
 {
     if (!target || !ENTITY::DOES_ENTITY_EXIST(target) || ENTITY::GET_ENTITY_TYPE(target) != 1) return;
@@ -311,8 +334,12 @@ static void HitTick(Ped self, const LaserCfg& L, Entity ent, const V3& impact, c
         }
     }
 
-    // Прямой урон педам без создания игровых пуль и звука оружия.
-    if (type == 1 && ent != self) ApplyLaserPedDamage(ent, L, dtMs);
+    // ASI supports two damage paths: script damage (0) and native weapon
+    // bullets (1). In bullet mode the round itself is silent/invisible.
+    if (L.damageMode == 1 && ent && ent != self)
+        FireWeaponBeamDamage(self, L, impact, dir);
+    else if (type == 1 && ent != self)
+        ApplyLaserPedDamage(ent, L, dtMs);
 
     TargetState* t = nullptr;
     if (ent && type != 3) { t = &g_targets[ent]; t->heatMs += dtMs; t->lastHit = Now(); }
