@@ -49,7 +49,9 @@ void FlightController::disable() {
 }
 
 void FlightController::shutdown() noexcept {
-    disable();
+    // Called during DLL detach; do not invoke game natives under the loader lock.
+    active_ = false;
+    state_ = FlightState::Grounded;
 }
 
 void FlightController::update(float deltaSeconds) {
