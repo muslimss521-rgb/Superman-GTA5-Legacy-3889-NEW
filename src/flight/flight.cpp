@@ -308,7 +308,10 @@ void FlightTick(Ped ped)
 
     if (g_flightMode == 0) return;
     BlockParachuteAndFallState(ped);
-    CONTROLS::DISABLE_CONTROL_ACTION(0, 32, TRUE);
+
+    // H включил режим полёта — Супермен зависает на месте.
+    // Движение вперёд начинается только при удержании W.
+    const bool moveForward = KeyDown('W');
 
     // Ctrl запускает скоростное автоматическое приземление.
     if (g_flightMode != 0 && !g_landing && InputPressed(cfg.land))
@@ -345,8 +348,8 @@ void FlightTick(Ped ped)
         return;
     }
 
-    const bool shift = KeyDown(VK_LSHIFT) || KeyDown(VK_RSHIFT);
-    if (KeyPressed(VK_LSHIFT) || KeyPressed(VK_RSHIFT))
+    const bool shift = moveForward && (KeyDown(VK_LSHIFT) || KeyDown(VK_RSHIFT));
+    if (moveForward && (KeyPressed(VK_LSHIFT) || KeyPressed(VK_RSHIFT)))
     {
         const DWORD now = Now();
         if (g_shiftTapArmed && now - g_lastShiftTap <= 450)
@@ -360,8 +363,14 @@ void FlightTick(Ped ped)
             g_shiftTapArmed = true;
         }
     }
+    if (!moveForward)
+    {
+        g_superboostLatched = false;
+        g_shiftTapArmed = false;
+        g_lastShiftTap = 0;
+    }
 
-    if (g_superboostLatched) g_flightMode = 3;
+    if (g_superboostLatched && moveForward) g_flightMode = 3;
     else if (shift) g_flightMode = 2;
     else g_flightMode = 1;
 
@@ -369,10 +378,14 @@ void FlightTick(Ped ped)
     ENTITY::SET_ENTITY_COLLISION(ped, TRUE, TRUE);
     SetFlightAnimation(ped, g_flightMode);
 
-    V3 direction = Norm(CamForward());
-    const float speed = g_flightMode == 3 ? cfg.supersonicSpeed :
-                        (g_flightMode == 2 ? cfg.boostSpeed : cfg.cruiseSpeed);
-    V3 velocity = direction * speed;
+    V3 velocity{0.0f, 0.0f, 0.0f};
+    if (moveForward)
+    {
+        V3 direction = Norm(CamForward());
+        const float speed = g_flightMode == 3 ? cfg.supersonicSpeed :
+                            (g_flightMode == 2 ? cfg.boostSpeed : cfg.cruiseSpeed);
+        velocity = direction * speed;
+    }
     ENTITY::SET_ENTITY_VELOCITY(ped, velocity.x, velocity.y, velocity.z);
     UpdateFlightCameraEffects(velocity);
 
