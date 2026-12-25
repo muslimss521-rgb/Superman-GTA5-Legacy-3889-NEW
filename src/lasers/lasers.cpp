@@ -295,7 +295,7 @@ static void FireWeaponBeamDamage(Ped self, const LaserCfg& L, const V3& impact, 
     V3 end = impact;
     if (Len(end - start) < 0.25f) end = start + Norm(dir) * L.range;
     Hash weaponHash = GAMEPLAY::GET_HASH_KEY(S(L.weapon));
-    WEAPON::SHOOT_SINGLE_BULLET_BETWEEN_COORDS(
+    GAMEPLAY::SHOOT_SINGLE_BULLET_BETWEEN_COORDS(
         start.x, start.y, start.z, end.x, end.y, end.z,
         L.bulletDamage, TRUE, weaponHash, self, FALSE, FALSE, 1000.0f);
     g_lastWeaponBeamShot = now;
