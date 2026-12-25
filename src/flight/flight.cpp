@@ -7,6 +7,7 @@ static DWORD g_lastShiftTap = 0;
 static bool g_shiftTapArmed = false;
 static bool g_landing = false;
 static bool g_superboostLatched = false;
+static bool g_wasSupersonic = false;
 static std::string g_activeFlightDict;
 static std::string g_activeFlightAnim;
 
@@ -73,6 +74,7 @@ static void FinishLanding(Ped ped, float impactSpeed)
     g_landing = false;
     g_shiftTapArmed = false;
     g_superboostLatched = false;
+    g_wasSupersonic = false;
     PostFxStop(cfg.supersonicPostFx);
     SfxLoop("flight_loop", false, cfg.sndFlight);
 }
@@ -185,8 +187,26 @@ void FlightTick(Ped ped)
     V3 velocity = direction * speed;
     ENTITY::SET_ENTITY_VELOCITY(ped, velocity.x, velocity.y, velocity.z);
 
+    // Align the complete body orientation with the gameplay camera.
+    // GTA rotation order 2 keeps camera pitch/yaw coherent while roll is applied
+    // from the camera; heading-only alignment caused the hero to stay upright.
     V3 rotation = CamRot();
-    ENTITY::SET_ENTITY_HEADING(ped, rotation.z);
+    float pitch = Clamp(rotation.x * cfg.pitchScale, -89.0f, 89.0f);
+    float roll = Clamp(rotation.y, -cfg.bankAngle, cfg.bankAngle);
+    ENTITY::SET_ENTITY_ROTATION(ped, pitch, roll, rotation.z, 2, TRUE);
+
+    // Sonic boom is emitted only when crossing into the supersonic state,
+    // not every frame while the player remains in superboost.
+    if (g_flightMode == 3 && !g_wasSupersonic && cfg.sonicBoom)
+    {
+        V3 boomPos = EntityPos(ped);
+        Ptfx("core", "exp_grd_flare", boomPos, 1.8f);
+        PushAround(ped, boomPos, cfg.knockRadius * 2.5f, cfg.knockMinSpeed,
+                   { 0, 0, 0 }, 0.25f, 0.7f);
+        if (cfg.sonicCameraShake) CamShake("LARGE_EXPLOSION_SHAKE", 0.55f);
+        Sfx("sonic_boom");
+    }
+    g_wasSupersonic = (g_flightMode == 3);
     if (g_flightMode == 3)
     {
         if (cfg.supersonicPostFx.size()) PostFxStart(cfg.supersonicPostFx);
@@ -198,6 +218,14 @@ void FlightTick(Ped ped)
 
 void ApplyPassive(Ped ped, Player pl)
 {
+    // Remove the parachute gadget continuously: GTA can re-grant it after
+    // respawn or weapon loadout changes. Also block the deploy control.
+    if (cfg.disableParachute)
+    {
+        WEAPON::REMOVE_WEAPON_FROM_PED(ped, GAMEPLAY::GET_HASH_KEY("GADGET_PARACHUTE"));
+        CONTROLS::DISABLE_CONTROL_ACTION(0, 144, TRUE);
+    }
+
     if (cfg.invincible)
     {
         PLAYER::SET_PLAYER_INVINCIBLE(pl, TRUE);
