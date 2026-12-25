@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
+#include "types.h"
 #include "flight/flight_controller.h"
 
 namespace superman {
