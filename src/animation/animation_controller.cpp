@@ -6,7 +6,7 @@
 
 namespace superman {
 namespace {
-constexpr int kLoopFlag = 1; // ANIM_FLAG_LOOPING
+constexpr int kLoopFlag = 9; // AF_LOOPING | AF_NOT_INTERRUPTABLE; do not mark as AF_SECONDARY
 
 struct AnimationEntry {
     const char* dictionary;
@@ -83,7 +83,9 @@ void AnimationController::update(Ped player, FlightState state, bool flying) {
     }
 
     // Re-issue only the requested full-body looping clip when it is not active.
-    // Flag 1 is ANIM_FLAG_LOOPING; blend-in/out are deliberately high enough
+    // Loop + not-interruptable keeps the full-body flight pose from being replaced
+    // by ambient falling/locomotion tasks. AF_SECONDARY (32) is intentionally omitted.
+    // Blend-in/out are deliberately high enough
     // to replace the default walking/falling locomotion cleanly.
     if (ENTITY::IS_ENTITY_PLAYING_ANIM(
             player,
