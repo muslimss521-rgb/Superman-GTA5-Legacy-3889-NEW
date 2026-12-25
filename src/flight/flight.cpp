@@ -1,7 +1,7 @@
 #include "common.h"
 
 // Three flight states: W = hover/cruise, W+Shift = boost,
-// double-tap Shift while W is held = superboost.
+// double-tap Shift = superboost.
 static int g_flightMode = 0;
 static DWORD g_lastShiftTap = 0;
 static bool g_shiftTapArmed = false;
@@ -135,26 +135,32 @@ void FlightStop(Ped ped)
 
 void FlightTick(Ped ped)
 {
-    // W удерживается для полёта. W+Shift — Boost.
-    // Двойное нажатие Shift во время удержания W фиксирует Superboost
-    // до отпускания W или начала посадки.
-    const bool flyHeld = InputDown(cfg.fly);
-    if (flyHeld) CONTROLS::DISABLE_CONTROL_ACTION(0, 32, TRUE);
-
+    // H переключает режим полёта. Полёт остаётся активным до повторного H
+    // или завершения автоматической посадки на Ctrl.
     if (PED::IS_PED_IN_ANY_VEHICLE(ped, FALSE) || PED::IS_PED_IN_PARACHUTE_FREE_FALL(ped))
     {
         FlightStop(ped);
         return;
     }
 
-    if (g_flightMode == 0 && flyHeld)
+    if (InputPressed(cfg.flightToggle))
     {
+        if (g_flightMode != 0)
+        {
+            FlightStop(ped);
+            return;
+        }
+
         g_flightMode = 1;
         g_landing = false;
         g_shiftTapArmed = false;
         g_superboostLatched = false;
+        g_wasSupersonic = false;
         g_lastShiftTap = 0;
     }
+
+    if (g_flightMode == 0) return;
+    CONTROLS::DISABLE_CONTROL_ACTION(0, 32, TRUE);
 
     // Ctrl запускает скоростное автоматическое приземление.
     if (g_flightMode != 0 && !g_landing && InputPressed(cfg.land))
@@ -188,13 +194,6 @@ void FlightTick(Ped ped)
         {
             FinishLanding(ped, impactSpeed);
         }
-        return;
-    }
-
-    // Отпускание W завершает полёт; Ctrl — отдельная команда посадки.
-    if (!flyHeld)
-    {
-        FlightStop(ped);
         return;
     }
 
