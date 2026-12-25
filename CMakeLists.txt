@@ -17,10 +17,15 @@ if(NOT SHV_INC OR NOT SHV_LIB)
     message(FATAL_ERROR "Не найден ScriptHookV SDK (main.h и ScriptHookV.lib) в ${SHV_SDK_DIR}. См. sdk/README.md.")
 endif()
 
-file(GLOB SHV_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/*.cpp")
+# Структура исходников повторяет подсистемы Superman ASI.
+file(GLOB_RECURSE SHV_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/*.cpp")
 add_library(SuperHeroV SHARED ${SHV_SOURCES})
 
-target_include_directories(SuperHeroV PRIVATE "${SHV_INC}")
+target_include_directories(SuperHeroV PRIVATE
+    "${SHV_INC}"
+    "${CMAKE_SOURCE_DIR}/src/core"
+    "${CMAKE_SOURCE_DIR}/src/config"
+)
 target_link_libraries(SuperHeroV PRIVATE "${SHV_LIB}" winmm)
 target_compile_definitions(SuperHeroV PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
 target_compile_options(SuperHeroV PRIVATE /utf-8 /W3 /permissive)
