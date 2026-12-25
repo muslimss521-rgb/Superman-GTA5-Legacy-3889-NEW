@@ -1,5 +1,6 @@
 #pragma once
 
+#include "animation/animation_controller.h"
 #include "flight/flight_controller.h"
 
 namespace superman {
@@ -12,5 +13,6 @@ public:
 private:
     bool initialized_ = false;
     FlightController flightController_;
+    AnimationController animationController_;
 };
 }
