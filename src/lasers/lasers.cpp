@@ -513,7 +513,13 @@ void LasersTick(Ped ped)
         g_laserHeat.heatMs = 0.0f;
         g_laserHeat.lockedUntil = 0;
     }
-    if (!ok) { LasersStop(); return; }
+    // Луч, урон и анимация активны только пока клавиша лазера удерживается.
+    // Отпускание клавиши немедленно останавливает стрельбу и визуальные эффекты.
+    if (!want || !ok)
+    {
+        LasersStop();
+        return;
+    }
     if (!g_laserFiring) StartFiring(ped, L);
 
     V3 dir = CamForward(), right = CamRight();
