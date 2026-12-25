@@ -8,6 +8,7 @@ static bool g_shiftTapArmed = false;
 static bool g_landing = false;
 static bool g_superboostLatched = false;
 static bool g_wasSupersonic = false;
+static bool g_hasBrokenSoundBarrier = false;
 static std::string g_activeFlightDict;
 static std::string g_activeFlightAnim;
 
@@ -114,6 +115,7 @@ static void FinishLanding(Ped ped, float impactSpeed)
     g_shiftTapArmed = false;
     g_superboostLatched = false;
     g_wasSupersonic = false;
+    g_hasBrokenSoundBarrier = false;
     PostFxStop(cfg.supersonicPostFx);
     SfxLoop("flight_loop", false, cfg.sndFlight);
 }
@@ -129,6 +131,8 @@ void FlightStop(Ped ped)
     g_landing = false;
     g_shiftTapArmed = false;
     g_superboostLatched = false;
+    g_wasSupersonic = false;
+    g_hasBrokenSoundBarrier = false;
     PostFxStop(cfg.supersonicPostFx);
     SfxLoop("flight_loop", false, cfg.sndFlight);
 }
@@ -156,6 +160,7 @@ void FlightTick(Ped ped)
         g_shiftTapArmed = false;
         g_superboostLatched = false;
         g_wasSupersonic = false;
+        g_hasBrokenSoundBarrier = false;
         g_lastShiftTap = 0;
     }
 
@@ -236,16 +241,25 @@ void FlightTick(Ped ped)
     float roll = Clamp(rotation.y, -cfg.bankAngle, cfg.bankAngle);
     ENTITY::SET_ENTITY_ROTATION(ped, pitch, roll, rotation.z, 2, TRUE);
 
-    // Sonic boom is emitted only when crossing into the supersonic state,
-    // not every frame while the player remains in superboost.
-    if (g_flightMode == 3 && !g_wasSupersonic && cfg.sonicBoom)
+    // Sound barrier hysteresis: trigger once above 85 m/s, re-arm only
+    // after slowing below 65 m/s. This prevents repeated shockwaves near threshold.
+    const float currentSpeed = Len(velocity);
+    constexpr float SOUND_BARRIER_THRESHOLD = 85.0f;
+    constexpr float SOUND_BARRIER_RESET_THRESHOLD = 65.0f;
+    if (currentSpeed >= SOUND_BARRIER_THRESHOLD &&
+        !g_hasBrokenSoundBarrier && cfg.sonicBoom)
     {
+        g_hasBrokenSoundBarrier = true;
         V3 boomPos = EntityPos(ped);
-        Ptfx("core", "exp_grd_flare", boomPos, 1.8f);
-        PushAround(ped, boomPos, cfg.knockRadius * 2.5f, cfg.knockMinSpeed,
+        Ptfx("core", "exp_air_rpg", boomPos, 1.8f);
+        PushAround(ped, boomPos, 25.0f, 45.0f,
                    { 0, 0, 0 }, 0.25f, 0.7f);
         if (cfg.sonicCameraShake) CamShake("LARGE_EXPLOSION_SHAKE", 0.55f);
         Sfx("sonic_boom");
+    }
+    else if (currentSpeed < SOUND_BARRIER_RESET_THRESHOLD)
+    {
+        g_hasBrokenSoundBarrier = false;
     }
     g_wasSupersonic = (g_flightMode == 3);
     if (g_flightMode == 3)
