@@ -114,7 +114,7 @@ static void StopFlightAnimation(Ped ped)
 // Suppress GTA's automatic parachute deployment while the mod is active.
 // Generic falling is not used as a clear condition because it may be reported
 // during legitimate Superman flight and would cancel the custom flight animation.
-void BlockParachuteAndFallState(Ped ped)
+static void BlockParachuteAndFallState(Ped ped)
 {
     const Hash parachuteHash = GAMEPLAY::GET_HASH_KEY("GADGET_PARACHUTE");
     if (WEAPON::HAS_PED_GOT_WEAPON(ped, parachuteHash, FALSE))
@@ -307,6 +307,7 @@ void FlightTick(Ped ped)
     }
 
     if (g_flightMode == 0) return;
+    BlockParachuteAndFallState(ped);
     CONTROLS::DISABLE_CONTROL_ACTION(0, 32, TRUE);
 
     // Ctrl запускает скоростное автоматическое приземление.
