@@ -50,6 +50,59 @@ static void UpdateFlightCameraEffects(const V3& velocity)
     }
 }
 
+// Sonic-boom impulse: apply a distance-faded force to nearby vehicles and NPCs.
+static void ApplySonicBoomShockwave(Ped playerPed, const V3& playerPos,
+                                    float radius, float forcePower)
+{
+    const int vehicleCount = GetVehicles(g_entBuf, 1024);
+    for (int i = 0; i < vehicleCount && i < 1024; ++i)
+    {
+        Vehicle veh = g_entBuf[i];
+        if (!ENTITY::DOES_ENTITY_EXIST(veh)) continue;
+
+        V3 vehPos = EntityPos(veh);
+        V3 offset = vehPos - playerPos;
+        float dist = Len(offset);
+        if (dist <= 0.1f || dist >= radius) continue;
+
+        V3 pushDir = offset * (1.0f / dist);
+        pushDir.z += 0.35f;
+        float falloff = 1.0f - (dist / radius);
+        float finalForce = forcePower * falloff;
+
+        ENTITY::APPLY_FORCE_TO_ENTITY(
+            veh, 1,
+            pushDir.x * finalForce, pushDir.y * finalForce, pushDir.z * finalForce,
+            0.0f, 0.0f, 0.0f,
+            0, FALSE, TRUE, TRUE, FALSE, TRUE);
+    }
+
+    const int pedCount = GetPeds(g_entBuf2, 1024);
+    for (int i = 0; i < pedCount && i < 1024; ++i)
+    {
+        Ped target = g_entBuf2[i];
+        if (!ENTITY::DOES_ENTITY_EXIST(target) || target == playerPed) continue;
+
+        V3 targetPos = EntityPos(target);
+        V3 offset = targetPos - playerPos;
+        float dist = Len(offset);
+        if (dist <= 0.1f || dist >= radius) continue;
+
+        PED::SET_PED_TO_RAGDOLL(target, 2000, 3000, 0, FALSE, FALSE, FALSE);
+
+        V3 pushDir = offset * (1.0f / dist);
+        pushDir.z += 0.5f;
+        float falloff = 1.0f - (dist / radius);
+        float finalForce = (forcePower * 0.6f) * falloff;
+
+        ENTITY::APPLY_FORCE_TO_ENTITY(
+            target, 1,
+            pushDir.x * finalForce, pushDir.y * finalForce, pushDir.z * finalForce,
+            0.0f, 0.0f, 0.0f,
+            0, FALSE, TRUE, TRUE, FALSE, TRUE);
+    }
+}
+
 static void StopFlightAnimation(Ped ped)
 {
     if (!g_activeFlightDict.empty() && !g_activeFlightAnim.empty())
@@ -242,20 +295,27 @@ void FlightTick(Ped ped)
     ENTITY::SET_ENTITY_ROTATION(ped, pitch, roll, rotation.z, 2, TRUE);
 
     // Sound barrier hysteresis: trigger once above 85 m/s, re-arm only
-    // after slowing below 65 m/s. This prevents repeated shockwaves near threshold.
+    // after slowing below 65 m/s.
     const float currentSpeed = Len(velocity);
     constexpr float SOUND_BARRIER_THRESHOLD = 85.0f;
     constexpr float SOUND_BARRIER_RESET_THRESHOLD = 65.0f;
+
+    // Request the effect while flying so the asynchronous PTFX load can finish
+    // before the one-shot barrier event occurs.
+    EnsurePtfx("scr_rcbarry2");
+
     if (currentSpeed >= SOUND_BARRIER_THRESHOLD &&
         !g_hasBrokenSoundBarrier && cfg.sonicBoom)
     {
         g_hasBrokenSoundBarrier = true;
-        V3 boomPos = EntityPos(ped);
-        Ptfx("core", "exp_air_rpg", boomPos, 1.8f);
-        PushAround(ped, boomPos, 25.0f, 45.0f,
-                   { 0, 0, 0 }, 0.25f, 0.7f);
-        if (cfg.sonicCameraShake) CamShake("LARGE_EXPLOSION_SHAKE", 0.55f);
-        Sfx("sonic_boom");
+        const V3 boomPos = EntityPos(ped);
+
+        // White smoky burst, followed by the physical shockwave.
+        Ptfx("scr_rcbarry2", "scr_clown_appears", boomPos, 2.5f);
+        AUDIO::PLAY_SOUND_FRONTEND(-1, S("Explosion_01"),
+                                   S("GTAO_FM_Events_Soundset"), FALSE);
+        CAM::SHAKE_GAMEPLAY_CAM(S("SMALL_EXPLOSION_SHAKE"), 0.8f);
+        ApplySonicBoomShockwave(ped, boomPos, 25.0f, 45.0f);
     }
     else if (currentSpeed < SOUND_BARRIER_RESET_THRESHOLD)
     {
