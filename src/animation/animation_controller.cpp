@@ -34,7 +34,7 @@ void AnimationController::update(Ped player, FlightState state, bool flying) {
         // Stop only the animation owned by this controller when flight ends.
         if (hasCurrentAnimation_ && player != 0 &&
             ENTITY::DOES_ENTITY_EXIST(player)) {
-            TASK::STOP_ANIM_TASK(
+            AI::STOP_ANIM_TASK(
                 player,
                 const_cast<char*>(currentDictionary_),
                 const_cast<char*>(currentClip_),
@@ -88,7 +88,7 @@ void AnimationController::update(Ped player, FlightState state, bool flying) {
         return;
     }
 
-    TASK::TASK_PLAY_ANIM(
+    AI::TASK_PLAY_ANIM(
         player,
         const_cast<char*>(currentDictionary_),
         const_cast<char*>(currentClip_),
