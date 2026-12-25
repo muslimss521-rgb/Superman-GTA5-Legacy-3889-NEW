@@ -1,4 +1,130 @@
 #include "flight/flight_controller.h"
+
+#include <Windows.h>
+#include <cmath>
+
+#include "natives.h"
+
 namespace superman {
-void FlightController::update(float deltaSeconds) { (void)deltaSeconds; }
+namespace {
+constexpr int kFlightToggleKey = 'H';
+constexpr int kMoveForwardControl = 32; // INPUT_MOVE_UP_ONLY
+constexpr int kShiftKey = VK_SHIFT;
+
+constexpr float kHoverSpeed = 8.0f;
+constexpr float kBoostSpeed = 28.0f;
+constexpr float kSuperboostSpeed = 65.0f;
+constexpr std::uint64_t kDoubleTapWindowMs = 400;
+
+constexpr float kDegreesToRadians = 0.017453292519943295769f;
+
+bool keyDown(int key) noexcept {
+    return (GetAsyncKeyState(key) & 0x8000) != 0;
 }
+
+} // namespace
+
+void FlightController::enable() {
+    const Ped player = PLAYER::PLAYER_PED_ID();
+    if (player == 0 || !ENTITY::DOES_ENTITY_EXIST(player)) {
+        return;
+    }
+
+    active_ = true;
+    state_ = FlightState::Hover;
+
+    // Remove existing momentum so enabling flight never launches the player.
+    ENTITY::SET_ENTITY_VELOCITY(player, 0.0f, 0.0f, 0.0f);
+}
+
+void FlightController::disable() {
+    const Ped player = PLAYER::PLAYER_PED_ID();
+    if (player != 0 && ENTITY::DOES_ENTITY_EXIST(player)) {
+        ENTITY::SET_ENTITY_VELOCITY(player, 0.0f, 0.0f, 0.0f);
+    }
+
+    active_ = false;
+    state_ = FlightState::Grounded;
+    superboostUntilShiftRelease_ = false;
+}
+
+void FlightController::shutdown() noexcept {
+    disable();
+}
+
+void FlightController::update(float deltaSeconds) {
+    (void)deltaSeconds;
+
+    const bool toggleDown = keyDown(kFlightToggleKey);
+    if (toggleDown && !previousToggleKeyDown_) {
+        if (active_) {
+            disable();
+        } else {
+            enable();
+        }
+    }
+    previousToggleKeyDown_ = toggleDown;
+
+    if (!active_) {
+        return;
+    }
+
+    const Ped player = PLAYER::PLAYER_PED_ID();
+    if (player == 0 || !ENTITY::DOES_ENTITY_EXIST(player)) {
+        active_ = false;
+        state_ = FlightState::Grounded;
+        return;
+    }
+
+    const bool shiftDown = keyDown(kShiftKey);
+    if (shiftDown && !previousShiftDown_) {
+        const std::uint64_t now = GetTickCount64();
+        if (lastShiftTapMs_ != 0 && now - lastShiftTapMs_ <= kDoubleTapWindowMs) {
+            superboostUntilShiftRelease_ = true;
+        }
+        lastShiftTapMs_ = now;
+    }
+
+    if (!shiftDown && previousShiftDown_) {
+        superboostUntilShiftRelease_ = false;
+    }
+    previousShiftDown_ = shiftDown;
+
+    const bool moveForward = PAD::IS_CONTROL_PRESSED(0, kMoveForwardControl);
+    if (!moveForward) {
+        // Keep the character stationary while flight is enabled.
+        ENTITY::SET_ENTITY_VELOCITY(player, 0.0f, 0.0f, 0.0f);
+        state_ = FlightState::Hover;
+        return;
+    }
+
+    const Vector3 cameraRotation = CAM::GET_GAMEPLAY_CAM_ROT(2);
+    const float pitch = cameraRotation.x * kDegreesToRadians;
+    const float yaw = cameraRotation.z * kDegreesToRadians;
+
+    const float horizontalScale = std::cos(pitch);
+    const float directionX = -std::sin(yaw) * horizontalScale;
+    const float directionY =  std::cos(yaw) * horizontalScale;
+    const float directionZ =  std::sin(pitch);
+
+    float speed = kHoverSpeed;
+    state_ = FlightState::Hover;
+
+    if (shiftDown && superboostUntilShiftRelease_) {
+        speed = kSuperboostSpeed;
+        state_ = FlightState::Superboost;
+    } else if (shiftDown) {
+        speed = kBoostSpeed;
+        state_ = FlightState::Boost;
+    }
+
+    ENTITY::SET_ENTITY_HEADING(player, cameraRotation.z);
+    ENTITY::SET_ENTITY_VELOCITY(
+        player,
+        directionX * speed,
+        directionY * speed,
+        directionZ * speed
+    );
+}
+
+} // namespace superman
