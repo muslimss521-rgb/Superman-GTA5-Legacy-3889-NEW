@@ -23,7 +23,7 @@ struct FlightConfig {
     float superboostDoubleTapWindow = 0.80f;
     float collisionClearance = 1.85f;
     float superboostCollisionRadius = 0.65f;
-    float superboostExitOnRelease = false;
+    bool superboostExitOnRelease = false;
     float superboostFreezeSeconds = 1.0f;
     bool effectsEnabled = true;
 
