@@ -117,8 +117,9 @@ void AnimationController::update(Ped player, FlightState state, bool flying) {
     const bool stateChanged =
         !hasCurrentAnimation_ ||
         currentState_ != state ||
-        currentDictionary_ != desired.dictionary ||
-        currentClip_ != desired.clip;
+        (currentDictionary_ != desired.dictionary &&
+         !(state == FlightState::Superboost && currentDictionary_ == kBoostDictionary)) ||
+        (currentClip_ != desired.clip && currentClip_ != kBoostClip);
 
     if (stateChanged) {
         if (hasCurrentAnimation_ && currentDictionary_ && currentClip_) {
@@ -134,6 +135,16 @@ void AnimationController::update(Ped player, FlightState state, bool flying) {
         currentClip_ = desired.clip;
         hasCurrentAnimation_ = true;
         animationAttemptStartedMs_ = GetTickCount64();
+    }
+
+    // Once the dedicated Superboost dictionary finishes streaming, switch from the
+    // temporary Boost pose without restarting the state machine every frame.
+    if (state == FlightState::Superboost &&
+        currentDictionary_ == kBoostDictionary &&
+        STREAMING::HAS_ANIM_DICT_LOADED(const_cast<char*>(desired.dictionary))) {
+        AI::STOP_ANIM_TASK(player, currentDictionary_, currentClip_, 0.0f);
+        currentDictionary_ = desired.dictionary;
+        currentClip_ = desired.clip;
     }
 
     char* dictPtr = const_cast<char*>(currentDictionary_);
