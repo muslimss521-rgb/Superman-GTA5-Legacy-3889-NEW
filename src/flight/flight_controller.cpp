@@ -375,22 +375,23 @@ void FlightController::update(float deltaSeconds) {
         0.0f;
 
     if (state_ != FlightState::Takeoff) {
-        const Vec3 targetVelocity{
-            directionX * targetSpeed,
-            directionY * targetSpeed,
-            directionZ * targetSpeed
-        };
-        const bool accelerating = targetSpeed > speed_;
-        const float rate = accelerating ? config_.accelerationRate : config_.brakingRate;
-        const float blend = smoothRate(state_ == FlightState::Braking
-            ? config_.brakingRate : config_.turnRate, dt);
-
         if (hasDirectionalInput && state_ != FlightState::Braking) {
-            velocity_.x += (targetVelocity.x - velocity_.x) * blend;
-            velocity_.y += (targetVelocity.y - velocity_.y) * blend;
-            velocity_.z += (targetVelocity.z - velocity_.z) * blend;
+            // Сначала сглаживаем модуль скорости (разгон/торможение), затем
+            // независимо доворачиваем вектор к новому направлению камеры.
+            const float speedRate = targetSpeed > speed_
+                ? config_.accelerationRate : config_.brakingRate;
+            speed_ += (targetSpeed - speed_) * smoothRate(speedRate, dt);
+            const Vec3 targetVelocity{
+                directionX * speed_,
+                directionY * speed_,
+                directionZ * speed_
+            };
+            const float turnBlend = smoothRate(config_.turnRate, dt);
+            velocity_.x += (targetVelocity.x - velocity_.x) * turnBlend;
+            velocity_.y += (targetVelocity.y - velocity_.y) * turnBlend;
+            velocity_.z += (targetVelocity.z - velocity_.z) * turnBlend;
         } else {
-            const float drag = smoothRate(rate, dt);
+            const float drag = smoothRate(config_.brakingRate, dt);
             velocity_.x += (0.0f - velocity_.x) * drag;
             velocity_.y += (0.0f - velocity_.y) * drag;
             velocity_.z += (0.0f - velocity_.z) * drag;
@@ -447,7 +448,7 @@ void FlightController::update(float deltaSeconds) {
         if (state_ == FlightState::Hover && !hasDirectionalInput) {
             hoverBobTime_ += dt;
             const float bobVelocity = std::cos(hoverBobTime_ * 2.2f) * 0.045f * 2.2f;
-            ENTITY::SET_ENTITY_VELOCITY(ped, velocity_.x, velocity_.y, bobVelocity);
+            ENTITY::SET_ENTITY_VELOCITY(ped, velocity_.x, velocity_.y, velocity_.z + bobVelocity);
         } else {
             hoverBobTime_ = 0.0f;
             ENTITY::SET_ENTITY_VELOCITY(ped, velocity_.x, velocity_.y, velocity_.z);
@@ -456,7 +457,7 @@ void FlightController::update(float deltaSeconds) {
 
     if ((state_ == FlightState::Boost || state_ == FlightState::Superboost) &&
         ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(ped) <= 1.25f &&
-        velocity_.z <= 0.05f && speed_ >= 8.0f) {
+        directionZ <= 0.05f && velocity_.z <= 0.05f && speed_ >= 8.0f) {
         state_ = FlightState::Landing;
         active_ = false;
         landingPending_ = true;
