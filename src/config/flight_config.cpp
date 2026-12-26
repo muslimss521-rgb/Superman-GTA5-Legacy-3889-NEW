@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <cmath>
 #include <string>
 
 namespace superman {
@@ -21,12 +22,14 @@ float readFloat(const std::string& path, const char* section,
     if (value.empty()) return fallback;
     char* end = nullptr;
     const float parsed = std::strtof(value.c_str(), &end);
-    return end == value.c_str() ? fallback : parsed;
+    return (end == value.c_str() || !std::isfinite(parsed)) ? fallback : parsed;
 }
 bool readBool(const std::string& path, const char* section,
               const char* key, bool fallback) {
     const std::string v = readString(path, section, key, fallback ? "true" : "false");
-    return _stricmp(v.c_str(), "true") == 0 || v == "1" || _stricmp(v.c_str(), "yes") == 0;
+    if (_stricmp(v.c_str(), "true") == 0 || v == "1" || _stricmp(v.c_str(), "yes") == 0) return true;
+    if (_stricmp(v.c_str(), "false") == 0 || v == "0" || _stricmp(v.c_str(), "no") == 0) return false;
+    return fallback;
 }
 int parseKey(std::string value, int fallback) {
     for (char& c : value) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
@@ -74,6 +77,9 @@ FlightConfig FlightConfig::load(const std::string& iniPath) {
     c.takeoffDuration = std::clamp(c.takeoffDuration, 0.1f, 1.0f);
     c.takeoffImpulse = std::max(0.0f, c.takeoffImpulse);
     c.superboostCollisionRadius = std::clamp(c.superboostCollisionRadius, 0.2f, 1.5f);
+    c.superboostDoubleTapWindow = std::clamp(c.superboostDoubleTapWindow, 0.1f, 2.0f);
+    c.collisionClearance = std::clamp(c.collisionClearance, 0.2f, 10.0f);
+    c.superboostFreezeSeconds = std::clamp(c.superboostFreezeSeconds, 0.0f, 5.0f);
     return c;
 }
 } // namespace superman
