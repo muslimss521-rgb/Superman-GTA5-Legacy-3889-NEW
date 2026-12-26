@@ -163,6 +163,9 @@ bool FlightController::updateSuperboostSweep(Ped ped, const Vec3& displacement, 
 
     bool allComplete = true;
     bool anyHit = false;
+    bool groundSurfaceHit = false;
+    const float heightBeforeSweep = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(ped);
+    const float directionZ = speed_ > kEpsilon ? velocity_.z / speed_ : 0.0f;
     float nearestSafeDistance = 1.0e9f;
 
     const float moveX = pendingTarget_.x - pendingStart_.x;
@@ -193,6 +196,7 @@ bool FlightController::updateSuperboostSweep(Ped ped, const Vec3& displacement, 
 
         if (sweep.hit) {
             anyHit = true;
+            if (sweep.normal.z > 0.55f) groundSurfaceHit = true;
             if (segmentLength > kEpsilon) {
                 // Возвращаем hit point к исходной высоте центра педа.
                 const float hitX = sweep.position.x - pendingStart_.x;
@@ -219,9 +223,8 @@ bool FlightController::updateSuperboostSweep(Ped ped, const Vec3& displacement, 
         ENTITY::SET_ENTITY_COORDS_NO_OFFSET(ped, safePosition.x, safePosition.y,
             safePosition.z, FALSE, FALSE, FALSE);
 
-        const bool groundContact =
-            ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(ped) <= 1.25f &&
-            velocity_.z <= 0.05f;
+        const bool groundContact = groundSurfaceHit &&
+            heightBeforeSweep <= 1.25f && directionZ <= 0.05f;
 
         velocity_ = {};
         speed_ = 0.0f;
