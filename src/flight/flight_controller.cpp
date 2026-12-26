@@ -100,7 +100,7 @@ void FlightController::disable() {
     superboostWasAirborne_ = false;
     previousShiftDown_ = false;
     lastShiftTapMs_ = 0;
-    pendingSuperboostShapeTest_ = 0;
+    for (int& test : pendingSuperboostShapeTests_) test = 0;
     wasParachuteFreeFall_ = false;
     wasFreeFalling_ = false;
 }
@@ -110,7 +110,7 @@ void FlightController::shutdown() noexcept {
     active_ = false;
     state_ = FlightState::Grounded;
     superboostWasAirborne_ = false;
-    pendingSuperboostShapeTest_ = 0;
+    for (int& test : pendingSuperboostShapeTests_) test = 0;
     wasParachuteFreeFall_ = false;
     wasFreeFalling_ = false;
 }
@@ -228,7 +228,7 @@ void FlightController::update(float deltaSeconds) {
     if (!moveForward) {
         superboostUntilShiftRelease_ = false;
         lastShiftTapMs_ = 0;
-        pendingSuperboostShapeTest_ = 0;
+        for (int& test : pendingSuperboostShapeTests_) test = 0;
         ENTITY::SET_ENTITY_VELOCITY(player, 0.0f, 0.0f, 0.0f);
         state_ = FlightState::Hover;
         return;
@@ -389,7 +389,7 @@ void FlightController::update(float deltaSeconds) {
             }
         }
     } else {
-        pendingSuperboostShapeTest_ = 0;
+        for (int& test : pendingSuperboostShapeTests_) test = 0;
         ENTITY::SET_ENTITY_VELOCITY(
             player,
             directionX * speed,
