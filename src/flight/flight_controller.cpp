@@ -318,11 +318,11 @@ void FlightController::update(float deltaSeconds) {
         if (pendingSuperboostShapeTest_ == 0 && distance > 0.0f) {
             const Vector3 current = ENTITY::GET_ENTITY_COORDS(player, TRUE);
             pendingSuperboostStart_ = current;
-            pendingSuperboostTarget_ = Vector3{
-                current.x + directionX * distance,
-                current.y + directionY * distance,
-                current.z + directionZ * distance
-            };
+            // ScriptHookV Vector3 stores padding DWORDs between coordinates;
+            // assign members explicitly instead of aggregate-initializing it.
+            pendingSuperboostTarget_.x = current.x + directionX * distance;
+            pendingSuperboostTarget_.y = current.y + directionY * distance;
+            pendingSuperboostTarget_.z = current.z + directionZ * distance;
             pendingSuperboostShapeTest_ = startPlayerSweep(
                 pendingSuperboostStart_,
                 pendingSuperboostTarget_,
