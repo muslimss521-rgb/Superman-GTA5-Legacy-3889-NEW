@@ -33,7 +33,8 @@ The build artifact includes these YCD files:
 ## Initial architecture
 - `core`: plugin lifecycle, update loop, module registry and logging.
 - `config`: INI settings and defaults.
-- `flight`: flight state machine and movement controller.
+- `flight`: H toggles flight; W/S move forward/backward and A/D strafe relative to the gameplay camera. W+Shift selects Boost; double-tap Shift while holding W selects Superboost.
+- Releasing all movement keys returns to Hover; gravity remains disabled while flight is active.
 - `animation`: animation state coordination.
 - `combat`: damage and impact logic.
 - `lasers`: heat-vision targeting and damage.
