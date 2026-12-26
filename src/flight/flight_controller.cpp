@@ -59,6 +59,7 @@ void FlightController::enable() {
     active_ = true;
     state_ = FlightState::Hover;
     superboostWasAirborne_ = false;
+    pendingSuperboostShapeTest_ = 0;
 
     // Remove any currently equipped parachute. Config flags 362/363 are
     // HasReserveParachute / UseReserveParachute; false clears both states.
@@ -91,6 +92,7 @@ void FlightController::disable() {
     state_ = FlightState::Grounded;
     superboostUntilShiftRelease_ = false;
     superboostWasAirborne_ = false;
+    pendingSuperboostShapeTest_ = 0;
     wasParachuteFreeFall_ = false;
     wasFreeFalling_ = false;
 }
@@ -100,6 +102,7 @@ void FlightController::shutdown() noexcept {
     active_ = false;
     state_ = FlightState::Grounded;
     superboostWasAirborne_ = false;
+    pendingSuperboostShapeTest_ = 0;
     wasParachuteFreeFall_ = false;
     wasFreeFalling_ = false;
 }
@@ -216,6 +219,7 @@ void FlightController::update(float deltaSeconds) {
 
     const bool moveForward = CONTROLS::IS_CONTROL_PRESSED(0, kMoveForwardControl);
     if (!moveForward) {
+        pendingSuperboostShapeTest_ = 0;
         ENTITY::SET_ENTITY_VELOCITY(player, 0.0f, 0.0f, 0.0f);
         state_ = FlightState::Hover;
         return;
