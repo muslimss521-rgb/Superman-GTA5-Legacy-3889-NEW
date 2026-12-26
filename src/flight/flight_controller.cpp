@@ -254,6 +254,7 @@ void FlightController::update(float deltaSeconds) {
     if (!configured_) return;
 
     const float dt = clampf(deltaSeconds, 0.0f, 0.05f);
+    const FlightState stateBeforeInput = state_;
     const bool toggle = keyDown(config_.toggleKey);
     if (toggle && !previousToggle_) {
         const Ped player = PLAYER::PLAYER_PED_ID();
@@ -370,6 +371,16 @@ void FlightController::update(float deltaSeconds) {
         state_ = FlightState::Hover;
     }
 
+    // При входе в Braking фиксируем профиль затухания по состоянию,
+    // из которого вышли: Hover использует более вязкое торможение,
+    // Boost/Superboost сохраняют более длинную воздушную инерцию.
+    if (state_ == FlightState::Braking && stateBeforeInput != FlightState::Braking) {
+        const bool wasFast = stateBeforeInput == FlightState::Boost ||
+                             stateBeforeInput == FlightState::Superboost ||
+                             superboostReleaseBraking_;
+        brakingDragRate_ = wasFast ? config_.boostDragRate : config_.hoverDragRate;
+    }
+
     const bool hasDirectionalInput = inputLength > 0.01f;
     const float targetSpeed =
         state_ == FlightState::Superboost ? config_.superboostSpeed :
@@ -394,10 +405,12 @@ void FlightController::update(float deltaSeconds) {
             velocity_.y += (targetVelocity.y - velocity_.y) * turnBlend;
             velocity_.z += (targetVelocity.z - velocity_.z) * turnBlend;
         } else {
-            const float drag = smoothRate(config_.brakingRate, dt);
-            velocity_.x += (0.0f - velocity_.x) * drag;
-            velocity_.y += (0.0f - velocity_.y) * drag;
-            velocity_.z += (0.0f - velocity_.z) * drag;
+            // Экспоненциальное затухание v(t+dt)=v(t)*exp(-k*dt):
+            // инерция не зависит от FPS и не обрывается при отпускании клавиш.
+            const float decay = std::exp(-brakingDragRate_ * dt);
+            velocity_.x *= decay;
+            velocity_.y *= decay;
+            velocity_.z *= decay;
         }
     }
 
