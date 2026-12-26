@@ -66,7 +66,7 @@ void playLoop(Ped player, const char* dictionary, const char* clip) {
 void playSuperboostFrozenAtOneSecond(Ped player, const char* dictionary, const char* clip, float freezeSeconds) {
     char* dictPtr = const_cast<char*>(dictionary);
     char* clipPtr = const_cast<char*>(clip);
-    const float phase = computeNormalizedPhase(dictionary, clip, freezeSeconds);
+    const float phase = computeNormalizedPhase(player, dictionary, clip, freezeSeconds);
 
     AI::TASK_PLAY_ANIM(
         player,
@@ -175,7 +175,7 @@ void AnimationController::update(Ped player, FlightState state, bool flying) {
     if (ENTITY::IS_ENTITY_PLAYING_ANIM(player, dictPtr, clipPtr, 3)) {
         if (state == FlightState::Superboost) {
             const float phase = computeNormalizedPhase(
-                currentDictionary_, currentClip_, superboostFreezeSeconds_);
+                player, currentDictionary_, currentClip_, superboostFreezeSeconds_);
             ENTITY::SET_ENTITY_ANIM_CURRENT_TIME(player, dictPtr, clipPtr, phase);
             ENTITY::SET_ENTITY_ANIM_SPEED(player, dictPtr, clipPtr, 0.0f);
         }
