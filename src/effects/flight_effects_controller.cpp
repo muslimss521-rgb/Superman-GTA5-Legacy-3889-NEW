@@ -39,7 +39,7 @@ void spawnImpactDust(Ped ped) {
 
 void FlightEffectsController::update(Ped player, FlightState state, float speed) {
     if (!enabled_ || !player || !ENTITY::DOES_ENTITY_EXIST(player)) {
-        CAM::STOP_GAMEPLAY_CAM_SHAKING(TRUE);
+        if (cameraShakeEnabled_) CAM::STOP_GAMEPLAY_CAM_SHAKING(TRUE);
         previousState_=state;
         return;
     }
@@ -54,10 +54,10 @@ void FlightEffectsController::update(Ped player, FlightState state, float speed)
                 0.75f,FALSE,FALSE,FALSE);
         }
         if (CAM::GET_RENDERING_CAM()!=0) CAM::SET_CAM_FOV(CAM::GET_RENDERING_CAM(),kNormalFov+(kBoostFov-kNormalFov)*ratio);
-        if (!CAM::IS_GAMEPLAY_CAM_SHAKING()) {
+        if (cameraShakeEnabled_ && !CAM::IS_GAMEPLAY_CAM_SHAKING()) {
             CAM::SHAKE_GAMEPLAY_CAM(kDiveShake,0.15f+ratio*0.45f);
         }
-        CAM::SET_GAMEPLAY_CAM_SHAKE_AMPLITUDE(0.15f+ratio*0.45f);
+        if (cameraShakeEnabled_) CAM::SET_GAMEPLAY_CAM_SHAKE_AMPLITUDE(0.05f+ratio*0.30f);
     } else {
         if (airTrailFx_!=-1) {
             GRAPHICS::STOP_PARTICLE_FX_LOOPED(airTrailFx_,TRUE);
@@ -81,7 +81,7 @@ void FlightEffectsController::onTakeoff(Ped player) {
     }
 }
 void FlightEffectsController::onSonicBoom(Ped player) {
-    if (!enabled_) return;
+    if (!enabled_ || !sonicBoomEnabled_) return;
     AUDIO::PLAY_SOUND_FRONTEND(-1,kLandingSound,kSoundSet,TRUE);
     const Vector3 p=ENTITY::GET_ENTITY_COORDS(player,TRUE);
     requestCorePtfx(ptfxRequested_);
@@ -90,13 +90,13 @@ void FlightEffectsController::onSonicBoom(Ped player) {
         GRAPHICS::START_PARTICLE_FX_NON_LOOPED_AT_COORD(
             kSonicFlash,p.x,p.y,p.z,0.0f,0.0f,0.0f,1.2f,FALSE,FALSE,FALSE);
     }
-    CAM::SHAKE_GAMEPLAY_CAM(kSonicShake,0.35f);
+    if (cameraShakeEnabled_) CAM::SHAKE_GAMEPLAY_CAM(kSonicShake,0.35f);
 }
 
 void FlightEffectsController::onLanding(Ped player) {
-    if (!enabled_ || !player || !ENTITY::DOES_ENTITY_EXIST(player)) return;
+    if (!enabled_ || !landingShockwaveEnabled_ || !player || !ENTITY::DOES_ENTITY_EXIST(player)) return;
     spawnImpactDust(player);
-    CAM::SHAKE_GAMEPLAY_CAM(kSonicShake,0.8f);
+    if (cameraShakeEnabled_) CAM::SHAKE_GAMEPLAY_CAM(kSonicShake,0.65f);
     AUDIO::PLAY_SOUND_FRONTEND(-1,kLandingSound,kSoundSet,TRUE);
 
     const Vector3 center=ENTITY::GET_ENTITY_COORDS(player,TRUE);
