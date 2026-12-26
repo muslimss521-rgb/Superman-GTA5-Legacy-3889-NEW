@@ -2,6 +2,8 @@
 
 #include <cstdint>
 
+#include "types.h"
+
 namespace superman {
 
 enum class FlightState {
@@ -28,6 +30,9 @@ private:
     bool superboostWasAirborne_ = false;
     bool wasParachuteFreeFall_ = false;
     bool wasFreeFalling_ = false;
+    int pendingSuperboostShapeTest_ = 0;
+    Vector3 pendingSuperboostStart_{};
+    Vector3 pendingSuperboostTarget_{};
 
     std::uint64_t lastShiftTapMs_ = 0;
     FlightState state_ = FlightState::Grounded;
