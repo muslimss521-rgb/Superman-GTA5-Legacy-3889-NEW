@@ -8,7 +8,7 @@ namespace superman {
 namespace {
 constexpr int kLoopFlag = 9;         // AF_LOOPING | AF_NOT_INTERRUPTABLE
 constexpr int kFrozenFrameFlag = 10; // AF_HOLD_LAST_FRAME | AF_NOT_INTERRUPTABLE
-constexpr float kSuperboostFreezeSeconds = 1.0f;
+
 char kBoostDictionary[] = "gtaxdev@boost_anim";
 char kBoostClip[] = "boost_anim";
 
@@ -32,7 +32,7 @@ AnimationEntry animationForState(FlightState state) noexcept {
     }
 }
 
-float computeNormalizedPhase(const char* dictionary, const char* clip) {
+float computeNormalizedPhase(const char* dictionary, const char* clip, float freezeSeconds) {
     // ScriptHookV exposes this native as ENTITY::_GET_ANIM_DURATION.
     const float duration = ENTITY::_GET_ANIM_DURATION(
         const_cast<char*>(dictionary),
@@ -41,7 +41,7 @@ float computeNormalizedPhase(const char* dictionary, const char* clip) {
     if (duration <= 0.001f) {
         return 0.999f;
     }
-    float phase = kSuperboostFreezeSeconds / duration;
+    float phase = freezeSeconds / duration;
     if (phase >= 1.0f) phase = 0.999f;
     if (phase < 0.0f) phase = 0.0f;
     return phase;
@@ -63,10 +63,10 @@ void playLoop(Ped player, const char* dictionary, const char* clip) {
     );
 }
 
-void playSuperboostFrozenAtOneSecond(Ped player, const char* dictionary, const char* clip) {
+void playSuperboostFrozenAtOneSecond(Ped player, const char* dictionary, const char* clip, float freezeSeconds) {
     char* dictPtr = const_cast<char*>(dictionary);
     char* clipPtr = const_cast<char*>(clip);
-    const float phase = computeNormalizedPhase(dictionary, clip);
+    const float phase = computeNormalizedPhase(dictionary, clip, freezeSeconds);
 
     AI::TASK_PLAY_ANIM(
         player,
@@ -86,6 +86,10 @@ void playSuperboostFrozenAtOneSecond(Ped player, const char* dictionary, const c
     ENTITY::SET_ENTITY_ANIM_SPEED(player, dictPtr, clipPtr, 0.0f);
 }
 } // namespace
+
+void AnimationController::initialize(float superboostFreezeSeconds) noexcept {
+    superboostFreezeSeconds_ = superboostFreezeSeconds < 0.0f ? 0.0f : superboostFreezeSeconds;
+}
 
 void AnimationController::update(Ped player, FlightState state, bool flying) {
     if (!flying) {
@@ -171,7 +175,7 @@ void AnimationController::update(Ped player, FlightState state, bool flying) {
     if (ENTITY::IS_ENTITY_PLAYING_ANIM(player, dictPtr, clipPtr, 3)) {
         if (state == FlightState::Superboost) {
             const float phase = computeNormalizedPhase(
-                currentDictionary_, currentClip_);
+                currentDictionary_, currentClip_, superboostFreezeSeconds_);
             ENTITY::SET_ENTITY_ANIM_CURRENT_TIME(player, dictPtr, clipPtr, phase);
             ENTITY::SET_ENTITY_ANIM_SPEED(player, dictPtr, clipPtr, 0.0f);
         }
@@ -179,7 +183,7 @@ void AnimationController::update(Ped player, FlightState state, bool flying) {
     }
 
     if (state == FlightState::Superboost) {
-        playSuperboostFrozenAtOneSecond(player, currentDictionary_, currentClip_);
+        playSuperboostFrozenAtOneSecond(player, currentDictionary_, currentClip_, superboostFreezeSeconds_);
     } else {
         playLoop(player, currentDictionary_, currentClip_);
     }
