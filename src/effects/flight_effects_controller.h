@@ -19,5 +19,11 @@ private:
     FlightState previousState_=FlightState::Grounded;
     bool ptfxRequested_=false;
     int airTrailFx_=-1;
+    bool takeoffDustPending_=false;
+    bool sonicFlashPending_=false;
+    bool landingDustPending_=false;
+    Vector3 pendingTakeoffPosition_{};
+    Vector3 pendingSonicPosition_{};
+    Vector3 pendingLandingPosition_{};
 };
 }
