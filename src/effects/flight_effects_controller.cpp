@@ -20,15 +20,15 @@ char kLandingDust[]="ent_dst_concrete_large";
 char kSonicFlash[]="exp_grd_flare";
 void requestCorePtfx(bool& requested) {
     if (!requested) {
-        GRAPHICS::REQUEST_NAMED_PTFX_ASSET(kCoreAsset);
+        invoke<Void>(0xB80D8756B4668AB6, kCoreAsset);
         requested=true;
     }
 }
 void spawnImpactDust(Ped ped) {
     const Vector3 p=ENTITY::GET_ENTITY_COORDS(ped,TRUE);
     requestCorePtfx(*([]() -> bool* { static bool loaded=false; return &loaded; })());
-    if (GRAPHICS::HAS_NAMED_PTFX_ASSET_LOADED(kCoreAsset)) {
-        GRAPHICS::USE_PARTICLE_FX_ASSET(kCoreAsset);
+    if (invoke<BOOL>(0x8702416E512EC454, kCoreAsset)) {
+        invoke<Void>(0x6C38AF3693A69A91, kCoreAsset);
         GRAPHICS::START_PARTICLE_FX_NON_LOOPED_AT_COORD(
             kLandingDust,p.x,p.y,p.z-0.85f,0.0f,0.0f,0.0f,
             1.8f,FALSE,FALSE,FALSE);
