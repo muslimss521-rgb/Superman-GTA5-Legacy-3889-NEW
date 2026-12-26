@@ -20,6 +20,11 @@ constexpr float kCollisionClearance = 1.0f;
 constexpr float kMaxMovementDeltaSeconds = 0.05f;
 constexpr float kLandingTouchHeight = 0.65f;
 constexpr float kMinimumLandingSpeed = 8.0f;
+// JulioNIB-style smoothing: acceleration is applied progressively per frame,
+// while releasing movement uses a stronger hover drag instead of an instant stop.
+constexpr float kAccelerationPerFrame = 0.06f;
+constexpr float kHoverDragPerFrame = 0.12f;
+constexpr float kSpeedEpsilon = 0.15f;
 constexpr std::uint64_t kDoubleTapWindowMs = 700;
 
 constexpr float kDegreesToRadians = 0.017453292519943295769f;
@@ -68,6 +73,7 @@ void FlightController::enable() {
     for (int& test : pendingSuperboostShapeTests_) test = 0;
     pendingSuperboostCollisionFound_ = false;
     pendingSuperboostSafeDistance_ = 0.0f;
+    currentSpeed_ = 0.0f;
 
     // Remove any currently equipped parachute. Config flags 362/363 are
     // HasReserveParachute / UseReserveParachute; false clears both states.
@@ -102,6 +108,7 @@ void FlightController::disable() {
     superboostWasAirborne_ = false;
     previousShiftDown_ = false;
     lastShiftTapMs_ = 0;
+    currentSpeed_ = 0.0f;
     for (int& test : pendingSuperboostShapeTests_) test = 0;
     wasParachuteFreeFall_ = false;
     wasFreeFalling_ = false;
@@ -139,6 +146,7 @@ void FlightController::update(float deltaSeconds) {
         active_ = false;
         state_ = FlightState::Grounded;
         superboostWasAirborne_ = false;
+        currentSpeed_ = 0.0f;
         return;
     }
 
@@ -239,6 +247,11 @@ void FlightController::update(float deltaSeconds) {
         superboostUntilShiftRelease_ = false;
         lastShiftTapMs_ = 0;
         for (int& test : pendingSuperboostShapeTests_) test = 0;
+        const float dt = (deltaSeconds > 0.0f)
+            ? (deltaSeconds < 0.05f ? deltaSeconds : 0.05f) : 0.0f;
+        const float drag = 1.0f - std::pow(1.0f - kHoverDragPerFrame, dt * 60.0f);
+        currentSpeed_ += (0.0f - currentSpeed_) * drag;
+        if (currentSpeed_ < kSpeedEpsilon) currentSpeed_ = 0.0f;
         ENTITY::SET_ENTITY_VELOCITY(player, 0.0f, 0.0f, 0.0f);
         state_ = FlightState::Hover;
         return;
@@ -284,7 +297,20 @@ void FlightController::update(float deltaSeconds) {
         state_ = FlightState::Boost;
     }
 
-    ENTITY::SET_ENTITY_HEADING(player, cameraRotation.z);
+    // Smooth acceleration like JulioNIB's flight controller. A mode change
+    // changes the target speed, not the ped velocity in a single frame.
+    const float dtForAccel = (deltaSeconds > 0.0f)
+        ? (deltaSeconds < 0.05f ? deltaSeconds : 0.05f) : 0.0f;
+    const float accelBlend = 1.0f - std::pow(
+        1.0f - kAccelerationPerFrame, dtForAccel * 60.0f);
+    currentSpeed_ += (speed - currentSpeed_) * accelBlend;
+    if (std::fabs(speed - currentSpeed_) < kSpeedEpsilon) currentSpeed_ = speed;
+    speed = currentSpeed_;
+
+    // Keep the body facing the flight direction; camera-relative steering
+    // determines that direction and lateral input naturally creates a bank-like turn.
+    const float heading = std::atan2(-directionX, directionY) / kDegreesToRadians;
+    ENTITY::SET_ENTITY_HEADING(player, heading);
 
     if (state_ == FlightState::Superboost) {
         // Keep the full target speed, but apply each movement segment only after
