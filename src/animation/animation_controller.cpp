@@ -175,7 +175,7 @@ void AnimationController::update(Ped player, FlightState state, bool flying) {
     if (ENTITY::IS_ENTITY_PLAYING_ANIM(player, dictPtr, clipPtr, 3)) {
         if (state == FlightState::Superboost) {
             const float phase = computeNormalizedPhase(
-                currentDictionary_, currentClip_, kSuperboostTargetSeconds);
+                currentDictionary_, currentClip_);
             ENTITY::SET_ENTITY_ANIM_CURRENT_TIME(player, dictPtr, clipPtr, phase);
             ENTITY::SET_ENTITY_ANIM_SPEED(player, dictPtr, clipPtr, 0.0f);
         }
@@ -194,7 +194,7 @@ void AnimationController::update(Ped player, FlightState state, bool flying) {
     }
 
     if (state == FlightState::Superboost) {
-        playFrozenAtSeconds(player, currentDictionary_, currentClip_, kSuperboostTargetSeconds);
+        playSuperboostFrozenAtOneSecond(player, currentDictionary_, currentClip_);
     } else {
         playLoop(player, currentDictionary_, currentClip_);
     }
