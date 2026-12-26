@@ -5,7 +5,7 @@
 namespace superman {
 class FlightEffectsController {
 public:
-    void initialize(bool cameraShake, bool landingShockwave, bool sonicBoom) noexcept { enabled_=true; cameraShakeEnabled_=cameraShake; landingShockwaveEnabled_=landingShockwave; sonicBoomEnabled_=sonicBoom; }
+    void initialize(bool cameraShake, bool landingShockwave, bool sonicBoom) noexcept;
     void update(Ped player, FlightState state, float speed);
     void onSonicBoom(Ped player);
     void onTakeoff(Ped player);
