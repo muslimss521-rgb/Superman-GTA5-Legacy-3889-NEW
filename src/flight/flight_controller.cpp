@@ -293,6 +293,8 @@ void FlightController::update(float deltaSeconds) {
     ENTITY::SET_ENTITY_HAS_GRAVITY(player, false);
 
     const bool shiftDown = keyDown(cfg.boostKey);
+    const bool forwardPressedNow = keyDown(cfg.forwardKey);
+
     if (shiftDown && !previousShiftDown_) {
         const std::uint64_t now = GetTickCount64();
         if (!cfg.superboostDoubleTap) {
@@ -301,6 +303,12 @@ void FlightController::update(float deltaSeconds) {
             superboostUntilShiftRelease_ = true;
         }
         lastShiftTapMs_ = now;
+    }
+
+    // Exit flight completely as soon as Shift or W is released after entering Superboost.
+    if (state_ == FlightState::Superboost && (!shiftDown || !forwardPressedNow)) {
+        disable();
+        return;
     }
 
     if (!shiftDown) {
@@ -331,7 +339,7 @@ void FlightController::update(float deltaSeconds) {
         ENTITY::SET_ENTITY_HAS_GRAVITY(player, true);
         return;
     }
-const float forwardInput =
+    const float forwardInput =
         (keyDown(cfg.forwardKey) ? 1.0f : 0.0f) - (keyDown(cfg.backwardKey) ? 1.0f : 0.0f);
     const float lateralInput =
         (keyDown(cfg.rightKey) ? 1.0f : 0.0f) - (keyDown(cfg.leftKey) ? 1.0f : 0.0f);
@@ -503,7 +511,6 @@ const float forwardInput =
                     );
                 }
 
-                // Stop hard against obstacle instead of chaining another teleport step through it.
                 for (int& test : pendingSuperboostShapeTests_) test = 0;
                 pendingSuperboostCollisionFound_ = false;
                 pendingSuperboostSafeDistance_ = 0.0f;
@@ -562,11 +569,12 @@ const float forwardInput =
         for (int& test : pendingSuperboostShapeTests_) test = 0;
         ENTITY::SET_ENTITY_VELOCITY(
             player,
-directionX * speed,
-directionY * speed,
-directionZ * speed
-);
-}
+            directionX * speed,
+            directionY * speed,
+            directionZ * speed
+        );
+    }
+
 if (state_ == FlightState::Superboost &&
 (ENTITY::IS_ENTITY_IN_AIR(player) ||
 ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(player) > 1.5f)) {
