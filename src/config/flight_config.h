@@ -18,8 +18,8 @@ struct FlightConfig {
     float accelerationRate = 3.5f;
     float brakingRate = 2.2f;
     float turnRate = 2.8f;
-    float takeoffDuration = 0.30f;
-    float takeoffImpulse = 5.5f;
+    float takeoffDuration = 0.28f;
+    float takeoffImpulse = 11.0f;
     float superboostDoubleTapWindow = 0.80f;
     float collisionClearance = 1.85f;
     float superboostCollisionRadius = 0.65f;
