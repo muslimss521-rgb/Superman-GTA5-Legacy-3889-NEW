@@ -53,6 +53,7 @@ void FlightController::enable(Ped ped) {
     velocity_ = {};
     if (takeoffStarted_) { velocity_.z = config_.takeoffImpulse; speed_ = config_.takeoffImpulse; }
     superboostLatched_ = false;
+    superboostReleaseBraking_ = false;
     previousShift_ = down(config_.boostKey);
     takeoffStarted_ = !alreadyAirborne;
     clearSweeps();
@@ -79,7 +80,7 @@ void FlightController::disable(Ped ped) noexcept {
         PED::SET_PED_CONFIG_FLAG(ped, 363, false);
     }
     active_=false; state_=FlightState::Grounded; speed_=0.0f;
-    velocity_={}; superboostLatched_=false; stateTimer_=0.0f;
+    velocity_={}; superboostLatched_=false; superboostReleaseBraking_=false; stateTimer_=0.0f;
     clearSweeps();
 }
 
@@ -197,6 +198,7 @@ void FlightController::update(float deltaSeconds) {
     if (state_==FlightState::Superboost && (!w || !shift)) {
         if (config_.superboostExitOnRelease) { disable(ped); return; }
         superboostLatched_=false;
+        superboostReleaseBraking_=true;
         state_=FlightState::Braking;
     }
 
@@ -218,7 +220,8 @@ void FlightController::update(float deltaSeconds) {
         if (stateTimer_>=config_.takeoffDuration) { state_=FlightState::Hover; stateTimer_=0.0f; }
     }
     if (state_!=FlightState::Takeoff) {
-        if (fwd>0.0f && shift && superboostLatched_) state_=FlightState::Superboost;
+        if (superboostReleaseBraking_) state_=FlightState::Braking;
+        else if (fwd>0.0f && shift && superboostLatched_) state_=FlightState::Superboost;
         else if (fwd>0.0f && shift) state_=FlightState::Boost;
         else if (inputLen>0.01f) state_=FlightState::Hover;
         else if (length(velocity_.x,velocity_.y,velocity_.z)>1.0f) state_=FlightState::Braking;
@@ -270,7 +273,12 @@ void FlightController::update(float deltaSeconds) {
         ENTITY::SET_ENTITY_VELOCITY(ped,velocity_.x,velocity_.y,velocity_.z);
     }
 
-    if (state_==FlightState::Braking && speed_<1.0f) { speed_=0.0f; state_=FlightState::Hover; }
+    if (state_==FlightState::Braking && speed_<1.0f &&
+        length(velocity_.x,velocity_.y,velocity_.z)<0.6f) {
+        speed_=0.0f;
+        superboostReleaseBraking_=false;
+        state_=FlightState::Hover;
+    }
     if (state_==FlightState::Boost || state_==FlightState::Superboost) {
         if (ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(ped)<0.8f &&
             velocity_.z<0.0f && speed_>config_.boostSpeed*0.65f) {
