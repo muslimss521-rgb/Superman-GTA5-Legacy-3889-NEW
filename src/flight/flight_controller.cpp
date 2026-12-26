@@ -207,8 +207,11 @@ void FlightController::update(float deltaSeconds) {
         lastShiftTapMs_ = now;
     }
 
-    // Once the second Shift tap is detected, keep Superboost latched while W
-    // remains held. Releasing Shift after the double tap must not drop back to Boost.
+    // Boost modes are momentary: Shift must remain physically held.
+    // The double-tap only selects Superboost while the second press is held.
+    if (!shiftDown) {
+        superboostUntilShiftRelease_ = false;
+    }
     previousShiftDown_ = shiftDown;
 
     // Remember that the double-shift superboost actually left the ground.
@@ -240,8 +243,9 @@ void FlightController::update(float deltaSeconds) {
         (keyDown('W') ? 1.0f : 0.0f) - (keyDown('S') ? 1.0f : 0.0f);
     const float lateralInput =
         (keyDown('D') ? 1.0f : 0.0f) - (keyDown('A') ? 1.0f : 0.0f);
-    const bool hasMovementInput =
-        (forwardInput != 0.0f) || (lateralInput != 0.0f);
+    // W/S is the throttle. A/D only steers while the throttle is held;
+    // releasing W/S immediately removes powered flight movement.
+    const bool hasMovementInput = (forwardInput != 0.0f);
 
     if (!hasMovementInput) {
         superboostUntilShiftRelease_ = false;
@@ -289,10 +293,10 @@ void FlightController::update(float deltaSeconds) {
     float speed = kHoverSpeed;
     state_ = FlightState::Hover;
 
-    if (superboostUntilShiftRelease_) {
+    if (forwardInput > 0.0f && shiftDown && superboostUntilShiftRelease_) {
         speed = kSuperboostSpeed;
         state_ = FlightState::Superboost;
-    } else if (shiftDown) {
+    } else if (forwardInput > 0.0f && shiftDown) {
         speed = kBoostSpeed;
         state_ = FlightState::Boost;
     }
