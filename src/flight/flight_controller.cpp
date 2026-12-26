@@ -17,6 +17,7 @@ constexpr float kSweepHeights[3] = {0.20f, 0.90f, 1.60f};
 
 float clampf(float v, float lo, float hi) { return std::max(lo, std::min(v, hi)); }
 float length(float x, float y, float z) { return std::sqrt(x*x+y*y+z*z); }
+// Экспоненциальное сглаживание не зависит от FPS: 1-exp(-rate*dt).
 float smoothRate(float rate, float dt) { return 1.0f - std::exp(-rate * clampf(dt, 0.0f, 0.05f)); }
 bool down(int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; }
 
@@ -207,6 +208,8 @@ void FlightController::update(float deltaSeconds) {
     const float side=(down(config_.rightKey)?1.0f:0.0f)-
                      (down(config_.leftKey)?1.0f:0.0f);
     const Vector3 cam=CAM::GET_GAMEPLAY_CAM_ROT(2);
+    // Базис движения строится из yaw/pitch игровой камеры: W/S — по взгляду,
+    // A/D — боковой стрейф. Pitch ограничен для устойчивой 3D-ориентации.
     const float yaw=cam.z*kRad, pitch=clampf(cam.x,-80.0f,80.0f)*kRad;
     float fx=-std::sin(yaw)*std::cos(pitch), fy=std::cos(yaw)*std::cos(pitch), fz=std::sin(pitch);
     float rx=std::cos(yaw), ry=std::sin(yaw);
@@ -236,6 +239,8 @@ void FlightController::update(float deltaSeconds) {
     const float rate=(targetSpeed>speed_)?config_.accelerationRate:config_.brakingRate;
     speed_ += (targetSpeed-speed_)*smoothRate(rate,dt);
 
+    // При смене направления скорость не обнуляется: вектор инерции плавно
+    // доворачивается к новому курсу, создавая воздушный занос.
     if (inputLen>0.01f && state_!=FlightState::Braking) {
         const float turn=smoothRate(config_.turnRate,dt);
         velocity_.x+=(dx*speed_-velocity_.x)*turn;
@@ -257,6 +262,7 @@ void FlightController::update(float deltaSeconds) {
     const bool high=state_==FlightState::Boost || state_==FlightState::Superboost;
     const float wantedPitch=state_==FlightState::Hover ? -fwd*14.0f :
         high ? clampf(-cam.x,-80.0f,80.0f) : 0.0f;
+    // Крен складывается из скорости поворота камеры и бокового ввода A/D.
     const float wantedRoll=clampf((-yawRate_*0.035f)+(side*(high?28.0f:12.0f)),
                                   high?-45.0f:-20.0f,high?45.0f:20.0f);
     bodyPitch_+=(wantedPitch-bodyPitch_)*smoothRate(5.0f,dt);
@@ -265,6 +271,8 @@ void FlightController::update(float deltaSeconds) {
     ENTITY::SET_ENTITY_HEADING(ped,heading);
     ENTITY::SET_ENTITY_ROTATION(ped,bodyPitch_,bodyRoll_,heading,2,TRUE);
 
+    // Superboost перемещает педа только после трёх асинхронных capsule sweep-тестов;
+    // Hover и Boost используют непрерывную скорость через SET_ENTITY_VELOCITY.
     if (state_==FlightState::Superboost) {
         updateSuperboostSweep(ped,velocity_,dt);
         ENTITY::SET_ENTITY_VELOCITY(ped,velocity_.x*0.1f,velocity_.y*0.1f,velocity_.z*0.1f);
