@@ -33,14 +33,17 @@ bool keyDown(int key) noexcept {
 int startPlayerSweep(
     const Vector3& from,
     const Vector3& to,
-    Entity ignoredEntity
+    Entity ignoredEntity,
+    float bodyHeightOffset
 ) noexcept {
     constexpr std::uint64_t kStartShapeTestCapsule = 0x28579D1B8F8AAC80;
+    // Three parallel sweeps are issued at ankle, torso and head height.
+    // Each capsule follows the flight segment and overlaps the full ped body.
     return invoke<int>(
         kStartShapeTestCapsule,
-        from.x, from.y, from.z + 0.9f,
-        to.x, to.y, to.z + 0.9f,
-        0.45f, 511, ignoredEntity, 7
+        from.x, from.y, from.z + bodyHeightOffset,
+        to.x, to.y, to.z + bodyHeightOffset,
+        0.42f, 511, ignoredEntity, 7
     );
 }
 } // namespace
@@ -62,7 +65,7 @@ void FlightController::enable() {
     superboostUntilShiftRelease_ = false;
     previousShiftDown_ = keyDown(kShiftKey);
     lastShiftTapMs_ = 0;
-    pendingSuperboostShapeTest_ = 0;
+    for (int& test : pendingSuperboostShapeTests_) test = 0;
 
     // Remove any currently equipped parachute. Config flags 362/363 are
     // HasReserveParachute / UseReserveParachute; false clears both states.
@@ -268,66 +271,122 @@ void FlightController::update(float deltaSeconds) {
             : 0.0f;
         const float distance = speed * dt;
 
-        if (pendingSuperboostShapeTest_ != 0) {
-            constexpr std::uint64_t kGetShapeTestResult = 0x3D87450E15D98694;
+        constexpr std::uint64_t kGetShapeTestResult = 0x3D87450E15D98694;
+        constexpr float kSweepHeights[3] = {0.25f, 0.90f, 1.55f};
+        bool sweepPending = false;
+        bool sweepInvalid = false;
+        bool collisionFound = false;
+        float nearestSafeDistance = distance;
+
+        // Poll every height lane. Do not advance until all three sweeps finish.
+        for (int i = 0; i < 3; ++i) {
+            int& handle = pendingSuperboostShapeTests_[i];
+            if (handle == 0 || handle == -1) continue;
+
             BOOL didHit = FALSE;
             Vector3 hitPosition{};
             Vector3 surfaceNormal{};
             Entity hitEntity = 0;
             const int result = invoke<int>(
                 kGetShapeTestResult,
-                pendingSuperboostShapeTest_,
+                handle,
                 &didHit,
                 &hitPosition,
                 &surfaceNormal,
                 &hitEntity
             );
 
-            if (result == 2) {
-                if (didHit != FALSE) {
-                    const float dx = hitPosition.x - pendingSuperboostStart_.x;
-                    const float dy = hitPosition.y - pendingSuperboostStart_.y;
-                    const float dz = hitPosition.z - pendingSuperboostStart_.z;
-                    const float hitDistance = std::sqrt(dx * dx + dy * dy + dz * dz);
-                    const float safeDistance = (hitDistance > kCollisionClearance)
-                        ? (hitDistance - kCollisionClearance) : 0.0f;
-                    ENTITY::SET_ENTITY_COORDS_NO_OFFSET(
-                        player,
-                        pendingSuperboostStart_.x + directionX * safeDistance,
-                        pendingSuperboostStart_.y + directionY * safeDistance,
-                        pendingSuperboostStart_.z + directionZ * safeDistance,
-                        FALSE, FALSE, FALSE
-                    );
-                } else {
-                    ENTITY::SET_ENTITY_COORDS_NO_OFFSET(
-                        player,
-                        pendingSuperboostTarget_.x,
-                        pendingSuperboostTarget_.y,
-                        pendingSuperboostTarget_.z,
-                        FALSE, FALSE, FALSE
-                    );
-                }
-                pendingSuperboostShapeTest_ = 0;
-            } else if (result == 0) {
-                // Invalidated test: discard it and retry from the current position.
-                pendingSuperboostShapeTest_ = 0;
+            if (result == 1) {
+                sweepPending = true;
+                continue;
             }
-            // result == 1 means still pending; do not start another segment.
+            if (result == 0) {
+                sweepInvalid = true;
+                handle = 0;
+                continue;
+            }
+
+            handle = -1; // completed
+            if (didHit != FALSE) {
+                const float segmentX = pendingSuperboostTarget_.x - pendingSuperboostStart_.x;
+                const float segmentY = pendingSuperboostTarget_.y - pendingSuperboostStart_.y;
+                const float segmentZ = pendingSuperboostTarget_.z - pendingSuperboostStart_.z;
+                const float segmentLength = std::sqrt(
+                    segmentX * segmentX + segmentY * segmentY + segmentZ * segmentZ);
+                if (segmentLength > 0.001f) {
+                    const float hitX = hitPosition.x - pendingSuperboostStart_.x;
+                    const float hitY = hitPosition.y - pendingSuperboostStart_.y;
+                    const float hitZ = hitPosition.z - kSweepHeights[i] -
+                                       pendingSuperboostStart_.z;
+                    const float projected = (hitX * segmentX + hitY * segmentY +
+                                             hitZ * segmentZ) / segmentLength;
+                    const float safeDistance = (projected > kCollisionClearance)
+                        ? projected - kCollisionClearance : 0.0f;
+                    if (safeDistance < nearestSafeDistance) {
+                        nearestSafeDistance = safeDistance;
+                    }
+                    collisionFound = true;
+                }
+            }
         }
 
-        if (pendingSuperboostShapeTest_ == 0 && distance > 0.0f) {
+        if (collisionFound) {
+            const float segmentX = pendingSuperboostTarget_.x - pendingSuperboostStart_.x;
+            const float segmentY = pendingSuperboostTarget_.y - pendingSuperboostStart_.y;
+            const float segmentZ = pendingSuperboostTarget_.z - pendingSuperboostStart_.z;
+            const float segmentLength = std::sqrt(
+                segmentX * segmentX + segmentY * segmentY + segmentZ * segmentZ);
+            if (segmentLength > 0.001f) {
+                const float ratio = nearestSafeDistance / segmentLength;
+                ENTITY::SET_ENTITY_COORDS_NO_OFFSET(
+                    player,
+                    pendingSuperboostStart_.x + segmentX * ratio,
+                    pendingSuperboostStart_.y + segmentY * ratio,
+                    pendingSuperboostStart_.z + segmentZ * ratio,
+                    FALSE, FALSE, FALSE
+                );
+            }
+            for (int& test : pendingSuperboostShapeTests_) test = 0;
+            sweepPending = true; // hold position; do not launch another segment this tick
+        } else if (sweepInvalid) {
+            for (int& test : pendingSuperboostShapeTests_) test = 0;
+        } else {
+            bool allComplete = true;
+            for (int test : pendingSuperboostShapeTests_) {
+                if (test != -1) allComplete = false;
+                if (test > 0) sweepPending = true;
+            }
+            if (!sweepPending && allComplete) {
+                ENTITY::SET_ENTITY_COORDS_NO_OFFSET(
+                    player,
+                    pendingSuperboostTarget_.x,
+                    pendingSuperboostTarget_.y,
+                    pendingSuperboostTarget_.z,
+                    FALSE, FALSE, FALSE
+                );
+                for (int& test : pendingSuperboostShapeTests_) test = 0;
+            }
+        }
+
+        bool noSweepActive = true;
+        for (int test : pendingSuperboostShapeTests_) {
+            if (test != 0) noSweepActive = false;
+        }
+        if (noSweepActive && !sweepPending && distance > 0.0f) {
             const Vector3 current = ENTITY::GET_ENTITY_COORDS(player, TRUE);
             pendingSuperboostStart_ = current;
-            // ScriptHookV Vector3 stores padding DWORDs between coordinates;
-            // assign members explicitly instead of aggregate-initializing it.
+            // ScriptHookV Vector3 contains padding DWORDs; assign coordinates explicitly.
             pendingSuperboostTarget_.x = current.x + directionX * distance;
             pendingSuperboostTarget_.y = current.y + directionY * distance;
             pendingSuperboostTarget_.z = current.z + directionZ * distance;
-            pendingSuperboostShapeTest_ = startPlayerSweep(
-                pendingSuperboostStart_,
-                pendingSuperboostTarget_,
-                player
-            );
+            for (int i = 0; i < 3; ++i) {
+                pendingSuperboostShapeTests_[i] = startPlayerSweep(
+                    pendingSuperboostStart_,
+                    pendingSuperboostTarget_,
+                    player,
+                    kSweepHeights[i]
+                );
+            }
         }
     } else {
         pendingSuperboostShapeTest_ = 0;

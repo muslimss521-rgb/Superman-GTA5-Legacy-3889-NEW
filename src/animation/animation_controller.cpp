@@ -6,7 +6,9 @@
 
 namespace superman {
 namespace {
-constexpr int kLoopFlag = 9; // AF_LOOPING | AF_NOT_INTERRUPTABLE; do not mark as AF_SECONDARY
+constexpr int kLoopFlag = 9; // AF_LOOPING | AF_NOT_INTERRUPTABLE
+constexpr char kBoostDictionary[] = "gtaxdev@boost_anim";
+constexpr char kBoostClip[] = "boost_anim";
 
 struct AnimationEntry {
     const char* dictionary;
@@ -16,29 +18,47 @@ struct AnimationEntry {
 AnimationEntry animationForState(FlightState state) noexcept {
     switch (state) {
     case FlightState::Hover:
-        // Match the Hover dictionary and clip names in the streamed DLC YCD.
         return {"gtaxdev@hover_anim", "hover_anim"};
     case FlightState::Boost:
-        return {"gtaxdev@boost_anim", "boost_anim"};
+        return {kBoostDictionary, kBoostClip};
     case FlightState::Superboost:
         return {"gtaxdev@superboost_anim", "superboost_anim"};
     default:
         return {nullptr, nullptr};
     }
 }
+
+void playLoop(Ped player, const char* dictionary, const char* clip) {
+    AI::TASK_PLAY_ANIM(
+        player,
+        const_cast<char*>(dictionary),
+        const_cast<char*>(clip),
+        8.0f,
+        -8.0f,
+        -1,
+        kLoopFlag,
+        1.0f,
+        FALSE,
+        FALSE,
+        FALSE
+    );
+}
 } // namespace
 
 void AnimationController::update(Ped player, FlightState state, bool flying) {
     if (!flying) {
-        // Stop only the animation owned by this controller when flight ends.
-        if (hasCurrentAnimation_ && player != 0 &&
-            ENTITY::DOES_ENTITY_EXIST(player)) {
-            AI::STOP_ANIM_TASK(
-                player,
-                const_cast<char*>(currentDictionary_),
-                const_cast<char*>(currentClip_),
-                0.0f
-            );
+        if (player != 0 && ENTITY::DOES_ENTITY_EXIST(player)) {
+            if (hasCurrentAnimation_ && currentDictionary_ && currentClip_) {
+                AI::STOP_ANIM_TASK(
+                    player,
+                    const_cast<char*>(currentDictionary_),
+                    const_cast<char*>(currentClip_),
+                    0.0f
+                );
+            }
+            if (superboostFallbackActive_) {
+                AI::STOP_ANIM_TASK(player, kBoostDictionary, kBoostClip, 0.0f);
+            }
         }
         shutdown();
         return;
@@ -61,32 +81,56 @@ void AnimationController::update(Ped player, FlightState state, bool flying) {
         currentDictionary_ != desired.dictionary ||
         currentClip_ != desired.clip;
 
-    // When the flight mode changes, explicitly stop the previous clip first.
-    // Otherwise GTA can keep the Boost task alive while Superboost is requested.
-    if (stateChanged && hasCurrentAnimation_ && currentDictionary_ && currentClip_) {
-        AI::STOP_ANIM_TASK(
-            player,
-            const_cast<char*>(currentDictionary_),
-            const_cast<char*>(currentClip_),
-            0.0f
-        );
+    if (stateChanged) {
+        if (hasCurrentAnimation_ && currentDictionary_ && currentClip_) {
+            AI::STOP_ANIM_TASK(
+                player,
+                const_cast<char*>(currentDictionary_),
+                const_cast<char*>(currentClip_),
+                0.0f
+            );
+        }
+        if (superboostFallbackActive_) {
+            AI::STOP_ANIM_TASK(player, kBoostDictionary, kBoostClip, 0.0f);
+        }
+
+        currentState_ = state;
+        currentDictionary_ = desired.dictionary;
+        currentClip_ = desired.clip;
+        hasCurrentAnimation_ = true;
+        superboostFallbackActive_ = false;
+        animationAttemptStartedMs_ = GetTickCount64();
     }
 
-    currentState_ = state;
-    currentDictionary_ = desired.dictionary;
-    currentClip_ = desired.clip;
-    hasCurrentAnimation_ = true;
-
-    if (!STREAMING::HAS_ANIM_DICT_LOADED(const_cast<char*>(currentDictionary_))) {
-        STREAMING::REQUEST_ANIM_DICT(const_cast<char*>(currentDictionary_));
+    // If the Superboost YCD cannot provide its requested clip, keep a valid
+    // full-body Boost pose instead of leaving the ped in GTA's T-pose.
+    if (superboostFallbackActive_) {
+        if (!STREAMING::HAS_ANIM_DICT_LOADED(kBoostDictionary)) {
+            STREAMING::REQUEST_ANIM_DICT(kBoostDictionary);
+            return;
+        }
+        if (!ENTITY::IS_ENTITY_PLAYING_ANIM(
+                player, kBoostDictionary, kBoostClip, 3)) {
+            playLoop(player, kBoostDictionary, kBoostClip);
+        }
         return;
     }
 
-    // Re-issue only the requested full-body looping clip when it is not active.
-    // Loop + not-interruptable keeps the full-body flight pose from being replaced
-    // by ambient falling/locomotion tasks. AF_SECONDARY (32) is intentionally omitted.
-    // Blend-in/out are deliberately high enough
-    // to replace the default walking/falling locomotion cleanly.
+    if (!STREAMING::HAS_ANIM_DICT_LOADED(const_cast<char*>(currentDictionary_))) {
+        STREAMING::REQUEST_ANIM_DICT(const_cast<char*>(currentDictionary_));
+
+        if (state == FlightState::Superboost &&
+            GetTickCount64() - animationAttemptStartedMs_ >= 1000) {
+            if (!STREAMING::HAS_ANIM_DICT_LOADED(kBoostDictionary)) {
+                STREAMING::REQUEST_ANIM_DICT(kBoostDictionary);
+            } else {
+                playLoop(player, kBoostDictionary, kBoostClip);
+                superboostFallbackActive_ = true;
+            }
+        }
+        return;
+    }
+
     if (ENTITY::IS_ENTITY_PLAYING_ANIM(
             player,
             const_cast<char*>(currentDictionary_),
@@ -95,19 +139,20 @@ void AnimationController::update(Ped player, FlightState state, bool flying) {
         return;
     }
 
-    AI::TASK_PLAY_ANIM(
-        player,
-        const_cast<char*>(currentDictionary_),
-        const_cast<char*>(currentClip_),
-        8.0f,
-        -8.0f,
-        -1,
-        kLoopFlag,
-        1.0f,
-        FALSE,
-        FALSE,
-        FALSE
-    );
+    // Give Superboost's own clip time to start. If its internal clip name is
+    // absent from the YCD, switch to the known working Boost loop, not a T-pose.
+    if (state == FlightState::Superboost &&
+        GetTickCount64() - animationAttemptStartedMs_ >= 500) {
+        if (!STREAMING::HAS_ANIM_DICT_LOADED(kBoostDictionary)) {
+            STREAMING::REQUEST_ANIM_DICT(kBoostDictionary);
+            return;
+        }
+        playLoop(player, kBoostDictionary, kBoostClip);
+        superboostFallbackActive_ = true;
+        return;
+    }
+
+    playLoop(player, currentDictionary_, currentClip_);
 }
 
 void AnimationController::shutdown() noexcept {
@@ -116,5 +161,7 @@ void AnimationController::shutdown() noexcept {
     currentState_ = FlightState::Grounded;
     lastCheckMs_ = 0;
     hasCurrentAnimation_ = false;
+    superboostFallbackActive_ = false;
+    animationAttemptStartedMs_ = 0;
 }
 }

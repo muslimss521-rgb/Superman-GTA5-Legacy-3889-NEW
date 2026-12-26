@@ -19,5 +19,7 @@ private:
     FlightState currentState_ = FlightState::Grounded;
     std::uint64_t lastCheckMs_ = 0;
     bool hasCurrentAnimation_ = false;
+    bool superboostFallbackActive_ = false;
+    std::uint64_t animationAttemptStartedMs_ = 0;
 };
 }
