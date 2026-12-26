@@ -183,7 +183,7 @@ void FlightController::update(float deltaSeconds) {
     const bool conflictingFall = PED::GET_PED_PARACHUTE_STATE(ped) > 0 ||
         PED::IS_PED_IN_PARACHUTE_FREE_FALL(ped) || PED::IS_PED_FALLING(ped);
     if (conflictingFall && !fallTaskCleared_) {
-        TASK::CLEAR_PED_TASKS_IMMEDIATELY(ped);
+        AI::CLEAR_PED_TASKS_IMMEDIATELY(ped);
         fallTaskCleared_=true;
     } else if (!conflictingFall) {
         fallTaskCleared_=false;
