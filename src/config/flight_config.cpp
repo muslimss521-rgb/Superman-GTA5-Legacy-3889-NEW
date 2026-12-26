@@ -70,7 +70,8 @@ FlightConfig FlightConfig::load(const std::string& iniPath) {
         : readFloat(iniPath, "Flight", "DoubleTapWindow", 0.80f);
 
     c.collisionClearance = readFloat(iniPath, "Flight", "CollisionClearance", 1.85f);
-    c.superboostCollisionRadius = readFloat(iniPath, "Flight", "CollisionRadius", 0.65f);
+    c.superboostCollisionRadius = readFloat(iniPath, "Flight", "SuperboostCollisionRadius",
+        readFloat(iniPath, "Flight", "CollisionRadius", 0.65f));
     c.superboostExitOnRelease = readBool(iniPath, "Flight", "ExitFlightOnSuperboostRelease", false);
     c.superboostDoubleTap = readBool(iniPath, "Flight", "SuperboostDoubleTap", true);
     c.superboostFreezeSeconds = readFloat(iniPath, "Flight", "SuperboostFrozenTimeSec", 1.0f);
