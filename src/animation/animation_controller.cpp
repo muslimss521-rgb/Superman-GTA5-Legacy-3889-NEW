@@ -32,12 +32,10 @@ AnimationEntry animationForState(FlightState state) noexcept {
     }
 }
 
-float computeNormalizedPhase(const char* dictionary, const char* clip, float freezeSeconds) {
-    // ScriptHookV exposes this native as ENTITY::_GET_ANIM_DURATION.
-    const float duration = ENTITY::_GET_ANIM_DURATION(
-        const_cast<char*>(dictionary),
-        const_cast<char*>(clip)
-    );
+float computeNormalizedPhase(Ped player, const char* dictionary, const char* clip, float freezeSeconds) {
+    // Получаем длительность активного клипа нативом ScriptHookV.
+    const float duration = ENTITY::GET_ENTITY_ANIM_TOTAL_TIME(
+        player, const_cast<char*>(dictionary), const_cast<char*>(clip));
     if (duration <= 0.001f) {
         return 0.999f;
     }
