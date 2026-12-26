@@ -1,0 +1,75 @@
+#include "config/flight_config.h"
+
+#include <Windows.h>
+#include <algorithm>
+#include <cctype>
+#include <cstdlib>
+#include <string>
+
+namespace superman {
+namespace {
+std::string readString(const std::string& path, const char* section,
+                       const char* key, const char* fallback) {
+    char value[128]{};
+    GetPrivateProfileStringA(section, key, fallback, value,
+                             static_cast<DWORD>(sizeof(value)), path.c_str());
+    return value;
+}
+float readFloat(const std::string& path, const char* section,
+                const char* key, float fallback) {
+    const std::string value = readString(path, section, key, "");
+    if (value.empty()) return fallback;
+    char* end = nullptr;
+    const float parsed = std::strtof(value.c_str(), &end);
+    return end == value.c_str() ? fallback : parsed;
+}
+bool readBool(const std::string& path, const char* section,
+              const char* key, bool fallback) {
+    const std::string v = readString(path, section, key, fallback ? "true" : "false");
+    return _stricmp(v.c_str(), "true") == 0 || v == "1" || _stricmp(v.c_str(), "yes") == 0;
+}
+int parseKey(std::string value, int fallback) {
+    for (char& c : value) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    if (value.size() == 1) return static_cast<unsigned char>(value[0]);
+    if (value == "SHIFT" || value == "LSHIFT") return VK_SHIFT;
+    if (value == "SPACE") return VK_SPACE;
+    if (value == "CTRL") return VK_CONTROL;
+    if (value == "ALT") return VK_MENU;
+    return fallback;
+}
+} // namespace
+
+FlightConfig FlightConfig::load(const std::string& iniPath) {
+    FlightConfig c;
+    c.enabled = readBool(iniPath, "Flight", "Enabled", true);
+    c.toggleKey = parseKey(readString(iniPath, "Flight", "ToggleKey", "H"), 'H');
+    c.forwardKey = parseKey(readString(iniPath, "Flight", "ForwardKey", "W"), 'W');
+    c.backwardKey = parseKey(readString(iniPath, "Flight", "BackwardKey", "S"), 'S');
+    c.leftKey = parseKey(readString(iniPath, "Flight", "LeftKey", "A"), 'A');
+    c.rightKey = parseKey(readString(iniPath, "Flight", "RightKey", "D"), 'D');
+    c.boostKey = parseKey(readString(iniPath, "Flight", "BoostKey", "SHIFT"), VK_SHIFT);
+    c.hoverSpeed = readFloat(iniPath, "Flight", "HoverSpeed", 10.0f);
+    c.boostSpeed = readFloat(iniPath, "Flight", "BoostSpeed", 100.0f);
+    c.superboostSpeed = readFloat(iniPath, "Flight", "SuperboostSpeed", 333.3333f);
+    c.accelerationRate = readFloat(iniPath, "Flight", "AccelerationRate", 3.5f);
+    c.brakingRate = readFloat(iniPath, "Flight", "BrakingRate", 2.2f);
+    c.turnRate = readFloat(iniPath, "Flight", "TurnRate", 2.8f);
+    c.takeoffDuration = readFloat(iniPath, "Flight", "TakeoffDuration", 0.30f);
+    c.takeoffImpulse = readFloat(iniPath, "Flight", "TakeoffImpulse", 5.5f);
+    c.superboostDoubleTapWindow = readFloat(iniPath, "Flight", "DoubleTapWindow", 0.80f);
+    c.collisionClearance = readFloat(iniPath, "Flight", "CollisionClearance", 1.85f);
+    c.superboostCollisionRadius = readFloat(iniPath, "Flight", "CollisionRadius", 0.65f);
+    c.superboostExitOnRelease = readBool(iniPath, "Flight", "SuperboostExitOnRelease", false);
+    c.superboostFreezeSeconds = readFloat(iniPath, "Flight", "SuperboostFreezeSeconds", 1.0f);
+    c.effectsEnabled = readBool(iniPath, "Flight", "EffectsEnabled", true);
+
+    c.hoverSpeed = std::max(0.1f, c.hoverSpeed);
+    c.boostSpeed = std::max(c.hoverSpeed, c.boostSpeed);
+    c.superboostSpeed = std::max(c.boostSpeed, c.superboostSpeed);
+    c.accelerationRate = std::max(0.1f, c.accelerationRate);
+    c.brakingRate = std::max(0.1f, c.brakingRate);
+    c.takeoffDuration = std::clamp(c.takeoffDuration, 0.1f, 1.0f);
+    c.superboostCollisionRadius = std::clamp(c.superboostCollisionRadius, 0.2f, 1.5f);
+    return c;
+}
+} // namespace superman
