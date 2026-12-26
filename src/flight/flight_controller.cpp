@@ -43,7 +43,7 @@ int startPlayerSweep(
         kStartShapeTestCapsule,
         from.x, from.y, from.z + bodyHeightOffset,
         to.x, to.y, to.z + bodyHeightOffset,
-        0.42f, 511, ignoredEntity, 7
+        0.60f, 511, ignoredEntity, 7
     );
 }
 } // namespace
@@ -66,6 +66,8 @@ void FlightController::enable() {
     previousShiftDown_ = keyDown(kShiftKey);
     lastShiftTapMs_ = 0;
     for (int& test : pendingSuperboostShapeTests_) test = 0;
+    pendingSuperboostCollisionFound_ = false;
+    pendingSuperboostSafeDistance_ = 0.0f;
 
     // Remove any currently equipped parachute. Config flags 362/363 are
     // HasReserveParachute / UseReserveParachute; false clears both states.
@@ -299,13 +301,17 @@ void FlightController::update(float deltaSeconds) {
         constexpr float kSweepHeights[3] = {0.25f, 0.90f, 1.55f};
         bool sweepPending = false;
         bool sweepInvalid = false;
-        bool collisionFound = false;
-        float nearestSafeDistance = distance;
+        bool allComplete = true;
 
-        // Poll every height lane. Do not advance until all three sweeps finish.
+        // Preserve completed lane results across frames. Never resolve a
+        // collision or advance the ped until every body-height sweep finishes.
         for (int i = 0; i < 3; ++i) {
             int& handle = pendingSuperboostShapeTests_[i];
-            if (handle == 0 || handle == -1) continue;
+            if (handle == 0) {
+                allComplete = false;
+                continue;
+            }
+            if (handle == -1) continue;
 
             BOOL didHit = FALSE;
             Vector3 hitPosition{};
@@ -321,6 +327,7 @@ void FlightController::update(float deltaSeconds) {
             );
 
             if (result == 1) {
+                allComplete = false;
                 sweepPending = true;
                 continue;
             }
@@ -330,7 +337,7 @@ void FlightController::update(float deltaSeconds) {
                 continue;
             }
 
-            handle = -1; // completed
+            handle = -1;
             if (didHit != FALSE) {
                 const float segmentX = pendingSuperboostTarget_.x - pendingSuperboostStart_.x;
                 const float segmentY = pendingSuperboostTarget_.y - pendingSuperboostStart_.y;
@@ -346,41 +353,39 @@ void FlightController::update(float deltaSeconds) {
                                              hitZ * segmentZ) / segmentLength;
                     const float safeDistance = (projected > kCollisionClearance)
                         ? projected - kCollisionClearance : 0.0f;
-                    if (safeDistance < nearestSafeDistance) {
-                        nearestSafeDistance = safeDistance;
+                    if (!pendingSuperboostCollisionFound_ ||
+                        safeDistance < pendingSuperboostSafeDistance_) {
+                        pendingSuperboostSafeDistance_ = safeDistance;
                     }
-                    collisionFound = true;
+                    pendingSuperboostCollisionFound_ = true;
                 }
             }
         }
 
-        if (collisionFound) {
-            const float segmentX = pendingSuperboostTarget_.x - pendingSuperboostStart_.x;
-            const float segmentY = pendingSuperboostTarget_.y - pendingSuperboostStart_.y;
-            const float segmentZ = pendingSuperboostTarget_.z - pendingSuperboostStart_.z;
-            const float segmentLength = std::sqrt(
-                segmentX * segmentX + segmentY * segmentY + segmentZ * segmentZ);
-            if (segmentLength > 0.001f) {
-                const float ratio = nearestSafeDistance / segmentLength;
-                ENTITY::SET_ENTITY_COORDS_NO_OFFSET(
-                    player,
-                    pendingSuperboostStart_.x + segmentX * ratio,
-                    pendingSuperboostStart_.y + segmentY * ratio,
-                    pendingSuperboostStart_.z + segmentZ * ratio,
-                    FALSE, FALSE, FALSE
-                );
-            }
+        if (sweepInvalid) {
+            // An invalid lane means the complete body sweep is untrustworthy.
+            // Fail closed: discard the segment and retry from the current point.
             for (int& test : pendingSuperboostShapeTests_) test = 0;
-            sweepPending = true; // hold position; do not launch another segment this tick
-        } else if (sweepInvalid) {
-            for (int& test : pendingSuperboostShapeTests_) test = 0;
-        } else {
-            bool allComplete = true;
-            for (int test : pendingSuperboostShapeTests_) {
-                if (test != -1) allComplete = false;
-                if (test > 0) sweepPending = true;
-            }
-            if (!sweepPending && allComplete) {
+            pendingSuperboostCollisionFound_ = false;
+            pendingSuperboostSafeDistance_ = 0.0f;
+        } else if (allComplete && !sweepPending) {
+            if (pendingSuperboostCollisionFound_) {
+                const float segmentX = pendingSuperboostTarget_.x - pendingSuperboostStart_.x;
+                const float segmentY = pendingSuperboostTarget_.y - pendingSuperboostStart_.y;
+                const float segmentZ = pendingSuperboostTarget_.z - pendingSuperboostStart_.z;
+                const float segmentLength = std::sqrt(
+                    segmentX * segmentX + segmentY * segmentY + segmentZ * segmentZ);
+                if (segmentLength > 0.001f) {
+                    const float ratio = pendingSuperboostSafeDistance_ / segmentLength;
+                    ENTITY::SET_ENTITY_COORDS_NO_OFFSET(
+                        player,
+                        pendingSuperboostStart_.x + segmentX * ratio,
+                        pendingSuperboostStart_.y + segmentY * ratio,
+                        pendingSuperboostStart_.z + segmentZ * ratio,
+                        FALSE, FALSE, FALSE
+                    );
+                }
+            } else {
                 ENTITY::SET_ENTITY_COORDS_NO_OFFSET(
                     player,
                     pendingSuperboostTarget_.x,
@@ -388,8 +393,10 @@ void FlightController::update(float deltaSeconds) {
                     pendingSuperboostTarget_.z,
                     FALSE, FALSE, FALSE
                 );
-                for (int& test : pendingSuperboostShapeTests_) test = 0;
             }
+            for (int& test : pendingSuperboostShapeTests_) test = 0;
+            pendingSuperboostCollisionFound_ = false;
+            pendingSuperboostSafeDistance_ = 0.0f;
         }
 
         bool noSweepActive = true;
@@ -403,6 +410,8 @@ void FlightController::update(float deltaSeconds) {
             pendingSuperboostTarget_.x = current.x + directionX * distance;
             pendingSuperboostTarget_.y = current.y + directionY * distance;
             pendingSuperboostTarget_.z = current.z + directionZ * distance;
+            pendingSuperboostCollisionFound_ = false;
+            pendingSuperboostSafeDistance_ = 0.0f;
             for (int i = 0; i < 3; ++i) {
                 pendingSuperboostShapeTests_[i] = startPlayerSweep(
                     pendingSuperboostStart_,
