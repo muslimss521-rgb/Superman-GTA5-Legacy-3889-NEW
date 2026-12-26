@@ -8,7 +8,7 @@ namespace superman {
 namespace {
 constexpr int kLoopFlag = 9;         // AF_LOOPING | AF_NOT_INTERRUPTABLE
 constexpr int kFrozenFrameFlag = 10; // AF_HOLD_LAST_FRAME | AF_NOT_INTERRUPTABLE
-constexpr float kSuperboostTargetSeconds = 1.0f;
+constexpr float kSuperboostFreezeSeconds = 1.0f;
 char kBoostDictionary[] = "gtaxdev@boost_anim";
 char kBoostClip[] = "boost_anim";
 
@@ -30,7 +30,7 @@ AnimationEntry animationForState(FlightState state) noexcept {
     }
 }
 
-float computeNormalizedPhase(const char* dictionary, const char* clip, float targetSeconds) {
+float computeNormalizedPhase(const char* dictionary, const char* clip) {
     // ScriptHookV exposes this native as ENTITY::_GET_ANIM_DURATION.
     const float duration = ENTITY::_GET_ANIM_DURATION(
         const_cast<char*>(dictionary),
@@ -39,7 +39,7 @@ float computeNormalizedPhase(const char* dictionary, const char* clip, float tar
     if (duration <= 0.001f) {
         return 0.999f;
     }
-    float phase = targetSeconds / duration;
+    float phase = kSuperboostFreezeSeconds / duration;
     if (phase >= 1.0f) phase = 0.999f;
     if (phase < 0.0f) phase = 0.0f;
     return phase;
@@ -61,10 +61,10 @@ void playLoop(Ped player, const char* dictionary, const char* clip) {
     );
 }
 
-void playFrozenAtSeconds(Ped player, const char* dictionary, const char* clip, float targetSeconds) {
+void playSuperboostFrozenAtOneSecond(Ped player, const char* dictionary, const char* clip) {
     char* dictPtr = const_cast<char*>(dictionary);
     char* clipPtr = const_cast<char*>(clip);
-    const float phase = computeNormalizedPhase(dictionary, clip, targetSeconds);
+    const float phase = computeNormalizedPhase(dictionary, clip);
 
     AI::TASK_PLAY_ANIM(
         player,
