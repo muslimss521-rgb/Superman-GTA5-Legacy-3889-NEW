@@ -7,8 +7,8 @@
 namespace superman {
 namespace {
 constexpr int kLoopFlag = 9; // AF_LOOPING | AF_NOT_INTERRUPTABLE
-constexpr char kBoostDictionary[] = "gtaxdev@boost_anim";
-constexpr char kBoostClip[] = "boost_anim";
+char kBoostDictionary[] = "gtaxdev@boost_anim";
+char kBoostClip[] = "boost_anim";
 
 struct AnimationEntry {
     const char* dictionary;
