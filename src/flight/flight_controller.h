@@ -41,6 +41,7 @@ private:
     FlightState state_=FlightState::Grounded;
     bool configured_=false, active_=false;
     bool previousToggle_=false, previousShift_=false, superboostLatched_=false;
+    bool superboostReleaseBraking_=false;
     bool sonicBoomPending_=false, landingPending_=false;
     bool takeoffStarted_=false;
     std::uint64_t lastShiftTapMs_=0;
