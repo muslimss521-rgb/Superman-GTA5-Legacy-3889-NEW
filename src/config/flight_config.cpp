@@ -56,10 +56,19 @@ FlightConfig FlightConfig::load(const std::string& iniPath) {
     c.superboostSpeed = readFloat(iniPath, "Flight", "SuperboostSpeed", 333.3333f);
     c.accelerationRate = readFloat(iniPath, "Flight", "AccelerationRate", 3.5f);
     c.brakingRate = readFloat(iniPath, "Flight", "BrakingRate", 2.2f);
+    c.hoverDragRate = readFloat(iniPath, "Flight", "HoverDrag", 2.8f);
+    c.boostDragRate = readFloat(iniPath, "Flight", "BoostDrag", 1.5f);
     c.turnRate = readFloat(iniPath, "Flight", "TurnRate", 2.8f);
     c.takeoffDuration = readFloat(iniPath, "Flight", "TakeoffDuration", 0.28f);
     c.takeoffImpulse = readFloat(iniPath, "Flight", "TakeoffImpulse", 11.0f);
-    c.superboostDoubleTapWindow = readFloat(iniPath, "Flight", "DoubleTapWindow", 0.80f);
+
+    // Новое имя параметра задаёт окно в миллисекундах; старый ключ в секундах
+    // оставлен для обратной совместимости с прежними Superman.ini.
+    const float windowMs = readFloat(iniPath, "Flight", "DoubleTapWindowMs", -1.0f);
+    c.superboostDoubleTapWindow = windowMs >= 0.0f
+        ? windowMs / 1000.0f
+        : readFloat(iniPath, "Flight", "DoubleTapWindow", 0.80f);
+
     c.collisionClearance = readFloat(iniPath, "Flight", "CollisionClearance", 1.85f);
     c.superboostCollisionRadius = readFloat(iniPath, "Flight", "CollisionRadius", 0.65f);
     c.superboostExitOnRelease = readBool(iniPath, "Flight", "ExitFlightOnSuperboostRelease", false);
@@ -72,8 +81,11 @@ FlightConfig FlightConfig::load(const std::string& iniPath) {
     c.hoverSpeed = std::max(0.1f, c.hoverSpeed);
     c.boostSpeed = std::max(c.hoverSpeed, c.boostSpeed);
     c.superboostSpeed = std::max(c.boostSpeed, c.superboostSpeed);
-    c.accelerationRate = std::max(0.1f, c.accelerationRate);
-    c.brakingRate = std::max(0.1f, c.brakingRate);
+    c.accelerationRate = std::clamp(c.accelerationRate, 0.1f, 50.0f);
+    c.brakingRate = std::clamp(c.brakingRate, 0.1f, 50.0f);
+    c.hoverDragRate = std::clamp(c.hoverDragRate, 0.1f, 20.0f);
+    c.boostDragRate = std::clamp(c.boostDragRate, 0.1f, 20.0f);
+    c.turnRate = std::clamp(c.turnRate, 0.1f, 20.0f);
     c.takeoffDuration = std::clamp(c.takeoffDuration, 0.1f, 1.0f);
     c.takeoffImpulse = std::max(0.0f, c.takeoffImpulse);
     c.superboostCollisionRadius = std::clamp(c.superboostCollisionRadius, 0.2f, 1.5f);
