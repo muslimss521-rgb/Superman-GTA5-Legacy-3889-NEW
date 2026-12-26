@@ -21,6 +21,15 @@ A clean C++17 ScriptHookV ASI mod for Grand Theft Auto V.
 
 This repository contains source code only. Game files and third-party SDK binaries are not included.
 
+## Custom flight animations
+
+The build artifact includes these YCD files:
+- `gtaxdev@hover_anim.ycd` — hover dictionary / `hover_anim` clip.
+- `gtaxdev@boost_anim.ycd` — boost dictionary / `boost_anim` clip.
+- `gtaxdev@superboost_anim.ycd` — superboost dictionary / `superboost_anim` clip.
+
+**Important:** placing the YCD files beside `Superman.asi` or in an ordinary `anims` folder does not register them with GTA V's streaming system. They must be installed as streamed animation resources in a valid GTA V DLC pack (for example, under the DLC pack's `x64/anim/stream` location, with the pack registered in `dlclist.xml`). Until the dictionaries are registered and loaded by the game, `REQUEST_ANIM_DICT` cannot play these custom clips. The CI artifact currently bundles the YCD files; it does not build or install a DLC pack.
+
 ## Initial architecture
 - `core`: plugin lifecycle, update loop, module registry and logging.
 - `config`: INI settings and defaults.
