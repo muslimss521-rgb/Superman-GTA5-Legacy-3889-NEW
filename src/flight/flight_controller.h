@@ -33,6 +33,7 @@ private:
     int pendingSuperboostShapeTests_[3] = {0, 0, 0};
     bool pendingSuperboostCollisionFound_ = false;
     float pendingSuperboostSafeDistance_ = 0.0f;
+    float currentSpeed_ = 0.0f;
     Vector3 pendingSuperboostStart_{};
     Vector3 pendingSuperboostTarget_{};
 
