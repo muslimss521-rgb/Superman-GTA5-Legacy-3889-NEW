@@ -80,7 +80,8 @@ void FlightController::disable(Ped ped) noexcept {
         PED::SET_PED_CONFIG_FLAG(ped, 362, false);
         PED::SET_PED_CONFIG_FLAG(ped, 363, false);
     }
-    active_=false; state_=FlightState::Grounded; speed_=0.0f;\n    bodyPitch_=0.0f; bodyRoll_=0.0f; fallTaskCleared_=false;
+    active_=false; state_=FlightState::Grounded; speed_=0.0f;
+    bodyPitch_=0.0f; bodyRoll_=0.0f; fallTaskCleared_=false;
     velocity_={}; superboostLatched_=false; superboostReleaseBraking_=false; stateTimer_=0.0f;
     clearSweeps();
 }
@@ -291,7 +292,14 @@ void FlightController::update(float deltaSeconds) {
         ENTITY::SET_ENTITY_VELOCITY(ped,velocity_.x,velocity_.y,velocity_.z);
     }
 
-    if (state_==FlightState::Hover && inputLen<0.01f) {\n        hoverBobTime_ += dt;\n        const float bob = std::sin(hoverBobTime_ * 2.2f) * 0.045f;\n        const Vector3 pos = ENTITY::GET_ENTITY_COORDS(ped, TRUE);\n        ENTITY::SET_ENTITY_COORDS_NO_OFFSET(ped,pos.x,pos.y,pos.z+bob*dt,FALSE,FALSE,FALSE);\n    } else { hoverBobTime_=0.0f; }\n\n    if (state_==FlightState::Braking && speed_<1.0f &&
+    if (state_==FlightState::Hover && inputLen<0.01f) {
+        hoverBobTime_ += dt;
+        const float bob = std::sin(hoverBobTime_ * 2.2f) * 0.045f;
+        const Vector3 pos = ENTITY::GET_ENTITY_COORDS(ped, TRUE);
+        ENTITY::SET_ENTITY_COORDS_NO_OFFSET(ped,pos.x,pos.y,pos.z+bob*dt,FALSE,FALSE,FALSE);
+    } else { hoverBobTime_=0.0f; }
+
+    if (state_==FlightState::Braking && speed_<1.0f &&
         length(velocity_.x,velocity_.y,velocity_.z)<0.6f) {
         speed_=0.0f;
         superboostReleaseBraking_=false;
