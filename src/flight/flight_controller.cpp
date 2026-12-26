@@ -15,7 +15,7 @@ namespace {
 constexpr float kHoverSpeed = 10.0f;
 constexpr float kBoostSpeed = 100.0f;
 constexpr float kSuperboostSpeed = 333.3333f;
-constexpr float kCollisionClearance = 1.0f;
+constexpr float kCollisionClearance = 1.85f;
 constexpr float kMaxMovementDeltaSeconds = 0.05f;
 constexpr float kLandingTouchHeight = 0.65f;
 constexpr float kMinimumLandingSpeed = 8.0f;
@@ -145,7 +145,7 @@ int startPlayerSweep(
         kStartShapeTestCapsule,
         from.x, from.y, from.z + bodyHeightOffset,
         to.x, to.y, to.z + bodyHeightOffset,
-        0.60f, 511, ignoredEntity, 7
+        0.65f, 511, ignoredEntity, 7
     );
 }
 
@@ -331,7 +331,7 @@ void FlightController::update(float deltaSeconds) {
         ENTITY::SET_ENTITY_HAS_GRAVITY(player, true);
         return;
     }
-    const float forwardInput =
+const float forwardInput =
         (keyDown(cfg.forwardKey) ? 1.0f : 0.0f) - (keyDown(cfg.backwardKey) ? 1.0f : 0.0f);
     const float lateralInput =
         (keyDown(cfg.rightKey) ? 1.0f : 0.0f) - (keyDown(cfg.leftKey) ? 1.0f : 0.0f);
@@ -416,7 +416,7 @@ void FlightController::update(float deltaSeconds) {
         const float distance = speed * dt;
 
         constexpr std::uint64_t kGetShapeTestResult = 0x3D87450E15D98694;
-        constexpr float kSweepHeights[3] = {0.25f, 0.90f, 1.55f};
+        constexpr float kSweepHeights[3] = {0.20f, 0.90f, 1.60f};
         bool sweepPending = false;
         bool sweepInvalid = false;
         bool allComplete = true;
@@ -482,14 +482,17 @@ void FlightController::update(float deltaSeconds) {
             for (int& test : pendingSuperboostShapeTests_) test = 0;
             pendingSuperboostCollisionFound_ = false;
             pendingSuperboostSafeDistance_ = 0.0f;
-        } else if (allComplete && !sweepPending) {
+            return;
+        }
+
+        if (allComplete && !sweepPending) {
             if (pendingSuperboostCollisionFound_) {
                 const float segmentX = pendingSuperboostTarget_.x - pendingSuperboostStart_.x;
                 const float segmentY = pendingSuperboostTarget_.y - pendingSuperboostStart_.y;
                 const float segmentZ = pendingSuperboostTarget_.z - pendingSuperboostStart_.z;
                 const float segmentLength = std::sqrt(
                     segmentX * segmentX + segmentY * segmentY + segmentZ * segmentZ);
-                if (segmentLength > 0.001f) {
+                if (segmentLength > 0.001f && pendingSuperboostSafeDistance_ > 0.05f) {
                     const float ratio = pendingSuperboostSafeDistance_ / segmentLength;
                     ENTITY::SET_ENTITY_COORDS_NO_OFFSET(
                         player,
@@ -499,15 +502,36 @@ void FlightController::update(float deltaSeconds) {
                         FALSE, FALSE, FALSE
                     );
                 }
-            } else {
-                ENTITY::SET_ENTITY_COORDS_NO_OFFSET(
-                    player,
-                    pendingSuperboostTarget_.x,
-                    pendingSuperboostTarget_.y,
-                    pendingSuperboostTarget_.z,
-                    FALSE, FALSE, FALSE
-                );
+
+                // Stop hard against obstacle instead of chaining another teleport step through it.
+                for (int& test : pendingSuperboostShapeTests_) test = 0;
+                pendingSuperboostCollisionFound_ = false;
+                pendingSuperboostSafeDistance_ = 0.0f;
+                currentSpeed_ = kHoverSpeed;
+                superboostUntilShiftRelease_ = false;
+                ENTITY::SET_ENTITY_VELOCITY(player, 0.0f, 0.0f, 0.0f);
+
+                if (superboostWasAirborne_ &&
+                    directionZ <= 0.05f &&
+                    ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(player) <= 1.25f) {
+                    state_ = FlightState::Landing;
+                    active_ = false;
+                    superboostWasAirborne_ = false;
+                    currentSpeed_ = 0.0f;
+                    ENTITY::SET_ENTITY_HAS_GRAVITY(player, true);
+                } else {
+                    state_ = FlightState::Hover;
+                }
+                return;
             }
+
+            ENTITY::SET_ENTITY_COORDS_NO_OFFSET(
+                player,
+                pendingSuperboostTarget_.x,
+                pendingSuperboostTarget_.y,
+                pendingSuperboostTarget_.z,
+                FALSE, FALSE, FALSE
+            );
             for (int& test : pendingSuperboostShapeTests_) test = 0;
             pendingSuperboostCollisionFound_ = false;
             pendingSuperboostSafeDistance_ = 0.0f;
@@ -538,31 +562,28 @@ void FlightController::update(float deltaSeconds) {
         for (int& test : pendingSuperboostShapeTests_) test = 0;
         ENTITY::SET_ENTITY_VELOCITY(
             player,
-            directionX * speed,
-            directionY * speed,
-            directionZ * speed
-        );
-    }
-
-    if (state_ == FlightState::Superboost &&
-        (ENTITY::IS_ENTITY_IN_AIR(player) ||
-         ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(player) > 1.5f)) {
-        superboostWasAirborne_ = true;
-    }
-
-    if (superboostWasAirborne_ &&
-        directionZ <= 0.05f &&
-        !ENTITY::IS_ENTITY_IN_AIR(player) &&
-        ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(player) <= kLandingTouchHeight &&
-        currentSpeed_ >= kMinimumLandingSpeed) {
-        state_ = FlightState::Landing;
-        active_ = false;
-        superboostUntilShiftRelease_ = false;
-        superboostWasAirborne_ = false;
-        currentSpeed_ = 0.0f;
-        ENTITY::SET_ENTITY_VELOCITY(player, 0.0f, 0.0f, 0.0f);
-        ENTITY::SET_ENTITY_HAS_GRAVITY(player, true);
-    }
+directionX * speed,
+directionY * speed,
+directionZ * speed
+);
 }
-
+if (state_ == FlightState::Superboost &&
+(ENTITY::IS_ENTITY_IN_AIR(player) ||
+ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(player) > 1.5f)) {
+superboostWasAirborne_ = true;
+}
+if (superboostWasAirborne_ &&
+directionZ <= 0.05f &&
+!ENTITY::IS_ENTITY_IN_AIR(player) &&
+ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(player) <= kLandingTouchHeight &&
+currentSpeed_ >= kMinimumLandingSpeed) {
+state_ = FlightState::Landing;
+active_ = false;
+superboostUntilShiftRelease_ = false;
+superboostWasAirborne_ = false;
+currentSpeed_ = 0.0f;
+ENTITY::SET_ENTITY_VELOCITY(player, 0.0f, 0.0f, 0.0f);
+ENTITY::SET_ENTITY_HAS_GRAVITY(player, true);
+}
+}
 } // namespace superman
