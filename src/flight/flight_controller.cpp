@@ -52,11 +52,11 @@ void FlightController::enable(Ped ped) {
     stateTimer_ = 0.0f;
     speed_ = 0.0f;
     velocity_ = {};
-    if (takeoffStarted_) { velocity_.z = config_.takeoffImpulse; speed_ = config_.takeoffImpulse; }
     superboostLatched_ = false;
     superboostReleaseBraking_ = false;
     previousShift_ = down(config_.boostKey);
     takeoffStarted_ = !alreadyAirborne;
+    if (takeoffStarted_) { velocity_.z = config_.takeoffImpulse; speed_ = config_.takeoffImpulse; }
     clearSweeps();
 
     WEAPON::REMOVE_WEAPON_FROM_PED(ped, 0xFBAB5776);
@@ -80,7 +80,7 @@ void FlightController::disable(Ped ped) noexcept {
         PED::SET_PED_CONFIG_FLAG(ped, 362, false);
         PED::SET_PED_CONFIG_FLAG(ped, 363, false);
     }
-    active_=false; state_=FlightState::Grounded; speed_=0.0f;
+    active_=false; state_=FlightState::Grounded; speed_=0.0f;\n    bodyPitch_=0.0f; bodyRoll_=0.0f; fallTaskCleared_=false;
     velocity_={}; superboostLatched_=false; superboostReleaseBraking_=false; stateTimer_=0.0f;
     clearSweeps();
 }
@@ -177,6 +177,16 @@ void FlightController::update(float deltaSeconds) {
     Ped ped=PLAYER::PLAYER_PED_ID();
     if (!ped || !ENTITY::DOES_ENTITY_EXIST(ped)) { active_=false; state_=FlightState::Grounded; return; }
     suppressControls();
+    // Очищаем конфликтующую задачу только при первом обнаружении падения,
+    // чтобы не прерывать собственную анимацию полёта каждый кадр.
+    const bool conflictingFall = PED::GET_PED_PARACHUTE_STATE(ped) > 0 ||
+        PED::IS_PED_IN_PARACHUTE_FREE_FALL(ped) || PED::IS_PED_FALLING(ped);
+    if (conflictingFall && !fallTaskCleared_) {
+        AI::CLEAR_PED_TASKS_IMMEDIATELY(ped);
+        fallTaskCleared_=true;
+    } else if (!conflictingFall) {
+        fallTaskCleared_=false;
+    }
     WEAPON::REMOVE_WEAPON_FROM_PED(ped,0xFBAB5776);
     PED::SET_PED_COMPONENT_VARIATION(ped,5,0,0,0);
     PED::SET_PED_CAN_RAGDOLL(ped,false);
@@ -189,7 +199,7 @@ void FlightController::update(float deltaSeconds) {
     const bool w=down(config_.forwardKey);
     if (shift && !previousShift_) {
         const auto now=GetTickCount64();
-        if (lastShiftTapMs_ && (now-lastShiftTapMs_)<=
+        if (config_.superboostDoubleTap && lastShiftTapMs_ && (now-lastShiftTapMs_)<=
             static_cast<std::uint64_t>(config_.superboostDoubleTapWindow*1000.0f)) {
             superboostLatched_=true;
         }
@@ -281,7 +291,7 @@ void FlightController::update(float deltaSeconds) {
         ENTITY::SET_ENTITY_VELOCITY(ped,velocity_.x,velocity_.y,velocity_.z);
     }
 
-    if (state_==FlightState::Braking && speed_<1.0f &&
+    if (state_==FlightState::Hover && inputLen<0.01f) {\n        hoverBobTime_ += dt;\n        const float bob = std::sin(hoverBobTime_ * 2.2f) * 0.045f;\n        const Vector3 pos = ENTITY::GET_ENTITY_COORDS(ped, TRUE);\n        ENTITY::SET_ENTITY_COORDS_NO_OFFSET(ped,pos.x,pos.y,pos.z+bob*dt,FALSE,FALSE,FALSE);\n    } else { hoverBobTime_=0.0f; }\n\n    if (state_==FlightState::Braking && speed_<1.0f &&
         length(velocity_.x,velocity_.y,velocity_.z)<0.6f) {
         speed_=0.0f;
         superboostReleaseBraking_=false;
@@ -289,7 +299,7 @@ void FlightController::update(float deltaSeconds) {
     }
     if (state_==FlightState::Boost || state_==FlightState::Superboost) {
         if (ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(ped)<0.8f &&
-            velocity_.z<0.0f && speed_>config_.boostSpeed*0.65f) {
+            velocity_.z<=0.05f && speed_>=8.0f) {
             state_=FlightState::Landing; active_=false; landingPending_=true;
             ENTITY::SET_ENTITY_HAS_GRAVITY(ped,true);
             ENTITY::SET_ENTITY_VELOCITY(ped,0.0f,0.0f,0.0f);
