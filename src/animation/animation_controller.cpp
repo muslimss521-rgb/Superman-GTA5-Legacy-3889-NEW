@@ -8,6 +8,7 @@ namespace superman {
 namespace {
 constexpr int kLoopFlag = 9;         // AF_LOOPING | AF_NOT_INTERRUPTABLE
 constexpr int kFrozenFrameFlag = 10; // AF_HOLD_LAST_FRAME | AF_NOT_INTERRUPTABLE
+constexpr float kSuperboostTargetSeconds = 1.0f;
 char kBoostDictionary[] = "gtaxdev@boost_anim";
 char kBoostClip[] = "boost_anim";
 
@@ -29,6 +30,20 @@ AnimationEntry animationForState(FlightState state) noexcept {
     }
 }
 
+float computeNormalizedPhase(const char* dictionary, const char* clip, float targetSeconds) {
+    const float duration = ENTITY::GET_ANIM_DURATION(
+        const_cast<char*>(dictionary),
+        const_cast<char*>(clip)
+    );
+    if (duration <= 0.001f) {
+        return 0.999f;
+    }
+    float phase = targetSeconds / duration;
+    if (phase >= 1.0f) phase = 0.999f;
+    if (phase < 0.0f) phase = 0.0f;
+    return phase;
+}
+
 void playLoop(Ped player, const char* dictionary, const char* clip) {
     AI::TASK_PLAY_ANIM(
         player,
@@ -45,9 +60,10 @@ void playLoop(Ped player, const char* dictionary, const char* clip) {
     );
 }
 
-void playFrozenFrame(Ped player, const char* dictionary, const char* clip, float timeNormalized) {
+void playFrozenAtSeconds(Ped player, const char* dictionary, const char* clip, float targetSeconds) {
     char* dictPtr = const_cast<char*>(dictionary);
     char* clipPtr = const_cast<char*>(clip);
+    const float phase = computeNormalizedPhase(dictionary, clip, targetSeconds);
 
     AI::TASK_PLAY_ANIM(
         player,
@@ -63,7 +79,7 @@ void playFrozenFrame(Ped player, const char* dictionary, const char* clip, float
         FALSE
     );
 
-    ENTITY::SET_ENTITY_ANIM_CURRENT_TIME(player, dictPtr, clipPtr, timeNormalized);
+    ENTITY::SET_ENTITY_ANIM_CURRENT_TIME(player, dictPtr, clipPtr, phase);
     ENTITY::SET_ENTITY_ANIM_SPEED(player, dictPtr, clipPtr, 0.0f);
 }
 } // namespace
@@ -125,8 +141,6 @@ void AnimationController::update(Ped player, FlightState state, bool flying) {
         animationAttemptStartedMs_ = GetTickCount64();
     }
 
-    // If the Superboost YCD cannot provide its requested clip, keep a valid
-    // full-body Boost pose instead of leaving the ped in GTA's T-pose.
     if (superboostFallbackActive_) {
         if (!STREAMING::HAS_ANIM_DICT_LOADED(kBoostDictionary)) {
             STREAMING::REQUEST_ANIM_DICT(kBoostDictionary);
@@ -158,16 +172,15 @@ void AnimationController::update(Ped player, FlightState state, bool flying) {
     }
 
     if (ENTITY::IS_ENTITY_PLAYING_ANIM(player, dictPtr, clipPtr, 3)) {
-        // Keep Superboost locked strictly at 0.0s every tick.
         if (state == FlightState::Superboost) {
-            ENTITY::SET_ENTITY_ANIM_CURRENT_TIME(player, dictPtr, clipPtr, 0.0f);
+            const float phase = computeNormalizedPhase(
+                currentDictionary_, currentClip_, kSuperboostTargetSeconds);
+            ENTITY::SET_ENTITY_ANIM_CURRENT_TIME(player, dictPtr, clipPtr, phase);
             ENTITY::SET_ENTITY_ANIM_SPEED(player, dictPtr, clipPtr, 0.0f);
         }
         return;
     }
 
-    // Give Superboost's own clip time to start. If its internal clip name is
-    // absent from the YCD, switch to the known working Boost loop, not a T-pose.
     if (state == FlightState::Superboost &&
         GetTickCount64() - animationAttemptStartedMs_ >= 500) {
         if (!STREAMING::HAS_ANIM_DICT_LOADED(kBoostDictionary)) {
@@ -180,7 +193,7 @@ void AnimationController::update(Ped player, FlightState state, bool flying) {
     }
 
     if (state == FlightState::Superboost) {
-        playFrozenFrame(player, currentDictionary_, currentClip_, 0.0f);
+        playFrozenAtSeconds(player, currentDictionary_, currentClip_, kSuperboostTargetSeconds);
     } else {
         playLoop(player, currentDictionary_, currentClip_);
     }
