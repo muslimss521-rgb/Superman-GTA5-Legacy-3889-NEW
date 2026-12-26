@@ -224,8 +224,16 @@ void FlightController::update(float deltaSeconds) {
         return;
     }
 
-    const bool moveForward = CONTROLS::IS_CONTROL_PRESSED(0, kMoveForwardControl);
-    if (!moveForward) {
+    // Keyboard flight input is camera-relative: W/S move along the view
+    // direction, while A/D strafe along the camera's horizontal right axis.
+    const float forwardInput =
+        (keyDown('W') ? 1.0f : 0.0f) - (keyDown('S') ? 1.0f : 0.0f);
+    const float lateralInput =
+        (keyDown('D') ? 1.0f : 0.0f) - (keyDown('A') ? 1.0f : 0.0f);
+    const bool hasMovementInput =
+        (forwardInput != 0.0f) || (lateralInput != 0.0f);
+
+    if (!hasMovementInput) {
         superboostUntilShiftRelease_ = false;
         lastShiftTapMs_ = 0;
         for (int& test : pendingSuperboostShapeTests_) test = 0;
@@ -238,14 +246,30 @@ void FlightController::update(float deltaSeconds) {
     const float pitch = cameraRotation.x * kDegreesToRadians;
     const float yaw = cameraRotation.z * kDegreesToRadians;
 
-    // Clamp pitch so looking behind/over the shoulder cannot invert horizontal
-    // movement and send the player backwards through the map.
+    // Clamp pitch so looking almost straight up/down remains numerically stable.
     const float safePitch = (pitch < -1.553343f) ? -1.553343f
         : ((pitch > 1.553343f) ? 1.553343f : pitch);
     const float horizontalScale = std::cos(safePitch);
-    const float directionX = -std::sin(yaw) * horizontalScale;
-    const float directionY =  std::cos(yaw) * horizontalScale;
-    const float directionZ =  std::sin(safePitch);
+
+    // GTA camera forward and right vectors in world space.
+    const float forwardX = -std::sin(yaw) * horizontalScale;
+    const float forwardY =  std::cos(yaw) * horizontalScale;
+    const float forwardZ =  std::sin(safePitch);
+    const float rightX = std::cos(yaw);
+    const float rightY = std::sin(yaw);
+
+    float directionX = forwardX * forwardInput + rightX * lateralInput;
+    float directionY = forwardY * forwardInput + rightY * lateralInput;
+    float directionZ = forwardZ * forwardInput;
+
+    // Normalize diagonals so W+A is not faster than W or A alone.
+    const float directionLength = std::sqrt(
+        directionX * directionX + directionY * directionY + directionZ * directionZ);
+    if (directionLength > 0.001f) {
+        directionX /= directionLength;
+        directionY /= directionLength;
+        directionZ /= directionLength;
+    }
 
     float speed = kHoverSpeed;
     state_ = FlightState::Hover;
