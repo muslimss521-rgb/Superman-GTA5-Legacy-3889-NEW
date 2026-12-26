@@ -252,22 +252,6 @@ void FlightController::update(float deltaSeconds) {
         // GTA completes a swept capsule test on the next tick.
         ENTITY::SET_ENTITY_VELOCITY(player, 0.0f, 0.0f, 0.0f);
 
-        if (pendingSuperboostShapeTest_ != 0) {
-            constexpr std::uint64_t kGetShapeTestResult = 0x3D87450E15D98694;
-            BOOL didHit = FALSE;
-            Vector3 surfaceNormal{};
-            Entity hitEntity = 0;
-            const int result = invoke<int>(
-                kGetShapeTestResult,
-                pendingSuperboostShapeTest_,
-                &didHit,
-                &surfaceNormal, // output position is supplied below
-                &surfaceNormal,
-                &hitEntity
-            );
-            (void)result;
-        }
-
         const float dt = (deltaSeconds > 0.0f)
             ? (deltaSeconds < kMaxMovementDeltaSeconds
                 ? deltaSeconds : kMaxMovementDeltaSeconds)
