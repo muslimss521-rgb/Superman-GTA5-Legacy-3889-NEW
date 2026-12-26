@@ -28,6 +28,7 @@ void Runtime::initialize() {
     if (initialized_) return;
     flightConfig_=FlightConfig::load(getIniPath());
     flightController_.initialize(flightConfig_);
+    animationController_.initialize(flightConfig_.superboostFreezeSeconds);
     flightEffects_.initialize(flightConfig_.effectsEnabled);
     initialized_=true;
 }
