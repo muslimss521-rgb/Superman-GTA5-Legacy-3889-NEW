@@ -142,7 +142,7 @@ void AnimationController::update(Ped player, FlightState state, bool flying) {
     if (state == FlightState::Superboost &&
         currentDictionary_ == kBoostDictionary &&
         STREAMING::HAS_ANIM_DICT_LOADED(const_cast<char*>(desired.dictionary))) {
-        AI::STOP_ANIM_TASK(player, currentDictionary_, currentClip_, 0.0f);
+        AI::STOP_ANIM_TASK(player, const_cast<char*>(currentDictionary_), const_cast<char*>(currentClip_), 0.0f);
         currentDictionary_ = desired.dictionary;
         currentClip_ = desired.clip;
     }
