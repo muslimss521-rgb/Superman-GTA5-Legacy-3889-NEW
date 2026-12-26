@@ -38,6 +38,7 @@ private:
     };
 
     FlightConfig config_{};
+    FlightState state_=FlightState::Grounded;
     bool configured_=false, active_=false;
     bool previousToggle_=false, previousShift_=false, superboostLatched_=false;
     bool sonicBoomPending_=false, landingPending_=false;
