@@ -295,12 +295,12 @@ void FlightController::update(float deltaSeconds) {
         const std::uint64_t now = GetTickCount64();
         const std::uint64_t window = static_cast<std::uint64_t>(
             config_.superboostDoubleTapWindow * 1000.0f);
-        if (config_.superboostDoubleTap && lastShiftTapMs_ != 0 &&
-            now - lastShiftTapMs_ <= window) {
+        if (config_.superboostDoubleTap && forwardKey &&
+            lastShiftTapMs_ != 0 && now - lastShiftTapMs_ <= window) {
             superboostLatched_ = true;
-            // Двойное нажатие Shift — событие звукового барьера, даже если
-            // промежуточный отпуск Shift успел перевести Boost в Hover.
-            if (forwardKey) sonicBoomPending_ = true;
+            // W должен быть зажат именно в момент второго нажатия Shift.
+            // Промежуточный отпуск Shift мог уже вернуть Boost в Hover.
+            sonicBoomPending_ = true;
         }
         lastShiftTapMs_ = now;
     }
