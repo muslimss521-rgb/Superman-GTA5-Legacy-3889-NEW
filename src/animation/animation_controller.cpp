@@ -16,7 +16,7 @@ struct AnimationEntry {
 AnimationEntry animationForState(FlightState state) noexcept {
     switch (state) {
     case FlightState::Hover:
-        // The repository currently contains gtaxdev@anim.ycd for hover.
+        // Match the Hover dictionary and clip names in the streamed DLC YCD.
         return {"gtaxdev@hover_anim", "hover_anim"};
     case FlightState::Boost:
         return {"gtaxdev@boost_anim", "boost_anim"};
