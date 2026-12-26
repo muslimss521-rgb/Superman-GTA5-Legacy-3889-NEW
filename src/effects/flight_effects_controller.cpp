@@ -10,19 +10,27 @@ namespace superman {
 namespace {
 constexpr float kBoostFov=72.0f;
 constexpr float kNormalFov=60.0f;
+char kCoreAsset[]="core";
+char kSonicShake[]="SMALL_EXPLOSION_SHAKE";
+char kDiveShake[]="SKY_DIVING_SHAKE";
+char kLandingSound[]="5_SEC_WARNING";
+char kSoundSet[]="HUD_MINI_GAME_SOUNDSET";
+char kTakeoffDust[]="ent_dst_dust";
+char kLandingDust[]="ent_dst_concrete_large";
+char kSonicFlash[]="exp_grd_flare";
 void requestCorePtfx(bool& requested) {
     if (!requested) {
-        GRAPHICS::REQUEST_NAMED_PTFX_ASSET("core");
+        GRAPHICS::REQUEST_NAMED_PTFX_ASSET(kCoreAsset);
         requested=true;
     }
 }
 void spawnImpactDust(Ped ped) {
     const Vector3 p=ENTITY::GET_ENTITY_COORDS(ped,TRUE);
     requestCorePtfx(*([]() -> bool* { static bool loaded=false; return &loaded; })());
-    if (GRAPHICS::HAS_NAMED_PTFX_ASSET_LOADED("core")) {
-        GRAPHICS::USE_PARTICLE_FX_ASSET("core");
+    if (GRAPHICS::HAS_NAMED_PTFX_ASSET_LOADED(kCoreAsset)) {
+        GRAPHICS::USE_PARTICLE_FX_ASSET(kCoreAsset);
         GRAPHICS::START_PARTICLE_FX_NON_LOOPED_AT_COORD(
-            "ent_dst_concrete_large",p.x,p.y,p.z-0.85f,0.0f,0.0f,0.0f,
+            kLandingDust,p.x,p.y,p.z-0.85f,0.0f,0.0f,0.0f,
             1.8f,FALSE,FALSE,FALSE);
     }
 }
@@ -37,14 +45,14 @@ void FlightEffectsController::update(Ped player, FlightState state, float speed)
     const bool fast=state==FlightState::Boost || state==FlightState::Superboost;
     if (fast) {
         const float ratio=std::clamp(speed/333.3333f,0.0f,1.0f);
-        CAM::SET_GAMEPLAY_CAM_FOV(kNormalFov+(kBoostFov-kNormalFov)*ratio);
+        if (CAM::GET_RENDERING_CAM()!=0) CAM::SET_CAM_FOV(CAM::GET_RENDERING_CAM(),kNormalFov+(kBoostFov-kNormalFov)*ratio);
         if (!CAM::IS_GAMEPLAY_CAM_SHAKING()) {
-            CAM::SHAKE_GAMEPLAY_CAM("SKY_DIVING_SHAKE",0.15f+ratio*0.45f);
+            CAM::SHAKE_GAMEPLAY_CAM(kDiveShake,0.15f+ratio*0.45f);
         }
         CAM::SET_GAMEPLAY_CAM_SHAKE_AMPLITUDE(0.15f+ratio*0.45f);
     } else {
         CAM::STOP_GAMEPLAY_CAM_SHAKING(TRUE);
-        CAM::SET_GAMEPLAY_CAM_FOV(kNormalFov);
+        if (CAM::GET_RENDERING_CAM()!=0) CAM::SET_CAM_FOV(CAM::GET_RENDERING_CAM(),kNormalFov);
     }
     if (state==FlightState::Takeoff && previousState_!=FlightState::Takeoff) onTakeoff(player);
     previousState_=state;
@@ -57,26 +65,26 @@ void FlightEffectsController::onTakeoff(Ped player) {
     if (GRAPHICS::HAS_NAMED_PTFX_ASSET_LOADED("core")) {
         GRAPHICS::USE_PARTICLE_FX_ASSET("core");
         GRAPHICS::START_PARTICLE_FX_NON_LOOPED_AT_COORD(
-            "ent_dst_dust",p.x,p.y,p.z-0.8f,0.0f,0.0f,0.0f,0.9f,FALSE,FALSE,FALSE);
+            kTakeoffDust,p.x,p.y,p.z-0.8f,0.0f,0.0f,0.0f,0.9f,FALSE,FALSE,FALSE);
     }
 }
 void FlightEffectsController::onSonicBoom(Ped player) {
     if (!enabled_) return;
-    AUDIO::PLAY_SOUND_FRONTEND(-1,"5_SEC_WARNING","HUD_MINI_GAME_SOUNDSET",TRUE);
+    AUDIO::PLAY_SOUND_FRONTEND(-1,kLandingSound,kSoundSet,TRUE);
     const Vector3 p=ENTITY::GET_ENTITY_COORDS(player,TRUE);
     requestCorePtfx(ptfxRequested_);
     if (GRAPHICS::HAS_NAMED_PTFX_ASSET_LOADED("core")) {
         GRAPHICS::USE_PARTICLE_FX_ASSET("core");
         GRAPHICS::START_PARTICLE_FX_NON_LOOPED_AT_COORD(
-            "exp_grd_flare",p.x,p.y,p.z,0.0f,0.0f,0.0f,1.2f,FALSE,FALSE,FALSE);
+            kSonicFlash,p.x,p.y,p.z,0.0f,0.0f,0.0f,1.2f,FALSE,FALSE,FALSE);
     }
-    CAM::SHAKE_GAMEPLAY_CAM("SMALL_EXPLOSION_SHAKE",0.35f);
+    CAM::SHAKE_GAMEPLAY_CAM(kSonicShake,0.35f);
 }
 
 void FlightEffectsController::onLanding(Ped player) {
     if (!enabled_ || !player || !ENTITY::DOES_ENTITY_EXIST(player)) return;
     spawnImpactDust(player);
-    CAM::SHAKE_GAMEPLAY_CAM("SMALL_EXPLOSION_SHAKE",0.8f);
+    CAM::SHAKE_GAMEPLAY_CAM(kSonicShake,0.8f);
     AUDIO::PLAY_SOUND_FRONTEND(-1,"5_SEC_WARNING","HUD_MINI_GAME_SOUNDSET",TRUE);
 
     const Vector3 center=ENTITY::GET_ENTITY_COORDS(player,TRUE);
