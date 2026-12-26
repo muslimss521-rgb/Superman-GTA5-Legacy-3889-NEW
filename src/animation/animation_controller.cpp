@@ -6,7 +6,8 @@
 
 namespace superman {
 namespace {
-constexpr int kLoopFlag = 9; // AF_LOOPING | AF_NOT_INTERRUPTABLE
+constexpr int kLoopFlag = 9;         // AF_LOOPING | AF_NOT_INTERRUPTABLE
+constexpr int kFrozenFrameFlag = 10; // AF_HOLD_LAST_FRAME | AF_NOT_INTERRUPTABLE
 char kBoostDictionary[] = "gtaxdev@boost_anim";
 char kBoostClip[] = "boost_anim";
 
@@ -42,6 +43,28 @@ void playLoop(Ped player, const char* dictionary, const char* clip) {
         FALSE,
         FALSE
     );
+}
+
+void playFrozenFrame(Ped player, const char* dictionary, const char* clip, float timeNormalized) {
+    char* dictPtr = const_cast<char*>(dictionary);
+    char* clipPtr = const_cast<char*>(clip);
+
+    AI::TASK_PLAY_ANIM(
+        player,
+        dictPtr,
+        clipPtr,
+        8.0f,
+        -8.0f,
+        -1,
+        kFrozenFrameFlag,
+        0.0f,
+        FALSE,
+        FALSE,
+        FALSE
+    );
+
+    ENTITY::SET_ENTITY_ANIM_CURRENT_TIME(player, dictPtr, clipPtr, timeNormalized);
+    ENTITY::SET_ENTITY_ANIM_SPEED(player, dictPtr, clipPtr, 0.0f);
 }
 } // namespace
 
@@ -116,8 +139,11 @@ void AnimationController::update(Ped player, FlightState state, bool flying) {
         return;
     }
 
-    if (!STREAMING::HAS_ANIM_DICT_LOADED(const_cast<char*>(currentDictionary_))) {
-        STREAMING::REQUEST_ANIM_DICT(const_cast<char*>(currentDictionary_));
+    char* dictPtr = const_cast<char*>(currentDictionary_);
+    char* clipPtr = const_cast<char*>(currentClip_);
+
+    if (!STREAMING::HAS_ANIM_DICT_LOADED(dictPtr)) {
+        STREAMING::REQUEST_ANIM_DICT(dictPtr);
 
         if (state == FlightState::Superboost &&
             GetTickCount64() - animationAttemptStartedMs_ >= 1000) {
@@ -131,11 +157,12 @@ void AnimationController::update(Ped player, FlightState state, bool flying) {
         return;
     }
 
-    if (ENTITY::IS_ENTITY_PLAYING_ANIM(
-            player,
-            const_cast<char*>(currentDictionary_),
-            const_cast<char*>(currentClip_),
-            3)) {
+    if (ENTITY::IS_ENTITY_PLAYING_ANIM(player, dictPtr, clipPtr, 3)) {
+        // Keep Superboost locked strictly at 0.0s every tick.
+        if (state == FlightState::Superboost) {
+            ENTITY::SET_ENTITY_ANIM_CURRENT_TIME(player, dictPtr, clipPtr, 0.0f);
+            ENTITY::SET_ENTITY_ANIM_SPEED(player, dictPtr, clipPtr, 0.0f);
+        }
         return;
     }
 
@@ -152,7 +179,11 @@ void AnimationController::update(Ped player, FlightState state, bool flying) {
         return;
     }
 
-    playLoop(player, currentDictionary_, currentClip_);
+    if (state == FlightState::Superboost) {
+        playFrozenFrame(player, currentDictionary_, currentClip_, 0.0f);
+    } else {
+        playLoop(player, currentDictionary_, currentClip_);
+    }
 }
 
 void AnimationController::shutdown() noexcept {
@@ -164,4 +195,4 @@ void AnimationController::shutdown() noexcept {
     superboostFallbackActive_ = false;
     animationAttemptStartedMs_ = 0;
 }
-}
+} // namespace superman
