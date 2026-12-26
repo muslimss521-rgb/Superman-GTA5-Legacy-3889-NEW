@@ -115,7 +115,7 @@ void FlightEffectsController::onLanding(Ped player) {
             std::max(2.0f,power*0.35f),0.0f,0.0f,0.0f,0,FALSE,TRUE,TRUE,FALSE,TRUE);
     }
 
-    Object objects[128]{};
+    int peds[128]{};\n    const int pedCount=worldGetAllPeds(peds,128);\n    for (int i=0;i<pedCount && i<128;++i) {\n        const Ped target=peds[i];\n        if (!target || target==player || !ENTITY::DOES_ENTITY_EXIST(target)) continue;\n        const Vector3 p=ENTITY::GET_ENTITY_COORDS(target,TRUE);\n        const float dx=p.x-center.x,dy=p.y-center.y,dz=p.z-center.z;\n        const float d2=dx*dx+dy*dy+dz*dz;\n        if (d2>56.25f || d2<0.01f) continue;\n        const float d=std::sqrt(d2);\n        const float power=(1.0f-d/7.5f)*10.0f;\n        ENTITY::APPLY_FORCE_TO_ENTITY(target,1,dx/d*power,dy/d*power,\n            std::max(1.5f,power*0.45f),0.0f,0.0f,0.0f,0,FALSE,TRUE,TRUE,FALSE,TRUE);\n    }\n\n    Object objects[128]{};
     const int objectCount=worldGetAllObjects(reinterpret_cast<int*>(objects),128);
     for (int i=0;i<objectCount && i<128;++i) {
         const Object object=objects[i];
