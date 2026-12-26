@@ -8,151 +8,218 @@
 
 namespace superman {
 namespace {
-constexpr float kBoostFov=72.0f;
-constexpr float kNormalFov=60.0f;
-char kCoreAsset[]="core";
-char kSonicShake[]="SMALL_EXPLOSION_SHAKE";
-char kDiveShake[]="SKY_DIVING_SHAKE";
-char kLandingSound[]="5_SEC_WARNING";
-char kSoundSet[]="HUD_MINI_GAME_SOUNDSET";
-char kTakeoffDust[]="ent_dst_dust";
-char kLandingDust[]="ent_dst_concrete_large";
-char kSonicFlash[]="exp_grd_flare";
-char kAirTrailFx[]="veh_rocket_boost";
-void requestCorePtfx(bool& requested) {
-    if (!requested) {
-        invoke<Void>(0xB80D8756B4668AB6, kCoreAsset);
-        requested=true;
-    }
+constexpr float kNormalFov = 60.0f;
+constexpr float kBoostFov = 72.0f;
+char kCoreAsset[] = "core";
+char kSonicShake[] = "SMALL_EXPLOSION_SHAKE";
+char kDiveShake[] = "SKY_DIVING_SHAKE";
+char kLandingSound[] = "5_SEC_WARNING";
+char kLandingSoundSet[] = "HUD_MINI_GAME_SOUNDSET";
+char kSonicSound[] = "FocusIn";
+char kSonicSoundSet[] = "HintCamSounds";
+char kTakeoffDust[] = "ent_dst_dust";
+char kLandingDust[] = "ent_dst_concrete_large";
+char kSonicFlash[] = "exp_grd_flare";
+char kAirTrailFx[] = "veh_rocket_boost";
+
+// В SDK Alexander Blade запрос/проверка именованного PTFX находятся в STREAMING.
+// USE_PARTICLE_FX_ASSET отсутствует в этой редакции заголовка, поэтому вызываем
+// его штатный hash через invoke, а не несуществующий wrapper.
+void requestCorePtfx() {
+    STREAMING::REQUEST_NAMED_PTFX_ASSET(kCoreAsset);
 }
-void spawnImpactDust(Ped ped) {
-    const Vector3 p=ENTITY::GET_ENTITY_COORDS(ped,TRUE);
-    requestCorePtfx(*([]() -> bool* { static bool loaded=false; return &loaded; })());
-    if (invoke<BOOL>(0x8702416E512EC454, kCoreAsset)) {
-        invoke<Void>(0x6C38AF3693A69A91, kCoreAsset);
-        GRAPHICS::START_PARTICLE_FX_NON_LOOPED_AT_COORD(
-            kLandingDust,p.x,p.y,p.z-0.85f,0.0f,0.0f,0.0f,
-            1.8f,FALSE,FALSE,FALSE);
-    }
+bool corePtfxLoaded() {
+    return STREAMING::HAS_NAMED_PTFX_ASSET_LOADED(kCoreAsset) != FALSE;
 }
+void activateCorePtfx() {
+    invoke<Void>(0x6C38AF3693A69A91ULL, kCoreAsset);
+}
+void spawnDustAt(const Vector3& position, float scale) {
+    activateCorePtfx();
+    GRAPHICS::START_PARTICLE_FX_NON_LOOPED_AT_COORD(
+        kLandingDust, position.x, position.y, position.z - 0.85f,
+        0.0f, 0.0f, 0.0f, scale, FALSE, FALSE, FALSE);
+}
+void applyRadialForce(Entity entity, const Vector3& center,
+                      float radius, float forceMagnitude, float upFactor) {
+    if (!entity || !ENTITY::DOES_ENTITY_EXIST(entity)) return;
+    const Vector3 position = ENTITY::GET_ENTITY_COORDS(entity, TRUE);
+    const float dx = position.x - center.x;
+    const float dy = position.y - center.y;
+    const float dz = position.z - center.z;
+    const float distanceSquared = dx*dx + dy*dy + dz*dz;
+    if (distanceSquared < 0.01f || distanceSquared > radius*radius) return;
+
+    const float distance = std::sqrt(distanceSquared);
+    const float falloff = 1.0f - distance / radius;
+    const float force = forceMagnitude * falloff;
+    ENTITY::APPLY_FORCE_TO_ENTITY(entity, 1,
+        dx / distance * force, dy / distance * force,
+        std::max(0.5f, force * upFactor),
+        0.0f, 0.0f, 0.0f, 0, FALSE, TRUE, TRUE, FALSE, TRUE);
+}
+} // namespace
+
+void FlightEffectsController::initialize(bool cameraShake, bool landingShockwave,
+                                         bool sonicBoom) noexcept {
+    enabled_ = true;
+    cameraShakeEnabled_ = cameraShake;
+    landingShockwaveEnabled_ = landingShockwave;
+    sonicBoomEnabled_ = sonicBoom;
+    previousState_ = FlightState::Grounded;
+    requestCorePtfx();
 }
 
 void FlightEffectsController::update(Ped player, FlightState state, float speed) {
     if (!enabled_ || !player || !ENTITY::DOES_ENTITY_EXIST(player)) {
         if (cameraShakeEnabled_) CAM::STOP_GAMEPLAY_CAM_SHAKING(TRUE);
-        previousState_=state;
+        previousState_ = state;
         return;
     }
-    const bool fast=state==FlightState::Boost || state==FlightState::Superboost;
+
+    // Если core ещё загружается, не теряем одноразовые эффекты взлёта,
+    // звукового барьера и приземления: воспроизводим их после загрузки.
+    if (takeoffDustPending_ || sonicFlashPending_ || landingDustPending_) {
+        requestCorePtfx();
+        if (corePtfxLoaded()) {
+            if (takeoffDustPending_) {
+                activateCorePtfx();
+                GRAPHICS::START_PARTICLE_FX_NON_LOOPED_AT_COORD(
+                    kTakeoffDust, pendingTakeoffPosition_.x,
+                    pendingTakeoffPosition_.y, pendingTakeoffPosition_.z - 0.8f,
+                    0.0f, 0.0f, 0.0f, 0.9f, FALSE, FALSE, FALSE);
+                takeoffDustPending_ = false;
+            }
+            if (sonicFlashPending_) {
+                activateCorePtfx();
+                GRAPHICS::START_PARTICLE_FX_NON_LOOPED_AT_COORD(
+                    kSonicFlash, pendingSonicPosition_.x, pendingSonicPosition_.y,
+                    pendingSonicPosition_.z, 0.0f, 0.0f, 0.0f, 1.2f,
+                    FALSE, FALSE, FALSE);
+                sonicFlashPending_ = false;
+            }
+            if (landingDustPending_) {
+                spawnDustAt(pendingLandingPosition_, 1.8f);
+                landingDustPending_ = false;
+            }
+        }
+    }
+
+    const bool fast = state == FlightState::Boost ||
+                      state == FlightState::Superboost;
     if (fast) {
-        const float ratio=std::clamp(speed/333.3333f,0.0f,1.0f);
-        requestCorePtfx(ptfxRequested_);
-        if (airTrailFx_==-1 && invoke<BOOL>(0x8702416E512EC454,kCoreAsset)) {
-            invoke<Void>(0x6C38AF3693A69A91,kCoreAsset);
-            airTrailFx_=GRAPHICS::START_PARTICLE_FX_LOOPED_ON_ENTITY(
-                kAirTrailFx,player,0.0f,0.0f,-0.55f,0.0f,0.0f,0.0f,
-                0.75f,FALSE,FALSE,FALSE);
+        const float ratio = std::clamp(speed / 333.3333f, 0.0f, 1.0f);
+        requestCorePtfx();
+        if (airTrailFx_ == -1 && corePtfxLoaded()) {
+            activateCorePtfx();
+            airTrailFx_ = GRAPHICS::START_PARTICLE_FX_LOOPED_ON_ENTITY(
+                kAirTrailFx, player, 0.0f, 0.0f, -0.55f,
+                0.0f, 0.0f, 0.0f, 0.75f, FALSE, FALSE, FALSE);
         }
-        if (CAM::GET_RENDERING_CAM()!=0) CAM::SET_CAM_FOV(CAM::GET_RENDERING_CAM(),kNormalFov+(kBoostFov-kNormalFov)*ratio);
-        if (cameraShakeEnabled_ && !CAM::IS_GAMEPLAY_CAM_SHAKING()) {
-            CAM::SHAKE_GAMEPLAY_CAM(kDiveShake,0.15f+ratio*0.45f);
+        const Cam renderingCam = CAM::GET_RENDERING_CAM();
+        if (renderingCam != 0)
+            CAM::SET_CAM_FOV(renderingCam,
+                kNormalFov + (kBoostFov - kNormalFov) * ratio);
+        if (cameraShakeEnabled_) {
+            if (!CAM::IS_GAMEPLAY_CAM_SHAKING())
+                CAM::SHAKE_GAMEPLAY_CAM(kDiveShake, 0.05f + ratio * 0.30f);
+            CAM::SET_GAMEPLAY_CAM_SHAKE_AMPLITUDE(0.05f + ratio * 0.30f);
         }
-        if (cameraShakeEnabled_) CAM::SET_GAMEPLAY_CAM_SHAKE_AMPLITUDE(0.05f+ratio*0.30f);
     } else {
-        if (airTrailFx_!=-1) {
-            GRAPHICS::STOP_PARTICLE_FX_LOOPED(airTrailFx_,TRUE);
-            airTrailFx_=-1;
+        if (airTrailFx_ != -1) {
+            GRAPHICS::STOP_PARTICLE_FX_LOOPED(airTrailFx_, TRUE);
+            airTrailFx_ = -1;
         }
         CAM::STOP_GAMEPLAY_CAM_SHAKING(TRUE);
-        if (CAM::GET_RENDERING_CAM()!=0) CAM::SET_CAM_FOV(CAM::GET_RENDERING_CAM(),kNormalFov);
+        const Cam renderingCam = CAM::GET_RENDERING_CAM();
+        if (renderingCam != 0) CAM::SET_CAM_FOV(renderingCam, kNormalFov);
     }
-    if (state==FlightState::Takeoff && previousState_!=FlightState::Takeoff) onTakeoff(player);
-    previousState_=state;
+
+    if (state == FlightState::Takeoff && previousState_ != FlightState::Takeoff)
+        onTakeoff(player);
+    previousState_ = state;
 }
 
 void FlightEffectsController::onTakeoff(Ped player) {
     if (!enabled_ || !player || !ENTITY::DOES_ENTITY_EXIST(player)) return;
-    const Vector3 p=ENTITY::GET_ENTITY_COORDS(player,TRUE);
-    requestCorePtfx(ptfxRequested_);
-    if (invoke<BOOL>(0x8702416E512EC454,kCoreAsset)) {
-        invoke<Void>(0x6C38AF3693A69A91,kCoreAsset);
+    pendingTakeoffPosition_ = ENTITY::GET_ENTITY_COORDS(player, TRUE);
+    requestCorePtfx();
+    if (corePtfxLoaded()) {
+        activateCorePtfx();
         GRAPHICS::START_PARTICLE_FX_NON_LOOPED_AT_COORD(
-            kTakeoffDust,p.x,p.y,p.z-0.8f,0.0f,0.0f,0.0f,0.9f,FALSE,FALSE,FALSE);
+            kTakeoffDust, pendingTakeoffPosition_.x, pendingTakeoffPosition_.y,
+            pendingTakeoffPosition_.z - 0.8f, 0.0f, 0.0f, 0.0f,
+            0.9f, FALSE, FALSE, FALSE);
+    } else {
+        takeoffDustPending_ = true;
     }
+    if (cameraShakeEnabled_)
+        CAM::SHAKE_GAMEPLAY_CAM(kSonicShake, 0.12f);
 }
+
 void FlightEffectsController::onSonicBoom(Ped player) {
-    if (!enabled_ || !sonicBoomEnabled_) return;
-    AUDIO::PLAY_SOUND_FRONTEND(-1,kLandingSound,kSoundSet,TRUE);
-    const Vector3 p=ENTITY::GET_ENTITY_COORDS(player,TRUE);
-    requestCorePtfx(ptfxRequested_);
-    if (invoke<BOOL>(0x8702416E512EC454,kCoreAsset)) {
-        invoke<Void>(0x6C38AF3693A69A91,kCoreAsset);
+    if (!enabled_ || !sonicBoomEnabled_ ||
+        !player || !ENTITY::DOES_ENTITY_EXIST(player)) return;
+
+    AUDIO::PLAY_SOUND_FRONTEND(-1, kSonicSound, kSonicSoundSet, TRUE);
+    pendingSonicPosition_ = ENTITY::GET_ENTITY_COORDS(player, TRUE);
+    requestCorePtfx();
+    if (corePtfxLoaded()) {
+        activateCorePtfx();
         GRAPHICS::START_PARTICLE_FX_NON_LOOPED_AT_COORD(
-            kSonicFlash,p.x,p.y,p.z,0.0f,0.0f,0.0f,1.2f,FALSE,FALSE,FALSE);
+            kSonicFlash, pendingSonicPosition_.x, pendingSonicPosition_.y,
+            pendingSonicPosition_.z, 0.0f, 0.0f, 0.0f, 1.2f,
+            FALSE, FALSE, FALSE);
+    } else {
+        sonicFlashPending_ = true;
     }
-    if (cameraShakeEnabled_) CAM::SHAKE_GAMEPLAY_CAM(kSonicShake,0.35f);
+    if (cameraShakeEnabled_)
+        CAM::SHAKE_GAMEPLAY_CAM(kSonicShake, 0.35f);
 }
 
 void FlightEffectsController::onLanding(Ped player) {
-    if (!enabled_ || !landingShockwaveEnabled_ || !player || !ENTITY::DOES_ENTITY_EXIST(player)) return;
-    spawnImpactDust(player);
-    if (cameraShakeEnabled_) CAM::SHAKE_GAMEPLAY_CAM(kSonicShake,0.65f);
-    AUDIO::PLAY_SOUND_FRONTEND(-1,kLandingSound,kSoundSet,TRUE);
+    if (!enabled_ || !landingShockwaveEnabled_ ||
+        !player || !ENTITY::DOES_ENTITY_EXIST(player)) return;
 
-    const Vector3 center=ENTITY::GET_ENTITY_COORDS(player,TRUE);
+    const Vector3 center = ENTITY::GET_ENTITY_COORDS(player, TRUE);
+    pendingLandingPosition_ = center;
+    requestCorePtfx();
+    if (corePtfxLoaded()) spawnDustAt(center, 1.8f);
+    else landingDustPending_ = true;
+
+    if (cameraShakeEnabled_)
+        CAM::SHAKE_GAMEPLAY_CAM(kSonicShake, 0.65f);
+    AUDIO::PLAY_SOUND_FRONTEND(-1, kLandingSound, kLandingSoundSet, TRUE);
+
     Vehicle vehicles[128]{};
-    const int count=worldGetAllVehicles(vehicles,128);
-    for (int i=0;i<count && i<128;++i) {
-        const Vehicle v=vehicles[i];
-        if (!v || !ENTITY::DOES_ENTITY_EXIST(v)) continue;
-        const Vector3 p=ENTITY::GET_ENTITY_COORDS(v,TRUE);
-        const float dx=p.x-center.x,dy=p.y-center.y,dz=p.z-center.z;
-        const float d2=dx*dx+dy*dy+dz*dz;
-        if (d2>64.0f || d2<0.01f) continue;
-        const float d=std::sqrt(d2);
-        const float power=(1.0f-d/8.0f)*18.0f;
-        ENTITY::APPLY_FORCE_TO_ENTITY(v,1,dx/d*power,dy/d*power,
-            std::max(2.0f,power*0.35f),0.0f,0.0f,0.0f,0,FALSE,TRUE,TRUE,FALSE,TRUE);
-    }
+    const int vehicleCount = worldGetAllVehicles(vehicles, 128);
+    for (int i = 0; i < vehicleCount && i < 128; ++i)
+        applyRadialForce(vehicles[i], center, 7.5f, 18.0f, 0.35f);
 
-    int peds[128]{};
-    const int pedCount=worldGetAllPeds(peds,128);
-    for (int i=0;i<pedCount && i<128;++i) {
-        const Ped target=peds[i];
-        if (!target || target==player || !ENTITY::DOES_ENTITY_EXIST(target)) continue;
-        const Vector3 p=ENTITY::GET_ENTITY_COORDS(target,TRUE);
-        const float dx=p.x-center.x,dy=p.y-center.y,dz=p.z-center.z;
-        const float d2=dx*dx+dy*dy+dz*dz;
-        if (d2>56.25f || d2<0.01f) continue;
-        const float d=std::sqrt(d2);
-        const float power=(1.0f-d/7.5f)*10.0f;
-        ENTITY::APPLY_FORCE_TO_ENTITY(target,1,dx/d*power,dy/d*power,
-            std::max(1.5f,power*0.45f),0.0f,0.0f,0.0f,0,FALSE,TRUE,TRUE,FALSE,TRUE);
+    Ped peds[128]{};
+    const int pedCount = worldGetAllPeds(peds, 128);
+    for (int i = 0; i < pedCount && i < 128; ++i) {
+        if (peds[i] != player)
+            applyRadialForce(peds[i], center, 7.5f, 10.0f, 0.45f);
     }
 
     Object objects[128]{};
-    const int objectCount=worldGetAllObjects(reinterpret_cast<int*>(objects),128);
-    for (int i=0;i<objectCount && i<128;++i) {
-        const Object object=objects[i];
-        if (!object || !ENTITY::DOES_ENTITY_EXIST(object)) continue;
-        const Vector3 p=ENTITY::GET_ENTITY_COORDS(object,TRUE);
-        const float dx=p.x-center.x,dy=p.y-center.y,dz=p.z-center.z;
-        const float d2=dx*dx+dy*dy+dz*dz;
-        if (d2>49.0f || d2<0.01f) continue;
-        const float d=std::sqrt(d2);
-        const float power=(1.0f-d/7.0f)*12.0f;
-        ENTITY::APPLY_FORCE_TO_ENTITY(object,1,dx/d*power,dy/d*power,
-            std::max(1.0f,power*0.25f),0.0f,0.0f,0.0f,0,FALSE,TRUE,TRUE,FALSE,TRUE);
-    }
+    const int objectCount = worldGetAllObjects(objects, 128);
+    for (int i = 0; i < objectCount && i < 128; ++i)
+        applyRadialForce(objects[i], center, 7.0f, 12.0f, 0.25f);
 }
 
 void FlightEffectsController::shutdown() noexcept {
-    if (airTrailFx_!=-1) {
-        GRAPHICS::STOP_PARTICLE_FX_LOOPED(airTrailFx_,TRUE);
-        airTrailFx_=-1;
+    if (airTrailFx_ != -1) {
+        GRAPHICS::STOP_PARTICLE_FX_LOOPED(airTrailFx_, TRUE);
+        airTrailFx_ = -1;
     }
     CAM::STOP_GAMEPLAY_CAM_SHAKING(TRUE);
-    if (CAM::GET_RENDERING_CAM()!=0) CAM::SET_CAM_FOV(CAM::GET_RENDERING_CAM(),kNormalFov);
-    previousState_=FlightState::Grounded;
+    const Cam renderingCam = CAM::GET_RENDERING_CAM();
+    if (renderingCam != 0) CAM::SET_CAM_FOV(renderingCam, kNormalFov);
+    takeoffDustPending_ = false;
+    sonicFlashPending_ = false;
+    landingDustPending_ = false;
+    previousState_ = FlightState::Grounded;
 }
 }
