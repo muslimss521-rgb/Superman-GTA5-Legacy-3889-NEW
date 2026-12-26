@@ -52,6 +52,7 @@ void FlightController::enable(Ped ped) {
     stateTimer_ = 0.0f;
     speed_ = 0.0f;
     velocity_ = {};
+    if (takeoffStarted_) { velocity_.z = config_.takeoffImpulse; speed_ = config_.takeoffImpulse; }
     superboostLatched_ = false;
     previousShift_ = down(config_.boostKey);
     takeoffStarted_ = !alreadyAirborne;
@@ -147,6 +148,7 @@ bool FlightController::updateSuperboostSweep(Ped ped, const Vec3& displacement, 
             pendingStart_.x+(pendingTarget_.x-pendingStart_.x)*t,
             pendingStart_.y+(pendingTarget_.y-pendingStart_.y)*t,
             pendingStart_.z+(pendingTarget_.z-pendingStart_.z)*t,FALSE,FALSE,FALSE);
+        superboostLatched_=false;
         const bool groundHit=ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(ped)<=1.25f &&
                              velocity_.z<0.0f;
         velocity_={}; speed_=0.0f;
