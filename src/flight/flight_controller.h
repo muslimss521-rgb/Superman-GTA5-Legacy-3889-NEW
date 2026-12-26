@@ -33,6 +33,7 @@ private:
         int handle=0;
         bool complete=false;
         bool hit=false;
+        bool failed=false;
         Vector3 position{};
         Vector3 normal{};
     };
