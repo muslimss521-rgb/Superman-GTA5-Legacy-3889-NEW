@@ -17,7 +17,7 @@ AnimationEntry animationForState(FlightState state) noexcept {
     switch (state) {
     case FlightState::Hover:
         // The repository currently contains gtaxdev@anim.ycd for hover.
-        return {"gtaxdev@anim", "anim"};
+        return {"gtaxdev@hover_anim", "hover_anim"};
     case FlightState::Boost:
         return {"gtaxdev@boost_anim", "boost_anim"};
     case FlightState::Superboost:
