@@ -130,9 +130,18 @@ void FlightEffectsController::update(Ped player, FlightState state, float speed)
             GRAPHICS::STOP_PARTICLE_FX_LOOPED(airTrailFx_, TRUE);
             airTrailFx_ = -1;
         }
-        CAM::STOP_GAMEPLAY_CAM_SHAKING(TRUE);
         const Cam renderingCam = CAM::GET_RENDERING_CAM();
         if (renderingCam != 0) CAM::SET_CAM_FOV(renderingCam, kNormalFov);
+
+        // Короткая тряска сохраняется на протяжении Takeoff (0.28 с),
+        // а не выключается следующим тиком после первого импульса.
+        if (cameraShakeEnabled_ && state == FlightState::Takeoff) {
+            if (!CAM::IS_GAMEPLAY_CAM_SHAKING())
+                CAM::SHAKE_GAMEPLAY_CAM(kSonicShake, 0.12f);
+            CAM::SET_GAMEPLAY_CAM_SHAKE_AMPLITUDE(0.12f);
+        } else {
+            CAM::STOP_GAMEPLAY_CAM_SHAKING(TRUE);
+        }
     }
 
     if (state == FlightState::Takeoff && previousState_ != FlightState::Takeoff)
