@@ -73,8 +73,8 @@ void FlightEffectsController::onTakeoff(Ped player) {
     if (!enabled_ || !player || !ENTITY::DOES_ENTITY_EXIST(player)) return;
     const Vector3 p=ENTITY::GET_ENTITY_COORDS(player,TRUE);
     requestCorePtfx(ptfxRequested_);
-    if (GRAPHICS::HAS_NAMED_PTFX_ASSET_LOADED("core")) {
-        GRAPHICS::USE_PARTICLE_FX_ASSET("core");
+    if (invoke<BOOL>(0x8702416E512EC454,kCoreAsset)) {
+        invoke<Void>(0x6C38AF3693A69A91,kCoreAsset);
         GRAPHICS::START_PARTICLE_FX_NON_LOOPED_AT_COORD(
             kTakeoffDust,p.x,p.y,p.z-0.8f,0.0f,0.0f,0.0f,0.9f,FALSE,FALSE,FALSE);
     }
@@ -84,8 +84,8 @@ void FlightEffectsController::onSonicBoom(Ped player) {
     AUDIO::PLAY_SOUND_FRONTEND(-1,kLandingSound,kSoundSet,TRUE);
     const Vector3 p=ENTITY::GET_ENTITY_COORDS(player,TRUE);
     requestCorePtfx(ptfxRequested_);
-    if (GRAPHICS::HAS_NAMED_PTFX_ASSET_LOADED("core")) {
-        GRAPHICS::USE_PARTICLE_FX_ASSET("core");
+    if (invoke<BOOL>(0x8702416E512EC454,kCoreAsset)) {
+        invoke<Void>(0x6C38AF3693A69A91,kCoreAsset);
         GRAPHICS::START_PARTICLE_FX_NON_LOOPED_AT_COORD(
             kSonicFlash,p.x,p.y,p.z,0.0f,0.0f,0.0f,1.2f,FALSE,FALSE,FALSE);
     }
@@ -96,7 +96,7 @@ void FlightEffectsController::onLanding(Ped player) {
     if (!enabled_ || !player || !ENTITY::DOES_ENTITY_EXIST(player)) return;
     spawnImpactDust(player);
     CAM::SHAKE_GAMEPLAY_CAM(kSonicShake,0.8f);
-    AUDIO::PLAY_SOUND_FRONTEND(-1,"5_SEC_WARNING","HUD_MINI_GAME_SOUNDSET",TRUE);
+    AUDIO::PLAY_SOUND_FRONTEND(-1,kLandingSound,kSoundSet,TRUE);
 
     const Vector3 center=ENTITY::GET_ENTITY_COORDS(player,TRUE);
     Vehicle vehicles[128]{};
@@ -136,7 +136,7 @@ void FlightEffectsController::shutdown() noexcept {
         airTrailFx_=-1;
     }
     CAM::STOP_GAMEPLAY_CAM_SHAKING(TRUE);
-    CAM::SET_GAMEPLAY_CAM_FOV(kNormalFov);
+    if (CAM::GET_RENDERING_CAM()!=0) CAM::SET_CAM_FOV(CAM::GET_RENDERING_CAM(),kNormalFov);
     previousState_=FlightState::Grounded;
 }
 }
