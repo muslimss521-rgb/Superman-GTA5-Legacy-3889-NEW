@@ -97,7 +97,7 @@ void FlightController::disable(Ped ped) noexcept {
         // При отключении оставляем только текущий курс, Pitch и Roll сбрасываем.
         ENTITY::SET_ENTITY_ROTATION(ped, 0.0f, 0.0f, rotation.z, 2, TRUE);
         ENTITY::SET_ENTITY_HAS_GRAVITY(ped, TRUE);
-        ENTITY::SET_ENTITY_VELOCITY(ped, velocity_.x, velocity_.y, velocity_.z);
+        // Не переносим скорость Superboost в обычную физику GTA после выключения: \n        // иначе пед может продолжить неконтролируемый полёт и пройти сквозь объекты.\n        ENTITY::SET_ENTITY_VELOCITY(ped, 0.0f, 0.0f, 0.0f);
         PED::SET_PED_CAN_RAGDOLL(ped, TRUE);
         PED::SET_PED_CONFIG_FLAG(ped, 362, FALSE);
         PED::SET_PED_CONFIG_FLAG(ped, 363, FALSE);
@@ -422,7 +422,7 @@ void FlightController::update(float deltaSeconds) {
 
     const bool highSpeed = state_ == FlightState::Boost ||
                            state_ == FlightState::Superboost;
-    const float wantedPitch = highSpeed ? camPitchDegrees :
+    const float wantedPitch = highSpeed ? clampf(camPitchDegrees, -80.0f, 80.0f) :
         (state_ == FlightState::Hover || state_ == FlightState::Takeoff)
             ? -forwardInput * 14.0f : 0.0f;
     const float maxRoll = highSpeed ? 45.0f : 22.0f;
@@ -473,7 +473,7 @@ void FlightController::update(float deltaSeconds) {
 
     if ((state_ == FlightState::Boost || state_ == FlightState::Superboost) &&
         ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(ped) <= 1.25f &&
-        directionZ <= 0.05f && velocity_.z <= 0.05f && speed_ >= 8.0f) {
+        (speed_ > kEpsilon ? velocity_.z / speed_ : 0.0f) <= 0.05f &&\n        velocity_.z <= 0.05f && speed_ >= 8.0f) {
         state_ = FlightState::Landing;
         active_ = false;
         landingPending_ = true;
