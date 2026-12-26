@@ -24,8 +24,10 @@ add_library(Superman SHARED
   src/core/dllmain.cpp
   src/core/runtime.cpp
   src/config/config.cpp
+  src/config/flight_config.cpp
   src/game/game_api.cpp
   src/flight/flight_controller.cpp
+  src/effects/flight_effects_controller.cpp
   src/animation/animation_controller.cpp
   src/combat/damage_system.cpp
   src/lasers/heat_vision.cpp
