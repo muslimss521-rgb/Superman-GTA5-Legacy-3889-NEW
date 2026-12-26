@@ -158,8 +158,8 @@ void AnimationController::update(Ped player, FlightState state, bool flying) {
             if (STREAMING::HAS_ANIM_DICT_LOADED(kBoostDictionary)) {
                 currentDictionary_ = kBoostDictionary;
                 currentClip_ = kBoostClip;
-                dictPtr = currentDictionary_;
-                clipPtr = currentClip_;
+                dictPtr = const_cast<char*>(currentDictionary_);
+                clipPtr = const_cast<char*>(currentClip_);
             } else {
                 return;
             }
