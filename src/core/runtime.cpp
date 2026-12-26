@@ -1,32 +1,49 @@
 #include "core/runtime.h"
 
-#include "config/config.h"
+#include <Windows.h>
+#include <string>
+
 #include "natives.h"
 
 namespace superman {
+namespace {
+std::string getIniPath() {
+    char modulePath[MAX_PATH]{};
+    HMODULE module=nullptr;
+    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+        GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+        reinterpret_cast<LPCSTR>(&getIniPath),&module);
+    if (!module || GetModuleFileNameA(module,modulePath,MAX_PATH)==0)
+        return ".\\Superman.ini";
+    char* slash1=strrchr(modulePath,'\\');
+    char* slash2=strrchr(modulePath,'/');
+    char* slash=slash1;
+    if (!slash || (slash2 && slash2>slash)) slash=slash2;
+    if (slash) *(slash+1)='\\0';
+    return std::string(modulePath)+"Superman.ini";
+}
+}
 void Runtime::initialize() {
     if (initialized_) return;
-    Config::load("Superman.ini");
-    initialized_ = true;
+    flightConfig_=FlightConfig::load(getIniPath());
+    flightController_.initialize(flightConfig_);
+    flightEffects_.initialize(flightConfig_.effectsEnabled);
+    initialized_=true;
 }
-
 void Runtime::update() {
     if (!initialized_) return;
-
     flightController_.update(GAMEPLAY::GET_FRAME_TIME());
-
-    const Ped player = PLAYER::PLAYER_PED_ID();
-    animationController_.update(
-        player,
-        flightController_.state(),
-        flightController_.isActive()
-    );
+    const Ped player=PLAYER::PLAYER_PED_ID();
+    animationController_.update(player,flightController_.state(),flightController_.isActive());
+    flightEffects_.update(player,flightController_.state(),flightController_.speed());
+    if (flightController_.consumeSonicBoom()) flightEffects_.onSonicBoom(player);
+    if (flightController_.consumeLandingImpact()) flightEffects_.onLanding(player);
 }
-
 void Runtime::shutdown() {
     if (!initialized_) return;
     animationController_.shutdown();
+    flightEffects_.shutdown();
     flightController_.shutdown();
-    initialized_ = false;
+    initialized_=false;
 }
 }
