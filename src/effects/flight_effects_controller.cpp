@@ -18,6 +18,7 @@ char kSoundSet[]="HUD_MINI_GAME_SOUNDSET";
 char kTakeoffDust[]="ent_dst_dust";
 char kLandingDust[]="ent_dst_concrete_large";
 char kSonicFlash[]="exp_grd_flare";
+char kAirTrailFx[]="veh_rocket_boost";
 void requestCorePtfx(bool& requested) {
     if (!requested) {
         invoke<Void>(0xB80D8756B4668AB6, kCoreAsset);
@@ -45,12 +46,22 @@ void FlightEffectsController::update(Ped player, FlightState state, float speed)
     const bool fast=state==FlightState::Boost || state==FlightState::Superboost;
     if (fast) {
         const float ratio=std::clamp(speed/333.3333f,0.0f,1.0f);
+        requestCorePtfx(ptfxRequested_);
+        if (airTrailFx_==-1 && invoke<BOOL>(0x8702416E512EC454,kCoreAsset)) {
+            airTrailFx_=GRAPHICS::START_PARTICLE_FX_LOOPED_ON_ENTITY(
+                kAirTrailFx,player,0.0f,0.0f,-0.55f,0.0f,0.0f,0.0f,
+                0.75f,FALSE,FALSE,FALSE);
+        }
         if (CAM::GET_RENDERING_CAM()!=0) CAM::SET_CAM_FOV(CAM::GET_RENDERING_CAM(),kNormalFov+(kBoostFov-kNormalFov)*ratio);
         if (!CAM::IS_GAMEPLAY_CAM_SHAKING()) {
             CAM::SHAKE_GAMEPLAY_CAM(kDiveShake,0.15f+ratio*0.45f);
         }
         CAM::SET_GAMEPLAY_CAM_SHAKE_AMPLITUDE(0.15f+ratio*0.45f);
     } else {
+        if (airTrailFx_!=-1) {
+            GRAPHICS::STOP_PARTICLE_FX_LOOPED(airTrailFx_,TRUE);
+            airTrailFx_=-1;
+        }
         CAM::STOP_GAMEPLAY_CAM_SHAKING(TRUE);
         if (CAM::GET_RENDERING_CAM()!=0) CAM::SET_CAM_FOV(CAM::GET_RENDERING_CAM(),kNormalFov);
     }
@@ -102,9 +113,28 @@ void FlightEffectsController::onLanding(Ped player) {
         ENTITY::APPLY_FORCE_TO_ENTITY(v,1,dx/d*power,dy/d*power,
             std::max(2.0f,power*0.35f),0.0f,0.0f,0.0f,0,FALSE,TRUE,TRUE,FALSE,TRUE);
     }
+
+    Object objects[128]{};
+    const int objectCount=worldGetAllObjects(reinterpret_cast<int*>(objects),128);
+    for (int i=0;i<objectCount && i<128;++i) {
+        const Object object=objects[i];
+        if (!object || !ENTITY::DOES_ENTITY_EXIST(object)) continue;
+        const Vector3 p=ENTITY::GET_ENTITY_COORDS(object,TRUE);
+        const float dx=p.x-center.x,dy=p.y-center.y,dz=p.z-center.z;
+        const float d2=dx*dx+dy*dy+dz*dz;
+        if (d2>49.0f || d2<0.01f) continue;
+        const float d=std::sqrt(d2);
+        const float power=(1.0f-d/7.0f)*12.0f;
+        ENTITY::APPLY_FORCE_TO_ENTITY(object,1,dx/d*power,dy/d*power,
+            std::max(1.0f,power*0.25f),0.0f,0.0f,0.0f,0,FALSE,TRUE,TRUE,FALSE,TRUE);
+    }
 }
 
 void FlightEffectsController::shutdown() noexcept {
+    if (airTrailFx_!=-1) {
+        GRAPHICS::STOP_PARTICLE_FX_LOOPED(airTrailFx_,TRUE);
+        airTrailFx_=-1;
+    }
     CAM::STOP_GAMEPLAY_CAM_SHAKING(TRUE);
     CAM::SET_GAMEPLAY_CAM_FOV(kNormalFov);
     previousState_=FlightState::Grounded;
