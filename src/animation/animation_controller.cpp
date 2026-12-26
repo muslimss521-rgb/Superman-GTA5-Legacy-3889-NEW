@@ -96,9 +96,6 @@ void AnimationController::update(Ped player, FlightState state, bool flying) {
                     0.0f
                 );
             }
-            if (superboostFallbackActive_) {
-                AI::STOP_ANIM_TASK(player, kBoostDictionary, kBoostClip, 0.0f);
-            }
         }
         shutdown();
         return;
@@ -130,45 +127,20 @@ void AnimationController::update(Ped player, FlightState state, bool flying) {
                 0.0f
             );
         }
-        if (superboostFallbackActive_) {
-            AI::STOP_ANIM_TASK(player, kBoostDictionary, kBoostClip, 0.0f);
-        }
-
         currentState_ = state;
         currentDictionary_ = desired.dictionary;
         currentClip_ = desired.clip;
         hasCurrentAnimation_ = true;
-        superboostFallbackActive_ = false;
         animationAttemptStartedMs_ = GetTickCount64();
-    }
-
-    if (superboostFallbackActive_) {
-        if (!STREAMING::HAS_ANIM_DICT_LOADED(kBoostDictionary)) {
-            STREAMING::REQUEST_ANIM_DICT(kBoostDictionary);
-            return;
-        }
-        if (!ENTITY::IS_ENTITY_PLAYING_ANIM(
-                player, kBoostDictionary, kBoostClip, 3)) {
-            playLoop(player, kBoostDictionary, kBoostClip);
-        }
-        return;
     }
 
     char* dictPtr = const_cast<char*>(currentDictionary_);
     char* clipPtr = const_cast<char*>(currentClip_);
 
     if (!STREAMING::HAS_ANIM_DICT_LOADED(dictPtr)) {
+        // Superboost uses the custom nzwhwc DLC animation dictionary.
+        // Do not silently substitute the regular boost animation.
         STREAMING::REQUEST_ANIM_DICT(dictPtr);
-
-        if (state == FlightState::Superboost &&
-            GetTickCount64() - animationAttemptStartedMs_ >= 1000) {
-            if (!STREAMING::HAS_ANIM_DICT_LOADED(kBoostDictionary)) {
-                STREAMING::REQUEST_ANIM_DICT(kBoostDictionary);
-            } else {
-                playLoop(player, kBoostDictionary, kBoostClip);
-                superboostFallbackActive_ = true;
-            }
-        }
         return;
     }
 
@@ -179,17 +151,6 @@ void AnimationController::update(Ped player, FlightState state, bool flying) {
             ENTITY::SET_ENTITY_ANIM_CURRENT_TIME(player, dictPtr, clipPtr, phase);
             ENTITY::SET_ENTITY_ANIM_SPEED(player, dictPtr, clipPtr, 0.0f);
         }
-        return;
-    }
-
-    if (state == FlightState::Superboost &&
-        GetTickCount64() - animationAttemptStartedMs_ >= 500) {
-        if (!STREAMING::HAS_ANIM_DICT_LOADED(kBoostDictionary)) {
-            STREAMING::REQUEST_ANIM_DICT(kBoostDictionary);
-            return;
-        }
-        playLoop(player, kBoostDictionary, kBoostClip);
-        superboostFallbackActive_ = true;
         return;
     }
 
@@ -206,7 +167,6 @@ void AnimationController::shutdown() noexcept {
     currentState_ = FlightState::Grounded;
     lastCheckMs_ = 0;
     hasCurrentAnimation_ = false;
-    superboostFallbackActive_ = false;
     animationAttemptStartedMs_ = 0;
 }
 } // namespace superman
