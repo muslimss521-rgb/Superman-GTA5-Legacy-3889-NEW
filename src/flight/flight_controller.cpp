@@ -502,7 +502,8 @@ void FlightController::update(float deltaSeconds) {
 
     if ((state_ == FlightState::Boost || state_ == FlightState::Superboost) &&
         ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(ped) <= 1.25f &&
-        (speed_ > kEpsilon ? velocity_.z / speed_ : 0.0f) <= 0.05f &&\n        velocity_.z <= 0.05f && speed_ >= 8.0f) {
+        (speed_ > kEpsilon ? velocity_.z / speed_ : 0.0f) <= 0.05f &&
+        velocity_.z <= 0.05f && speed_ >= 8.0f) {
         state_ = FlightState::Landing;
         active_ = false;
         landingPending_ = true;
