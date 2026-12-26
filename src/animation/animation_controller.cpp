@@ -138,7 +138,9 @@ void AnimationController::update(Ped player, FlightState state, bool flying) {
     char* clipPtr = const_cast<char*>(currentClip_);
 
     if (!STREAMING::HAS_ANIM_DICT_LOADED(dictPtr)) {
-        // Superboost uses the custom nzwhwc DLC animation dictionary.
+        // Superboost dictionary is streamed from the installed gtaxdev@anim DLC:
+        // mods/update/x64/dlcpacks/gtaxdev@anim/dlc.rpf/x64/anim/ingame/clip_anim@.rpf
+        // Dictionary/clip: gtaxdev@superboost_anim / superboost_anim.
         // Do not silently substitute the regular boost animation.
         STREAMING::REQUEST_ANIM_DICT(dictPtr);
         return;
