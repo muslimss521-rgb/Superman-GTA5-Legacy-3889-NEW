@@ -20,7 +20,7 @@ std::string getIniPath() {
     char* slash2=strrchr(modulePath,'/');
     char* slash=slash1;
     if (!slash || (slash2 && slash2>slash)) slash=slash2;
-    if (slash) *(slash+1)='\\0';
+    if (slash) modulePath[static_cast<std::size_t>(slash-modulePath)+1] = 0;
     return std::string(modulePath)+"Superman.ini";
 }
 }
