@@ -54,8 +54,8 @@ FlightConfig FlightConfig::load(const std::string& iniPath) {
     c.accelerationRate = readFloat(iniPath, "Flight", "AccelerationRate", 3.5f);
     c.brakingRate = readFloat(iniPath, "Flight", "BrakingRate", 2.2f);
     c.turnRate = readFloat(iniPath, "Flight", "TurnRate", 2.8f);
-    c.takeoffDuration = readFloat(iniPath, "Flight", "TakeoffDuration", 0.30f);
-    c.takeoffImpulse = readFloat(iniPath, "Flight", "TakeoffImpulse", 5.5f);
+    c.takeoffDuration = readFloat(iniPath, "Flight", "TakeoffDuration", 0.28f);
+    c.takeoffImpulse = readFloat(iniPath, "Flight", "TakeoffImpulse", 11.0f);
     c.superboostDoubleTapWindow = readFloat(iniPath, "Flight", "DoubleTapWindow", 0.80f);
     c.collisionClearance = readFloat(iniPath, "Flight", "CollisionClearance", 1.85f);
     c.superboostCollisionRadius = readFloat(iniPath, "Flight", "CollisionRadius", 0.65f);
