@@ -12,11 +12,13 @@ struct FlightConfig {
     int rightKey = 'D';
     int boostKey = 0x10; // VK_SHIFT
 
-    float hoverSpeed = 10.0f;
-    float boostSpeed = 100.0f;
-    float superboostSpeed = 333.3333f;
+    float hoverSpeed = 10.0f;          // 36 км/ч
+    float boostSpeed = 100.0f;         // 360 км/ч
+    float superboostSpeed = 333.3333f; // 1200 км/ч
     float accelerationRate = 3.5f;
     float brakingRate = 2.2f;
+    float hoverDragRate = 2.8f;
+    float boostDragRate = 1.5f;
     float turnRate = 2.8f;
     float takeoffDuration = 0.28f;
     float takeoffImpulse = 11.0f;
