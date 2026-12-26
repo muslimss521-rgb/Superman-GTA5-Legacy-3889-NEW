@@ -59,6 +59,7 @@ void FlightController::enable(Ped ped) {
     velocity_ = {};
     superboostLatched_ = false;
     superboostReleaseBraking_ = false;
+    shiftTapPrimed_ = false;
     lastShiftTapMs_ = 0;
     previousShift_ = keyDown(config_.boostKey);
     takeoffStarted_ = !airborne;
@@ -113,6 +114,7 @@ void FlightController::disable(Ped ped) noexcept {
     velocity_ = {};
     superboostLatched_ = false;
     superboostReleaseBraking_ = false;
+    shiftTapPrimed_ = false;
     stateTimer_ = 0.0f;
     clearSweeps();
 }
@@ -156,6 +158,7 @@ bool FlightController::updateSuperboostSweep(Ped ped, const Vec3& displacement, 
             sweeps_[i].handle = handle;
             sweeps_[i].complete = (handle == 0);
             sweeps_[i].hit = false;
+            sweeps_[i].failed = (handle == 0);
         }
         sweepInFlight_ = true;
         return false;
@@ -163,6 +166,7 @@ bool FlightController::updateSuperboostSweep(Ped ped, const Vec3& displacement, 
 
     bool allComplete = true;
     bool anyHit = false;
+    bool anyFailed = false;
     bool groundSurfaceHit = false;
     const float heightBeforeSweep = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(ped);
     const float directionZ = speed_ > kEpsilon ? velocity_.z / speed_ : 0.0f;
@@ -175,7 +179,10 @@ bool FlightController::updateSuperboostSweep(Ped ped, const Vec3& displacement, 
 
     for (int i = 0; i < 3; ++i) {
         Sweep& sweep = sweeps_[i];
-        if (sweep.handle == 0) continue;
+        if (sweep.handle == 0) {
+            anyFailed = true;
+            continue;
+        }
 
         if (!sweep.complete) {
             BOOL hit = FALSE;
@@ -189,10 +196,13 @@ bool FlightController::updateSuperboostSweep(Ped ped, const Vec3& displacement, 
                 continue;
             }
             sweep.complete = true;
+            sweep.failed = (result != 2);
             sweep.hit = (result == 2 && hit != FALSE);
             sweep.position = hitPosition;
             sweep.normal = hitNormal;
         }
+
+        if (sweep.failed) anyFailed = true;
 
         if (sweep.hit) {
             anyHit = true;
@@ -211,6 +221,16 @@ bool FlightController::updateSuperboostSweep(Ped ped, const Vec3& displacement, 
     }
 
     if (!allComplete) return false;
+
+    // При недействительном handle/result запрещаем непроверенный телепорт.
+    if (anyFailed) {
+        velocity_ = {};
+        speed_ = 0.0f;
+        superboostLatched_ = false;
+        state_ = FlightState::Hover;
+        clearSweeps();
+        return true;
+    }
 
     if (anyHit) {
         const float fraction = segmentLength > kEpsilon
@@ -296,12 +316,14 @@ void FlightController::update(float deltaSeconds) {
         const std::uint64_t now = GetTickCount64();
         const std::uint64_t window = static_cast<std::uint64_t>(
             config_.superboostDoubleTapWindow * 1000.0f);
-        if (config_.superboostDoubleTap && forwardKey &&
-            lastShiftTapMs_ != 0 && now - lastShiftTapMs_ <= window) {
+        const bool secondTap = config_.superboostDoubleTap && forwardKey &&
+            shiftTapPrimed_ && lastShiftTapMs_ != 0 && now - lastShiftTapMs_ <= window;
+        if (secondTap) {
             superboostLatched_ = true;
-            // W должен быть зажат именно в момент второго нажатия Shift.
-            // Промежуточный отпуск Shift мог уже вернуть Boost в Hover.
-            sonicBoomPending_ = true;
+            sonicBoomPending_ = true; // Один импульс при переходе в Superboost.
+            shiftTapPrimed_ = false;
+        } else {
+            shiftTapPrimed_ = forwardKey;
         }
         lastShiftTapMs_ = now;
     }
@@ -349,9 +371,7 @@ void FlightController::update(float deltaSeconds) {
 
     if (state_ == FlightState::Takeoff) {
         stateTimer_ += dt;
-        velocity_.x = 0.0f;
-        velocity_.y = 0.0f;
-        velocity_.z = config_.takeoffImpulse;
+        // Импульс 11 м/с назначен один раз в enable(), а не повторяется каждый кадр.
         if (stateTimer_ >= config_.takeoffDuration) {
             state_ = FlightState::Hover;
             stateTimer_ = 0.0f;
