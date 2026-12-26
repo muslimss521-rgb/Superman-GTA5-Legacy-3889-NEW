@@ -61,7 +61,7 @@ FlightConfig FlightConfig::load(const std::string& iniPath) {
     c.superboostCollisionRadius = readFloat(iniPath, "Flight", "CollisionRadius", 0.65f);
     c.superboostExitOnRelease = readBool(iniPath, "Flight", "ExitFlightOnSuperboostRelease", false);
     c.superboostDoubleTap = readBool(iniPath, "Flight", "SuperboostDoubleTap", true);
-    c.superboostFreezeSeconds = readFloat(iniPath, "Flight", "SuperboostFreezeSeconds", 1.0f);
+    c.superboostFreezeSeconds = readFloat(iniPath, "Flight", "SuperboostFrozenTimeSec", 1.0f);
     c.cameraShakeEnabled = readBool(iniPath, "Effects", "CameraShakeEnabled", true);
     c.landingShockwaveEnabled = readBool(iniPath, "Effects", "LandingShockwaveEnabled", true);
     c.sonicBoomEnabled = readBool(iniPath, "Effects", "SonicBoomEnabled", true);
