@@ -1,6 +1,7 @@
 #include "core/runtime.h"
 
 #include <Windows.h>
+#include <cstring>
 #include <string>
 
 #include "natives.h"
