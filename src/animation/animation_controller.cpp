@@ -31,8 +31,8 @@ AnimationEntry animationForState(FlightState state) noexcept {
 }
 
 float computeNormalizedPhase(const char* dictionary, const char* clip, float targetSeconds) {
-    // GET_ANIM_DURATION belongs to the STREAMING native namespace, not ENTITY.
-    const float duration = STREAMING::GET_ANIM_DURATION(
+    // ScriptHookV exposes this native as ENTITY::_GET_ANIM_DURATION.
+    const float duration = ENTITY::_GET_ANIM_DURATION(
         const_cast<char*>(dictionary),
         const_cast<char*>(clip)
     );
