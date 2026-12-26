@@ -29,7 +29,7 @@ void Runtime::initialize() {
     flightConfig_=FlightConfig::load(getIniPath());
     flightController_.initialize(flightConfig_);
     animationController_.initialize(flightConfig_.superboostFreezeSeconds);
-    flightEffects_.initialize(flightConfig_.effectsEnabled);
+    flightEffects_.initialize(flightConfig_.cameraShakeEnabled, flightConfig_.landingShockwaveEnabled, flightConfig_.sonicBoomEnabled);
     initialized_=true;
 }
 void Runtime::update() {
