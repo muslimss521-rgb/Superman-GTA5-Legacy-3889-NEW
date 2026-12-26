@@ -20,7 +20,7 @@ constexpr float kCollisionClearance = 1.0f;
 constexpr float kMaxMovementDeltaSeconds = 0.05f;
 constexpr float kLandingTouchHeight = 0.65f;
 constexpr float kMinimumLandingSpeed = 8.0f;
-constexpr std::uint64_t kDoubleTapWindowMs = 400;
+constexpr std::uint64_t kDoubleTapWindowMs = 700;
 
 constexpr float kDegreesToRadians = 0.017453292519943295769f;
 
@@ -59,6 +59,9 @@ void FlightController::enable() {
     active_ = true;
     state_ = FlightState::Hover;
     superboostWasAirborne_ = false;
+    superboostUntilShiftRelease_ = false;
+    previousShiftDown_ = keyDown(kShiftKey);
+    lastShiftTapMs_ = 0;
     pendingSuperboostShapeTest_ = 0;
 
     // Remove any currently equipped parachute. Config flags 362/363 are
@@ -92,6 +95,8 @@ void FlightController::disable() {
     state_ = FlightState::Grounded;
     superboostUntilShiftRelease_ = false;
     superboostWasAirborne_ = false;
+    previousShiftDown_ = false;
+    lastShiftTapMs_ = 0;
     pendingSuperboostShapeTest_ = 0;
     wasParachuteFreeFall_ = false;
     wasFreeFalling_ = false;
@@ -189,9 +194,8 @@ void FlightController::update(float deltaSeconds) {
         lastShiftTapMs_ = now;
     }
 
-    if (!shiftDown && previousShiftDown_) {
-        superboostUntilShiftRelease_ = false;
-    }
+    // Once the second Shift tap is detected, keep Superboost latched while W
+    // remains held. Releasing Shift after the double tap must not drop back to Boost.
     previousShiftDown_ = shiftDown;
 
     // Remember that the double-shift superboost actually left the ground.
@@ -219,6 +223,8 @@ void FlightController::update(float deltaSeconds) {
 
     const bool moveForward = CONTROLS::IS_CONTROL_PRESSED(0, kMoveForwardControl);
     if (!moveForward) {
+        superboostUntilShiftRelease_ = false;
+        lastShiftTapMs_ = 0;
         pendingSuperboostShapeTest_ = 0;
         ENTITY::SET_ENTITY_VELOCITY(player, 0.0f, 0.0f, 0.0f);
         state_ = FlightState::Hover;
@@ -241,7 +247,7 @@ void FlightController::update(float deltaSeconds) {
     float speed = kHoverSpeed;
     state_ = FlightState::Hover;
 
-    if (shiftDown && superboostUntilShiftRelease_) {
+    if (superboostUntilShiftRelease_) {
         speed = kSuperboostSpeed;
         state_ = FlightState::Superboost;
     } else if (shiftDown) {
