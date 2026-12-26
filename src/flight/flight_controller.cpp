@@ -98,7 +98,9 @@ void FlightController::disable(Ped ped) noexcept {
         // При отключении оставляем только текущий курс, Pitch и Roll сбрасываем.
         ENTITY::SET_ENTITY_ROTATION(ped, 0.0f, 0.0f, rotation.z, 2, TRUE);
         ENTITY::SET_ENTITY_HAS_GRAVITY(ped, TRUE);
-        // Не переносим скорость Superboost в обычную физику GTA после выключения: \n        // иначе пед может продолжить неконтролируемый полёт и пройти сквозь объекты.\n        ENTITY::SET_ENTITY_VELOCITY(ped, 0.0f, 0.0f, 0.0f);
+        // Не переносим скорость Superboost в обычную физику GTA после выключения:
+        // иначе пед продолжит неконтролируемый полёт вне нашей collision-системы.
+        ENTITY::SET_ENTITY_VELOCITY(ped, 0.0f, 0.0f, 0.0f);
         PED::SET_PED_CAN_RAGDOLL(ped, TRUE);
         PED::SET_PED_CONFIG_FLAG(ped, 362, FALSE);
         PED::SET_PED_CONFIG_FLAG(ped, 363, FALSE);
