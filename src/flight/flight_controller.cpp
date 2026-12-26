@@ -19,7 +19,6 @@ float clampf(float v, float lo, float hi) { return std::max(lo, std::min(v, hi))
 float length(float x, float y, float z) { return std::sqrt(x*x+y*y+z*z); }
 float smoothRate(float rate, float dt) { return 1.0f - std::exp(-rate * clampf(dt, 0.0f, 0.05f)); }
 bool down(int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; }
-Vector3 toNative(const FlightController::Vec3& v) { return {v.x,v.y,v.z}; }
 
 void suppressControls() {
     CONTROLS::DISABLE_CONTROL_ACTION(0,144,true);
