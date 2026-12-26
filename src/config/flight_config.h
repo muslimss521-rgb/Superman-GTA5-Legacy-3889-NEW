@@ -24,8 +24,11 @@ struct FlightConfig {
     float collisionClearance = 1.85f;
     float superboostCollisionRadius = 0.65f;
     bool superboostExitOnRelease = false;
+    bool superboostDoubleTap = true;
     float superboostFreezeSeconds = 1.0f;
-    bool effectsEnabled = true;
+    bool cameraShakeEnabled = true;
+    bool landingShockwaveEnabled = true;
+    bool sonicBoomEnabled = true;
 
     static FlightConfig load(const std::string& iniPath);
 };
