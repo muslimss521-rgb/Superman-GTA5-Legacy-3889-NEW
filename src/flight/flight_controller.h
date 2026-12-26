@@ -51,6 +51,7 @@ private:
     float stateTimer_=0.0f, speed_=0.0f, yawPrevious_=0.0f, yawRate_=0.0f;
     float bodyPitch_=0.0f, bodyRoll_=0.0f;
     float bodyYaw_=0.0f;
+    float brakingDragRate_=2.8f;
     Vec3 velocity_{}, pendingStart_{}, pendingTarget_{};
     Sweep sweeps_[3]{};
 
