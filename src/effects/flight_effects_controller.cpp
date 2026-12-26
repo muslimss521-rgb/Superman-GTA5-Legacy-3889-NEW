@@ -48,6 +48,7 @@ void FlightEffectsController::update(Ped player, FlightState state, float speed)
         const float ratio=std::clamp(speed/333.3333f,0.0f,1.0f);
         requestCorePtfx(ptfxRequested_);
         if (airTrailFx_==-1 && invoke<BOOL>(0x8702416E512EC454,kCoreAsset)) {
+            invoke<Void>(0x6C38AF3693A69A91,kCoreAsset);
             airTrailFx_=GRAPHICS::START_PARTICLE_FX_LOOPED_ON_ENTITY(
                 kAirTrailFx,player,0.0f,0.0f,-0.55f,0.0f,0.0f,0.0f,
                 0.75f,FALSE,FALSE,FALSE);
