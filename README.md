@@ -1,46 +1,65 @@
-# Superman GTA 5 Legacy
+# Полёт для GTA V Legacy x64
 
-A clean C++17 ScriptHookV ASI mod for Grand Theft Auto V.
+Нативный модуль C++17 для классического ScriptHookV. Проект основан на [исходниках репозитория №4](https://github.com/muslimss521-rgb/Superman-GTA5-Legacy-3889-NEW/tree/1feb8dbad2da91a344adbe8be5c6a5418df0d305). Сборка включает пять модулей полёта и точку входа ASI. .NET и ScriptHookVDotNet не нужны.
 
-## Development principles
-- Native C++ implementation; no script-based gameplay layer.
-- Feature modules are isolated behind small interfaces.
-- Configuration is loaded from `Superman.ini`.
-- Game natives are accessed only through the ScriptHookV SDK adapter.
-- Every feature must be independently toggleable and safe to shut down.
+## Сборка в Windows
 
-## Build
-1. Install Visual Studio 2022 with the Desktop development with C++ workload.
-2. Obtain the official ScriptHookV SDK and set `SCRIPHOOKV_SDK_DIR` to its SDK directory.
-3. Configure with CMake for x64:
-   ```powershell
-   cmake -S . -B build -A x64 -DSCRIPHOOKV_SDK_DIR="C:/SDK/ScriptHookV"
-   cmake --build build --config Release
-   ```
-4. Copy the resulting `Superman.asi` and `Superman.ini` beside GTA5.exe.
+1. Распакуйте проект целиком. Установите Visual Studio 2022 с компонентами разработки классических приложений на C++, Windows SDK и CMake 3.21 или новее.
+2. Запустите `build-msvc.cmd` из терминала. Он соберёт Release x64, запустит тесты и проверит наличие файла `build-msvc\Release\Superman.asi`. Команда не изменяет каталог игры.
+3. Для сборки только ASI без тестового стенда выполните команды ниже. У проекта уже есть заголовки и импортная библиотека из исходного репозитория. Подключить другую копию той же редакции SDK можно через `-DSCRIPHOOKV_SDK_DIR=путь`.
 
-This repository contains source code only. Game files and third-party SDK binaries are not included.
+```powershell
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+cmake --build build --config Release --target Superman --parallel
+```
 
-## Custom flight animations
+В этом случае модуль будет в `build\Release\Superman.asi`. Важно не смешивать пути двух вариантов сборки. Тестовый исполняемый файл использует собственные замены внешних функций. В ASI они не входят.
 
-The build artifact includes these YCD files:
-- `gtaxdev@hover_anim.ycd` — hover dictionary / `hover_anim` clip.
-- `gtaxdev@boost_anim.ycd` — boost dictionary / `boost_anim` clip.
-- `gtaxdev@superboost_anim.ycd` — superboost dictionary / `superboost_anim` clip.
+## Установка для одиночной игры
 
-**Important:** placing the YCD files beside `Superman.asi` or in an ordinary `anims` folder does not register them with GTA V's streaming system. They must be installed as streamed animation resources in a valid GTA V DLC pack (for example, under the DLC pack's `x64/anim/stream` location, with the pack registered in `dlclist.xml`). Until the dictionaries are registered and loaded by the game, `REQUEST_ANIM_DICT` cannot play these custom clips. The CI artifact currently bundles the YCD files; it does not build or install a DLC pack.
+1. Сохраните резервную копию прежних ASI и INI. Проверьте совместимость установленного ScriptHookV и ASI-загрузчика с вашей сборкой GTA V Legacy. Библиотека для линковки `ScriptHookV.lib` не заменяет игровой файл `ScriptHookV.dll`.
+2. Поместите одну копию `Superman.asi` и `Superman.ini` рядом с `GTA5.exe`. Отключите другие моды, которые управляют полётом того же персонажа.
+3. Зарегистрируйте три файла из `anims` в установленном потоковом DLC-пакете анимаций игры. Используйте правила вашего пакета для добавления YCD и его регистрации в `dlclist.xml`. Файлы рядом с ASI или в обычной папке `anims` сами по себе не регистрируются. Готовый DLC-пакет, игра и загрузчик в проект не входят.
+4. Перезапустите игру после изменения INI или подключения анимаций. Перед ручной выгрузкой мода выключите полёт и дождитесь завершения эффектов. Вызывать игровые нативы из `DllMain` небезопасно.
 
-## Initial architecture
-- `core`: plugin lifecycle, update loop, module registry and logging.
-- `config`: INI settings and defaults.
-- `flight`: H toggles flight; W/S move forward/backward and A/D strafe relative to the gameplay camera. W+Shift selects Boost; double-tap Shift while holding W selects Superboost.
-- Releasing all movement keys returns to Hover; gravity remains disabled while flight is active.
-- `animation`: animation state coordination.
-- `combat`: damage and impact logic.
-- `lasers`: heat-vision targeting and damage.
-- `powers`: super abilities and shockwaves.
-- `audio`: sound event routing.
-- `ui`: HUD and input hints.
-- `game`: isolated ScriptHookV/native adapter.
+| Файл YCD | Клип | Применение |
+|---|---|---|
+| `gtaxdev@hover_anim.ycd` | `hover_anim` | Взлёт, парение, торможение |
+| `gtaxdev@boost_anim.ycd` | `boost_anim` | Быстрый полёт и временная замена Superboost |
+| `gtaxdev@superboost_anim.ycd` | `superboost_anim` | Фиксированная поза |
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+## Управление
+
+| Действие | Результат |
+|---|---|
+| H на земле | Подъём со скоростью 11 м/с в течение 0,28 с, затем парение |
+| H в прыжке или падении | Немедленное парение с погашением скорости |
+| H в полёте | Выход, выравнивание тела и возврат гравитации |
+| W/S, A/D | Перемещение относительно камеры до 36 км/ч, включая отдельный стрейф |
+| W + Shift | Boost до 360 км/ч |
+| Удерживать W, дважды нажать Shift и удерживать после второго нажатия | Superboost до 1200 км/ч. Между нажатиями до 800 мс |
+| Отпустить W или Shift в Superboost | При стандартном INI полёт выключается даже на высоте |
+| Отпустить движение в Hover или Boost | Торможение по инерции |
+| Направить быстрый полёт вниз | При достижении порога высоты и скорости срабатывает ударное приземление |
+
+## Настройка
+
+Файл читается на старте скрипта. В дробных значениях используйте точку. Для выключения полёта достаточно `Enabled=false` в `[General]` или `[Flight]`. Секция `[HeatVision]` оставлена для совместимости с исходным INI и в полёте не используется.
+
+- Клавиши допускают A–Z, 0–9, F1–F24, стрелки, SHIFT, LSHIFT, RSHIFT, SPACE, CTRL, ALT и шестнадцатеричные коды VK. Назначайте разные клавиши.
+- `ExitFlightOnSuperboostRelease=false` меняет отключение на торможение до парения. Старые INI с этим значением сохранят прежнее поведение.
+- `SuperboostFrozenTimeSec=0.0` берёт начало клипа. При `1.0` берётся отметка в одну секунду. При превышении длительности используется фаза 0,999.
+- `HoverSpeed`, `BoostSpeed` и `SuperboostSpeed` задаются в м/с. Для перевода из км/ч разделите скорость на 3,6. Параметры разгона, поворота и сопротивления имеют размерность 1/с.
+- `CameraShakeEnabled`, `SonicBoomEnabled`, `LandingShockwaveEnabled`, `DynamicFovEnabled`, `WindEnabled` и `AirTrailEnabled` управляются независимо. `FovGain` задаёт максимальную прибавку к штатному углу обзора в градусах. При конфликте с модом камеры выключите `DynamicFovEnabled`.
+
+## Проверка
+
+На Linux можно запустить стенд с заголовками SDK, не запуская игру. Нужен GCC с поддержкой C++17 и вещественного `std::from_chars`.
+
+```sh
+cmake -S . -B build-host -DFLIGHT_HOST_TESTS=ON
+cmake --build build-host --parallel
+ctest --test-dir build-host --output-on-failure
+```
+
+Стенд имитирует ответы RAGE и Win32, проверяет автомат и фактическую упаковку аргументов нативов. Он не подтверждает совместимость конкретной версии игры, загрузку YCD или визуальное поведение камеры. [Архитектура и сценарии проверки в GTA V](docs/ARCHITECTURE.md).

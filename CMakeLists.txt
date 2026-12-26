@@ -1,42 +1,55 @@
 cmake_minimum_required(VERSION 3.21)
-project(SupermanGTA5Legacy VERSION 0.1.0 LANGUAGES CXX)
+project(SupermanGTA5Legacy VERSION 1.0.0 LANGUAGES CXX)
 
-if(NOT WIN32)
-  message(FATAL_ERROR "Superman GTA 5 Legacy currently targets Windows x64.")
-endif()
+option(FLIGHT_HOST_TESTS "Build native-call simulation tests" OFF)
+set(SCRIPHOOKV_SDK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/sdk/ScriptHookV" CACHE PATH "Classic ScriptHookV SDK")
+set(FLIGHT_SOURCES
+    src/config/flight_config.cpp
+    src/flight/flight_controller.cpp
+    src/animation/animation_controller.cpp
+    src/effects/flight_effects_controller.cpp
+    src/core/runtime.cpp)
+
+function(configure_flight target)
+    target_compile_features(${target} PRIVATE cxx_std_17)
+    target_include_directories(${target} PRIVATE src)
+    target_include_directories(${target} SYSTEM PRIVATE "${SCRIPHOOKV_SDK_DIR}/inc")
+    target_compile_definitions(${target} PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /utf-8 /permissive- /W4 /EHsc)
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -fno-strict-aliasing)
+    endif()
+endfunction()
+
 if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
-  message(FATAL_ERROR "Configure this project for x64.")
+    message(FATAL_ERROR "Configure the project for x64.")
+endif()
+if(WIN32 AND MSVC)
+    add_library(Superman SHARED src/core/dllmain.cpp ${FLIGHT_SOURCES})
+    configure_flight(Superman)
+    target_link_libraries(Superman PRIVATE "${SCRIPHOOKV_SDK_DIR}/lib/ScriptHookV.lib" user32)
+    set_target_properties(Superman PROPERTIES PREFIX "" SUFFIX ".asi")
+elseif(NOT FLIGHT_HOST_TESTS)
+    message(FATAL_ERROR "Superman.asi requires MSVC x64. For portable tests set FLIGHT_HOST_TESTS=ON.")
 endif()
 
-set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS OFF)
-
-set(SCRIPHOOKV_SDK_DIR "" CACHE PATH "Path to the ScriptHookV SDK directory")
-find_path(SCRIPHOOKV_INCLUDE_DIR main.h
-  HINTS "${SCRIPHOOKV_SDK_DIR}/inc" "${SCRIPHOOKV_SDK_DIR}"
-  REQUIRED)
-find_library(SCRIPHOOKV_LIBRARY NAMES ScriptHookV
-  HINTS "${SCRIPHOOKV_SDK_DIR}/lib" "${SCRIPHOOKV_SDK_DIR}"
-  REQUIRED)
-
-add_library(Superman SHARED
-  src/core/dllmain.cpp
-  src/core/runtime.cpp
-  src/config/config.cpp
-  src/config/flight_config.cpp
-  src/game/game_api.cpp
-  src/flight/flight_controller.cpp
-  src/effects/flight_effects_controller.cpp
-  src/animation/animation_controller.cpp
-  src/combat/damage_system.cpp
-  src/lasers/heat_vision.cpp
-  src/powers/power_system.cpp
-  src/audio/audio_system.cpp
-  src/ui/hud.cpp
-)
-target_include_directories(Superman PRIVATE "${SCRIPHOOKV_INCLUDE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/src")
-target_link_libraries(Superman PRIVATE "${SCRIPHOOKV_LIBRARY}")
-target_compile_definitions(Superman PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_compile_options(Superman PRIVATE /W4 /permissive-)
-set_target_properties(Superman PROPERTIES PREFIX "" SUFFIX ".asi")
+if(FLIGHT_HOST_TESTS)
+    enable_testing()
+    add_executable(flight_tests tests/flight_tests.cpp ${FLIGHT_SOURCES})
+    # Only the test target substitutes the external DLL. Never change the installed SDK.
+    if(MSVC)
+        set(test_sdk "${CMAKE_CURRENT_BINARY_DIR}/test-sdk")
+        file(MAKE_DIRECTORY "${test_sdk}")
+        foreach(header IN ITEMS types.h nativeCaller.h natives.h)
+            configure_file("${SCRIPHOOKV_SDK_DIR}/inc/${header}" "${test_sdk}/${header}" COPYONLY)
+        endforeach()
+        file(READ "${SCRIPHOOKV_SDK_DIR}/inc/main.h" test_main)
+        string(REPLACE "__declspec(dllimport)" "" test_main "${test_main}")
+        file(WRITE "${test_sdk}/main.h" "${test_main}")
+        target_include_directories(flight_tests BEFORE PRIVATE "${test_sdk}")
+    endif()
+    target_include_directories(flight_tests BEFORE PRIVATE tests/host)
+    configure_flight(flight_tests)
+    add_test(NAME flight COMMAND flight_tests)
+endif()

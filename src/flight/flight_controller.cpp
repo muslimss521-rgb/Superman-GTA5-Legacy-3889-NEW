@@ -1,535 +1,460 @@
 #include "flight/flight_controller.h"
 
-#include <Windows.h>
 #include <algorithm>
 #include <cmath>
-
 #include "natives.h"
 
 namespace superman {
 namespace {
+using flight_detail::Vec3;
+using State = FlightState;
 constexpr float kRad = 0.01745329251994329577f;
-constexpr float kDeg = 57.29577951308232f;
-constexpr float kEpsilon = 0.001f;
-constexpr std::uint64_t kSweepStartHash = 0x28579D1B8F8AAC80ULL;
-constexpr std::uint64_t kSweepResultHash = 0x3D87450E15D98694ULL;
-constexpr float kSweepHeights[3] = {0.20f, 0.90f, 1.60f};
-constexpr float kSweepSupportSpeed = 0.10f;
+constexpr float kDeg = 1.0f / kRad;
+constexpr float kEpsilon = 0.0001f;
+constexpr float kLandingHeight = 1.25f, kImpactSpeed = 8.0f;
+constexpr float kSupportSpeed = 0.1f;
+constexpr float kLevels[] = {0.20f, 0.90f, 1.60f};
+constexpr float kRootHeight = 0.90f; // Приближённое расстояние от корня стандартного педа до стоп.
+constexpr float kMaxStep = 24.0f;
+constexpr float kMaxWait = 0.25f;
 
-float clampf(float value, float lo, float hi) {
-    return std::max(lo, std::min(value, hi));
+float response(float rate, float dt) {
+    // Точное решение dx/dt = rate*(цель-x) при постоянной цели на интервале dt.
+    return 1.0f - std::exp(-rate * dt);
 }
-float length(float x, float y, float z) {
-    return std::sqrt(x*x + y*y + z*z);
+float wrap(float angle) { return std::remainder(angle, 360.0f); }
+bool key(int code) { return (GetAsyncKeyState(code) & 0x8000) != 0; }
+bool exists(Ped ped) { return ped != 0 && ENTITY::DOES_ENTITY_EXIST(ped); }
+bool fast(State s) { return s == State::Boost || s == State::Superboost; }
+bool impact(float height, float speed, float directionZ) {
+    return height >= 0.0f && height <= kLandingHeight && speed >= kImpactSpeed && directionZ <= 0.05f;
 }
-float smoothRate(float rate, float dt) {
-    // 1-exp(-rate*dt) обеспечивает одинаковое поведение при разном FPS.
-    return 1.0f - std::exp(-rate * clampf(dt, 0.0f, 0.05f));
-}
-bool keyDown(int key) {
-    return (GetAsyncKeyState(key) & 0x8000) != 0;
-}
-void suppressControls() {
-    constexpr int controls[] = {144,145,21,22,36,44,140,141,142};
-    for (const int control : controls)
-        CONTROLS::DISABLE_CONTROL_ACTION(0, control, TRUE);
+Vec3 vec(Vector3 p) { return {p.x, p.y, p.z}; }
+bool finite(Vec3 p) { return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z); }
+Vec3 position(Ped ped) { return vec(ENTITY::GET_ENTITY_COORDS(ped, TRUE)); }
+void velocity(Ped ped, Vec3 v) { ENTITY::SET_ENTITY_VELOCITY(ped, v.x, v.y, v.z); }
+
+int poll(int handle, BOOL& hit, Vector3& point, Vector3& normal) {
+    // BOOL занимает 4 байта. Указатель на C++ bool здесь повредил бы стек.
+    Entity entity = 0;
+    return invoke<int>(0x3D87450E15D98694ULL, handle, &hit, &point, &normal, &entity);
 }
 } // namespace
 
+float flight_detail::Vec3::length() const { return std::sqrt(dot(*this)); }
+
 void FlightController::initialize(const FlightConfig& config) {
     config_ = config;
-    configured_ = true;
+    lastToggle_ = key(config_.toggleKey);
+    lastBoost_ = key(config_.boostKey);
 }
 
-void FlightController::clearSweeps() noexcept {
-    for (auto& sweep : sweeps_) sweep = Sweep{};
-    sweepInFlight_ = false;
+FlightController::Input FlightController::sample() {
+    Input input;
+    const bool toggle = key(config_.toggleKey);
+    input.boost = key(config_.boostKey);
+    input.toggleEdge = toggle && !lastToggle_;
+    input.boostEdge = input.boost && !lastBoost_;
+    lastToggle_ = toggle;
+    lastBoost_ = input.boost;
+    input.forward = static_cast<float>(key(config_.forwardKey)) - static_cast<float>(key(config_.backwardKey));
+    input.side = static_cast<float>(key(config_.rightKey)) - static_cast<float>(key(config_.leftKey));
+    return input;
 }
 
-void FlightController::enable(Ped ped) {
-    if (!config_.enabled || ped == 0 || !ENTITY::DOES_ENTITY_EXIST(ped)) return;
-
-    active_ = true;
-    const bool airborne = ENTITY::IS_ENTITY_IN_AIR(ped) ||
-        ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(ped) > 1.25f;
-
-    state_ = airborne ? FlightState::Hover : FlightState::Takeoff;
-    stateTimer_ = 0.0f;
-    speed_ = 0.0f;
-    velocity_ = {};
-    superboostLatched_ = false;
-    superboostReleaseBraking_ = false;
-    shiftTapPrimed_ = false;
-    lastShiftTapMs_ = 0;
-    previousShift_ = keyDown(config_.boostKey);
-    takeoffStarted_ = !airborne;
-    fallTaskCleared_ = false;
-    hoverBobTime_ = 0.0f;
-    clearSweeps();
-
-    const Vector3 cam = CAM::GET_GAMEPLAY_CAM_ROT(2);
-    yawPrevious_ = cam.z;
-    bodyYaw_ = cam.z;
-    bodyPitch_ = 0.0f;
-    bodyRoll_ = 0.0f;
-
-    WEAPON::REMOVE_WEAPON_FROM_PED(ped, 0xFBAB5776);
-    PED::SET_PED_COMPONENT_VARIATION(ped, 5, 0, 0, 0);
-    PED::SET_PED_CAN_RAGDOLL(ped, FALSE);
-    PED::SET_PED_CONFIG_FLAG(ped, 362, FALSE);
-    PED::SET_PED_CONFIG_FLAG(ped, 363, FALSE);
-    PED::SET_PED_RESET_FLAG(ped, 217, TRUE);
-    ENTITY::SET_ENTITY_HAS_GRAVITY(ped, FALSE);
-
-    if (takeoffStarted_) {
-        // Короткий импульс взлёта. Гравитация выключена на время полёта,
-        // поэтому импульс удерживается до завершения Takeoff.
-        velocity_.z = config_.takeoffImpulse;
-        ENTITY::SET_ENTITY_VELOCITY(ped, 0.0f, 0.0f, config_.takeoffImpulse);
-    } else {
-        // При активации в воздухе стабилизируем вертикальную скорость.
-        ENTITY::SET_ENTITY_VELOCITY(ped, 0.0f, 0.0f, 0.0f);
-    }
+void FlightController::enable(Ped ped, float cameraYaw) {
+    owner_ = ped;
+    model_ = ENTITY::GET_ENTITY_MODEL(ped);
+    ragdoll_ = PED::CAN_PED_RAGDOLL(ped);
+    state_ = ENTITY::IS_ENTITY_IN_AIR(ped) ? State::Hover : State::Takeoff;
+    previousYaw_ = cameraYaw;
+    yaw_ = ENTITY::GET_ENTITY_ROTATION(ped, 2).z;
+    pitch_ = roll_ = bob_ = timer_ = 0.0f;
+    primed_ = blocked_ = releaseBrake_ = sweptBrake_ = floorApproach_ = false;
+    currentVelocity_ = {};
+    if (state_ == State::Takeoff) currentVelocity_.z = config_.takeoffImpulse;
+    currentSpeed_ = currentVelocity_.length();
 }
 
-void FlightController::disable(Ped ped) noexcept {
-    if (ped && ENTITY::DOES_ENTITY_EXIST(ped)) {
-        const Vector3 rotation = ENTITY::GET_ENTITY_ROTATION(ped, 2);
-        // При отключении оставляем только текущий курс, Pitch и Roll сбрасываем.
-        ENTITY::SET_ENTITY_ROTATION(ped, 0.0f, 0.0f, rotation.z, 2, TRUE);
-        ENTITY::SET_ENTITY_HAS_GRAVITY(ped, TRUE);
-        // Не переносим скорость Superboost в обычную физику GTA после выключения:
-        // иначе пед продолжит неконтролируемый полёт вне нашей collision-системы.
-        ENTITY::SET_ENTITY_VELOCITY(ped, 0.0f, 0.0f, 0.0f);
-        PED::SET_PED_CAN_RAGDOLL(ped, TRUE);
-        PED::SET_PED_CONFIG_FLAG(ped, 362, FALSE);
-        PED::SET_PED_CONFIG_FLAG(ped, 363, FALSE);
-    }
-
-    active_ = false;
-    state_ = FlightState::Grounded;
-    speed_ = 0.0f;
-    bodyPitch_ = 0.0f;
-    bodyRoll_ = 0.0f;
-    fallTaskCleared_ = false;
-    takeoffStarted_ = false;
-    velocity_ = {};
-    superboostLatched_ = false;
-    superboostReleaseBraking_ = false;
-    shiftTapPrimed_ = false;
-    stateTimer_ = 0.0f;
-    clearSweeps();
-}
-
-bool FlightController::consumeSonicBoom() noexcept {
-    const bool result = sonicBoomPending_;
-    sonicBoomPending_ = false;
-    return result;
-}
-
-bool FlightController::consumeLandingImpact() noexcept {
-    const bool result = landingPending_;
-    landingPending_ = false;
-    if (result && state_ == FlightState::Landing) {
-        // Runtime сначала успевает обработать кадр Landing и вызвать эффект,
-        // после чего состояние становится Grounded.
-        state_ = FlightState::Grounded;
-        speed_ = 0.0f;
-        active_ = false;
-    }
-    return result;
-}
-
-bool FlightController::updateSuperboostSweep(Ped ped, const Vec3& displacement, float dt) {
-    if (!sweepInFlight_) {
-        const Vector3 origin = ENTITY::GET_ENTITY_COORDS(ped, TRUE);
-        pendingStart_ = {origin.x, origin.y, origin.z};
-        pendingTarget_ = {
-            origin.x + displacement.x * dt,
-            origin.y + displacement.y * dt,
-            origin.z + displacement.z * dt
-        };
-
-        // Три капсулы проходят параллельно на высоте лодыжек, корпуса и головы.
-        // Асинхронный тест не двигает педа, пока все три результата не готовы.
-        for (int i = 0; i < 3; ++i) {
-            const int handle = invoke<int>(kSweepStartHash,
-                origin.x, origin.y, origin.z + kSweepHeights[i],
-                pendingTarget_.x, pendingTarget_.y, pendingTarget_.z + kSweepHeights[i],
-                config_.superboostCollisionRadius, 511, ped, 7);
-            sweeps_[i].handle = handle;
-            sweeps_[i].complete = (handle == 0);
-            sweeps_[i].hit = false;
-            sweeps_[i].failed = (handle == 0);
-        }
-        sweepInFlight_ = true;
-        return false;
-    }
-
-    bool allComplete = true;
-    bool anyHit = false;
-    bool anyFailed = false;
-    bool groundSurfaceHit = false;
-    const float heightBeforeSweep = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(ped);
-    const float directionZ = speed_ > kEpsilon ? velocity_.z / speed_ : 0.0f;
-    float nearestSafeDistance = 1.0e9f;
-
-    const float moveX = pendingTarget_.x - pendingStart_.x;
-    const float moveY = pendingTarget_.y - pendingStart_.y;
-    const float moveZ = pendingTarget_.z - pendingStart_.z;
-    const float segmentLength = length(moveX, moveY, moveZ);
-
-    for (int i = 0; i < 3; ++i) {
-        Sweep& sweep = sweeps_[i];
-        if (sweep.handle == 0) {
-            anyFailed = true;
-            continue;
-        }
-
-        if (!sweep.complete) {
-            BOOL hit = FALSE;
-            Vector3 hitPosition{};
-            Vector3 hitNormal{};
-            Entity hitEntity = 0;
-            const int result = invoke<int>(kSweepResultHash, sweep.handle,
-                &hit, &hitPosition, &hitNormal, &hitEntity);
-            if (result == 1) {
-                allComplete = false;
-                continue;
-            }
-            sweep.complete = true;
-            sweep.failed = (result != 2);
-            sweep.hit = (result == 2 && hit != FALSE);
-            sweep.position = hitPosition;
-            sweep.normal = hitNormal;
-        }
-
-        if (sweep.failed) anyFailed = true;
-
-        if (sweep.hit) {
-            anyHit = true;
-            if (sweep.normal.z > 0.55f) groundSurfaceHit = true;
-            if (segmentLength > kEpsilon) {
-                // Возвращаем hit point к исходной высоте центра педа.
-                const float hitX = sweep.position.x - pendingStart_.x;
-                const float hitY = sweep.position.y - pendingStart_.y;
-                const float hitZ = sweep.position.z - kSweepHeights[i] - pendingStart_.z;
-                const float projected = (hitX * moveX + hitY * moveY + hitZ * moveZ)
-                    / segmentLength;
-                nearestSafeDistance = std::min(nearestSafeDistance,
-                    std::max(0.0f, projected - config_.collisionClearance));
-            }
+void FlightController::disable(State next) noexcept {
+    cancelSweep();
+    // В момент смены персонажа PLAYER_PED_ID уже может ссылаться на другого педа.
+    // Восстанавливаем только того, чью физику мы действительно меняли.
+    if (exists(owner_) && ENTITY::GET_ENTITY_MODEL(owner_) == model_) {
+        ENTITY::SET_ENTITY_HAS_GRAVITY(owner_, TRUE);
+        PED::SET_PED_CAN_RAGDOLL(owner_, ragdoll_);
+        if (!PED::IS_PED_IN_ANY_VEHICLE(owner_, FALSE)) {
+            ENTITY::SET_ENTITY_ROTATION(owner_, 0.0f, 0.0f, yaw_, 2, TRUE);
+            velocity(owner_, {});
         }
     }
-
-    if (!allComplete) return false;
-
-    // При недействительном handle/result запрещаем непроверенный телепорт.
-    if (anyFailed) {
-        velocity_ = {};
-        speed_ = 0.0f;
-        superboostLatched_ = false;
-        state_ = FlightState::Hover;
-        clearSweeps();
-        return true;
-    }
-
-    if (anyHit) {
-        const float fraction = segmentLength > kEpsilon
-            ? clampf(nearestSafeDistance / segmentLength, 0.0f, 1.0f) : 0.0f;
-        const Vector3 safePosition{
-            pendingStart_.x + moveX * fraction,
-            pendingStart_.y + moveY * fraction,
-            pendingStart_.z + moveZ * fraction
-        };
-        ENTITY::SET_ENTITY_COORDS_NO_OFFSET(ped, safePosition.x, safePosition.y,
-            safePosition.z, FALSE, FALSE, FALSE);
-
-        const bool groundContact = groundSurfaceHit &&
-            heightBeforeSweep <= 1.25f && directionZ <= 0.05f;
-
-        velocity_ = {};
-        speed_ = 0.0f;
-        superboostLatched_ = false;
-
-        if (groundContact) {
-            state_ = FlightState::Landing;
-            active_ = false;
-            landingPending_ = true;
-            ENTITY::SET_ENTITY_HAS_GRAVITY(ped, TRUE);
-            PED::SET_PED_CAN_RAGDOLL(ped, TRUE);
-            const Vector3 landingRotation = ENTITY::GET_ENTITY_ROTATION(ped, 2);
-            ENTITY::SET_ENTITY_ROTATION(ped, 0.0f, 0.0f, landingRotation.z, 2, TRUE);
-            bodyPitch_ = 0.0f;
-            bodyRoll_ = 0.0f;
-        } else {
-            // Стена: безопасная остановка перед препятствием и возврат в Hover.
-            state_ = FlightState::Hover;
-        }
-    } else {
-        // Только после успешного sweep шагаем к проверенной точке.
-        ENTITY::SET_ENTITY_COORDS_NO_OFFSET(ped, pendingTarget_.x,
-            pendingTarget_.y, pendingTarget_.z, FALSE, FALSE, FALSE);
-    }
-
-    clearSweeps();
-    return true;
-}
-
-void FlightController::update(float deltaSeconds) {
-    if (!configured_) return;
-
-    const float dt = clampf(deltaSeconds, 0.0f, 0.05f);
-    const FlightState stateBeforeInput = state_;
-    const bool toggle = keyDown(config_.toggleKey);
-    if (toggle && !previousToggle_) {
-        const Ped player = PLAYER::PLAYER_PED_ID();
-        if (active_) disable(player);
-        else enable(player);
-    }
-    previousToggle_ = toggle;
-    if (!active_) return;
-
-    const Ped ped = PLAYER::PLAYER_PED_ID();
-    if (!ped || !ENTITY::DOES_ENTITY_EXIST(ped)) {
-        active_ = false;
-        state_ = FlightState::Grounded;
-        return;
-    }
-
-    suppressControls();
-
-    // Удаляем парашют и подавляем конфликтующие состояния RAGE каждый кадр.
-    const bool fallingConflict = PED::GET_PED_PARACHUTE_STATE(ped) > 0 ||
-        PED::IS_PED_IN_PARACHUTE_FREE_FALL(ped) || PED::IS_PED_FALLING(ped);
-    if (fallingConflict && !fallTaskCleared_) {
-        AI::CLEAR_PED_TASKS_IMMEDIATELY(ped);
-        fallTaskCleared_ = true;
-    } else if (!fallingConflict) {
-        fallTaskCleared_ = false;
-    }
-    WEAPON::REMOVE_WEAPON_FROM_PED(ped, 0xFBAB5776);
-    PED::SET_PED_COMPONENT_VARIATION(ped, 5, 0, 0, 0);
-    PED::SET_PED_CAN_RAGDOLL(ped, FALSE);
-    PED::SET_PED_CONFIG_FLAG(ped, 362, FALSE);
-    PED::SET_PED_CONFIG_FLAG(ped, 363, FALSE);
-    PED::SET_PED_RESET_FLAG(ped, 217, TRUE);
-    ENTITY::SET_ENTITY_HAS_GRAVITY(ped, FALSE);
-
-    const bool shift = keyDown(config_.boostKey);
-    const bool forwardKey = keyDown(config_.forwardKey);
-    if (shift && !previousShift_) {
-        const std::uint64_t now = GetTickCount64();
-        const std::uint64_t window = static_cast<std::uint64_t>(
-            config_.superboostDoubleTapWindow * 1000.0f);
-        const bool secondTap = config_.superboostDoubleTap && forwardKey &&
-            shiftTapPrimed_ && lastShiftTapMs_ != 0 && now - lastShiftTapMs_ <= window;
-        if (secondTap) {
-            superboostLatched_ = true;
-            shiftTapPrimed_ = false;
-        } else {
-            shiftTapPrimed_ = forwardKey;
-        }
-        lastShiftTapMs_ = now;
-    }
-    previousShift_ = shift;
-
-    if (state_ == FlightState::Superboost && (!forwardKey || !shift)) {
-        if (config_.superboostExitOnRelease) {
-            disable(ped);
-            return;
-        }
-        superboostLatched_ = false;
-        superboostReleaseBraking_ = true;
-        state_ = FlightState::Braking;
-        clearSweeps();
-    }
-
-    const float forwardInput =
-        (keyDown(config_.forwardKey) ? 1.0f : 0.0f) -
-        (keyDown(config_.backwardKey) ? 1.0f : 0.0f);
-    const float lateralInput =
-        (keyDown(config_.rightKey) ? 1.0f : 0.0f) -
-        (keyDown(config_.leftKey) ? 1.0f : 0.0f);
-
-    const Vector3 camera = CAM::GET_GAMEPLAY_CAM_ROT(2);
-    const float camYaw = camera.z * kRad;
-    // GTA использует отрицательный X pitch камеры при взгляде вверх.
-    const float camPitchDegrees = clampf(-camera.x, -89.0f, 89.0f);
-    const float camPitch = camPitchDegrees * kRad;
-
-    float forwardX = -std::sin(camYaw) * std::cos(camPitch);
-    float forwardY =  std::cos(camYaw) * std::cos(camPitch);
-    float forwardZ =  std::sin(camPitch);
-    const float rightX = std::cos(camYaw);
-    const float rightY = std::sin(camYaw);
-
-    float directionX = forwardX * forwardInput + rightX * lateralInput;
-    float directionY = forwardY * forwardInput + rightY * lateralInput;
-    float directionZ = forwardZ * forwardInput;
-    const float inputLength = length(directionX, directionY, directionZ);
-    if (inputLength > 1.0f) {
-        directionX /= inputLength;
-        directionY /= inputLength;
-        directionZ /= inputLength;
-    }
-
-    if (state_ == FlightState::Takeoff) {
-        stateTimer_ += dt;
-        // Импульс 11 м/с назначен один раз в enable(), а не повторяется каждый кадр.
-        if (stateTimer_ >= config_.takeoffDuration) {
-            state_ = FlightState::Hover;
-            stateTimer_ = 0.0f;
-            takeoffStarted_ = false;
-        }
-    } else if (superboostReleaseBraking_) {
-        state_ = FlightState::Braking;
-    } else if (forwardInput > 0.0f && shift && superboostLatched_) {
-        state_ = FlightState::Superboost;
-    } else if (forwardInput > 0.0f && shift) {
-        state_ = FlightState::Boost;
-    } else if (inputLength > 0.01f) {
-        state_ = FlightState::Hover;
-    } else if (length(velocity_.x, velocity_.y, velocity_.z) > 0.6f) {
-        state_ = FlightState::Braking;
-    } else {
-        state_ = FlightState::Hover;
-    }
-
-    // Sonic Boom запускается именно при фактическом входе в Superboost,
-    // а не просто при нажатии второго Shift во время Takeoff/другой фазы.
-    if (state_ == FlightState::Superboost && stateBeforeInput != FlightState::Superboost) {
-        sonicBoomPending_ = true;
-    }
-
-    // При входе в Braking фиксируем профиль затухания по состоянию,
-    // из которого вышли: Hover использует более вязкое торможение,
-    // Boost/Superboost сохраняют более длинную воздушную инерцию.
-    if (state_ == FlightState::Braking && stateBeforeInput != FlightState::Braking) {
-        const bool wasFast = stateBeforeInput == FlightState::Boost ||
-                             stateBeforeInput == FlightState::Superboost ||
-                             superboostReleaseBraking_;
-        brakingDragRate_ = wasFast ? config_.boostDragRate : config_.hoverDragRate;
-    }
-
-    const bool hasDirectionalInput = inputLength > 0.01f;
-    const float targetSpeed =
-        state_ == FlightState::Superboost ? config_.superboostSpeed :
-        state_ == FlightState::Boost ? config_.boostSpeed :
-        (state_ == FlightState::Hover && hasDirectionalInput) ? config_.hoverSpeed :
-        0.0f;
-
-    if (state_ != FlightState::Takeoff) {
-        if (hasDirectionalInput && state_ != FlightState::Braking) {
-            // Сначала сглаживаем модуль скорости (разгон/торможение), затем
-            // независимо доворачиваем вектор к новому направлению камеры.
-            const float speedRate = targetSpeed > speed_
-                ? config_.accelerationRate : config_.brakingRate;
-            speed_ += (targetSpeed - speed_) * smoothRate(speedRate, dt);
-            const Vec3 targetVelocity{
-                directionX * speed_,
-                directionY * speed_,
-                directionZ * speed_
-            };
-            const float turnBlend = smoothRate(config_.turnRate, dt);
-            velocity_.x += (targetVelocity.x - velocity_.x) * turnBlend;
-            velocity_.y += (targetVelocity.y - velocity_.y) * turnBlend;
-            velocity_.z += (targetVelocity.z - velocity_.z) * turnBlend;
-        } else {
-            // Экспоненциальное затухание v(t+dt)=v(t)*exp(-k*dt):
-            // инерция не зависит от FPS и не обрывается при отпускании клавиш.
-            const float decay = std::exp(-brakingDragRate_ * dt);
-            velocity_.x *= decay;
-            velocity_.y *= decay;
-            velocity_.z *= decay;
-        }
-    }
-
-    speed_ = length(velocity_.x, velocity_.y, velocity_.z);
-
-    const float yawDelta = std::remainder(camera.z - yawPrevious_, 360.0f);
-    yawRate_ = dt > 0.0001f ? yawDelta / dt : 0.0f;
-    yawPrevious_ = camera.z;
-
-    const bool highSpeed = state_ == FlightState::Boost ||
-                           state_ == FlightState::Superboost;
-    const float wantedPitch = highSpeed ? clampf(camPitchDegrees, -80.0f, 80.0f) :
-        (state_ == FlightState::Hover || state_ == FlightState::Takeoff)
-            ? -forwardInput * 14.0f : 0.0f;
-    const float maxRoll = highSpeed ? 45.0f : 22.0f;
-    const float wantedRoll = clampf(
-        -yawRate_ * 0.035f + lateralInput * (highSpeed ? 28.0f : 12.0f),
-        -maxRoll, maxRoll);
-
-    bodyPitch_ += (wantedPitch - bodyPitch_) * smoothRate(5.0f, dt);
-    bodyRoll_ += (wantedRoll - bodyRoll_) * smoothRate(4.0f, dt);
-
-    const float horizontalSpeed = length(velocity_.x, velocity_.y, 0.0f);
-    const float wantedYaw = horizontalSpeed > 0.1f
-        ? std::atan2(-velocity_.x, velocity_.y) * kDeg : camera.z;
-    bodyYaw_ += std::remainder(wantedYaw - bodyYaw_, 360.0f) *
-        smoothRate(config_.turnRate, dt);
-
-    ENTITY::SET_ENTITY_HEADING(ped, bodyYaw_);
-    ENTITY::SET_ENTITY_ROTATION(ped, bodyPitch_, bodyRoll_, bodyYaw_, 2, TRUE);
-
-    if (state_ == FlightState::Superboost) {
-        updateSuperboostSweep(ped, velocity_, dt);
-        if (state_ == FlightState::Superboost) {
-            // Только 0.1 м/с опорной скорости, чтобы RAGE не сбрасывал позу.
-            // Основное перемещение выполняется проверенным шагом SET_ENTITY_COORDS.
-            const float horizontal = length(velocity_.x, velocity_.y, velocity_.z);
-            if (horizontal > kEpsilon) {
-                ENTITY::SET_ENTITY_VELOCITY(ped,
-                    velocity_.x / horizontal * kSweepSupportSpeed,
-                    velocity_.y / horizontal * kSweepSupportSpeed,
-                    velocity_.z / horizontal * kSweepSupportSpeed);
-            } else {
-                ENTITY::SET_ENTITY_VELOCITY(ped, 0.0f, 0.0f, 0.0f);
-            }
-        } else {
-            ENTITY::SET_ENTITY_VELOCITY(ped, velocity_.x, velocity_.y, velocity_.z);
-        }
-    } else {
-        clearSweeps();
-        if (state_ == FlightState::Hover && !hasDirectionalInput) {
-            hoverBobTime_ += dt;
-            const float bobVelocity = std::cos(hoverBobTime_ * 2.2f) * 0.045f * 2.2f;
-            ENTITY::SET_ENTITY_VELOCITY(ped, velocity_.x, velocity_.y, velocity_.z + bobVelocity);
-        } else {
-            hoverBobTime_ = 0.0f;
-            ENTITY::SET_ENTITY_VELOCITY(ped, velocity_.x, velocity_.y, velocity_.z);
-        }
-    }
-
-    if ((state_ == FlightState::Boost || state_ == FlightState::Superboost) &&
-        ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(ped) <= 1.25f &&
-        (speed_ > kEpsilon ? velocity_.z / speed_ : 0.0f) <= 0.05f &&
-        velocity_.z <= 0.05f && speed_ >= 8.0f) {
-        state_ = FlightState::Landing;
-        active_ = false;
-        landingPending_ = true;
-        velocity_ = {};
-        ENTITY::SET_ENTITY_HAS_GRAVITY(ped, TRUE);
-        ENTITY::SET_ENTITY_VELOCITY(ped, 0.0f, 0.0f, 0.0f);
-        PED::SET_PED_CAN_RAGDOLL(ped, TRUE);
-        bodyPitch_ = 0.0f;
-        bodyRoll_ = 0.0f;
-        ENTITY::SET_ENTITY_ROTATION(ped, 0.0f, 0.0f, bodyYaw_, 2, TRUE);
-    }
-
-    if (state_ == FlightState::Braking && speed_ < 0.6f) {
-        speed_ = 0.0f;
-        velocity_ = {};
-        superboostReleaseBraking_ = false;
-        state_ = FlightState::Hover;
-    }
+    owner_ = 0;
+    state_ = next;
+    currentVelocity_ = targetVelocity_ = {};
+    pitch_ = roll_ = currentSpeed_ = 0.0f;
+    primed_ = releaseBrake_ = sweptBrake_ = floorApproach_ = blocked_ = false;
 }
 
 void FlightController::shutdown() noexcept {
-    const Ped player = PLAYER::PLAYER_PED_ID();
-    if (active_) disable(player);
-    active_ = false;
-    state_ = FlightState::Grounded;
+    if (owner_) disable();
+    state_ = State::Grounded;
+    drainRetired();
 }
+
+void FlightController::stopAtObstacle() {
+    cancelSweep();
+    currentVelocity_ = targetVelocity_ = {};
+    currentSpeed_ = 0.0f;
+    velocity(owner_, {});
+    primed_ = releaseBrake_ = sweptBrake_ = floorApproach_ = false;
+    // Без блокировки удерживаемые W+Shift немедленно вернули бы Boost в стену.
+    blocked_ = true;
+    state_ = State::Hover;
+}
+
+void FlightController::selectState(const Input& input, FlightFrame& frame) {
+    if (blocked_) {
+        if (input.forward > 0.0f && input.boost) return;
+        blocked_ = false;
+    }
+    const bool boost = input.forward > 0.0f && input.boost;
+    if (state_ == State::Superboost) {
+        if (boost) return;
+        // Отмена шага до опроса: отпускание клавиши не допускает последнего телепорта.
+        cancelSweep();
+        if (config_.superboostExitOnRelease) {
+            disable();
+            return;
+        }
+        releaseBrake_ = true;
+        sweptBrake_ = true;
+        drag_ = config_.boostDragRate;
+        state_ = State::Braking;
+    }
+    if (releaseBrake_) return;
+
+    // Вычитание DWORD корректно переживает переполнение таймера игры.
+    const DWORD now = GAMEPLAY::GET_GAME_TIMER();
+    if (input.forward <= 0.0f || now - tapTime_ > config_.doubleTapWindowMs) primed_ = false;
+    if (boost) {
+        // Между фронтами Shift есть кадр с отпущенной клавишей. Сохраняем первый
+        // фронт при удержании W. На втором сначала восстанавливаем Boost.
+        state_ = State::Boost;
+        if (input.boostEdge && config_.superboostDoubleTap) {
+            if (primed_) {
+                state_ = State::Superboost;
+                frame.sonicBoom = true;
+                primed_ = false;
+            } else {
+                primed_ = true;
+                tapTime_ = now;
+            }
+        }
+    } else if (input.moving()) {
+        state_ = State::Hover;
+    } else if (state_ != State::Braking && currentSpeed_ > 0.05f) {
+        drag_ = fast(state_) ? config_.boostDragRate : config_.hoverDragRate;
+        state_ = State::Braking;
+    } else if (state_ != State::Braking) {
+        state_ = State::Hover;
+    }
+}
+
+void FlightController::steer(const Input& input, const Vector3& camera, float dt) {
+    if (state_ == State::Takeoff || blocked_ || floorApproach_) return;
+    if (state_ == State::Braking) {
+        // Эквивалент покадрового сопротивления: (exp(-k/60))^(60*dt).
+        // Вектор уменьшается целиком, поэтому инерция сохраняет последнее направление.
+        currentVelocity_ = currentVelocity_ * std::exp(-drag_ * dt);
+        if (currentVelocity_.length() < 0.35f) {
+            currentVelocity_ = {};
+            releaseBrake_ = false;
+            state_ = State::Hover;
+        }
+    } else if (input.moving()) {
+        // В GTA нулевой yaw смотрит вдоль +Y, положительный pitch поднимает взгляд.
+        // Вблизи полюсов оставляем ненулевую горизонтальную проекцию курса.
+        const float safePitch = std::clamp(camera.x * kRad, -1.553343f, 1.553343f);
+        const float yaw = camera.z * kRad;
+        const float s = std::sin(yaw), c = std::cos(yaw), cp = std::cos(safePitch);
+        const Vec3 forward{-s * cp, c * cp, std::sin(safePitch)};
+        const Vec3 right{c, s, 0.0f};
+        Vec3 direction = forward * input.forward + right * input.side;
+        direction = direction * (1.0f / std::max(direction.length(), kEpsilon));
+
+        const float targetSpeed = state_ == State::Superboost ? config_.superboostSpeed :
+                                  state_ == State::Boost ? config_.boostSpeed : config_.hoverSpeed;
+        targetVelocity_ = direction * targetSpeed;
+        // Разделяем ошибку скорости на продольную и поперечную. Поперечная
+        // затухает с TurnRate, продольная с AccelerationRate или BrakingRate.
+        // На развороте на 180° вектор проходит через ноль без деления на его длину.
+        const Vec3 error = targetVelocity_ - currentVelocity_;
+        const float turn = response(config_.turnRate, dt);
+        const float thrust = response(targetSpeed > currentSpeed_ ?
+            config_.accelerationRate : config_.brakingRate, dt);
+        currentVelocity_ = currentVelocity_ + error * turn +
+            direction * (error.dot(direction) * (thrust - turn));
+        const float limit = std::max(targetSpeed, currentSpeed_);
+        const float speed = currentVelocity_.length();
+        if (speed > limit) currentVelocity_ = currentVelocity_ * (limit / speed);
+    } else {
+        currentVelocity_ = {};
+    }
+    currentSpeed_ = currentVelocity_.length();
+    if (sweptBrake_ && currentSpeed_ < kImpactSpeed) {
+        cancelSweep();
+        sweptBrake_ = false;
+    }
+}
+
+void FlightController::orient(const Input& input, const Vector3& camera, float dt) {
+    // Разность углов берём по кратчайшей дуге: 179 -> -179 даёт +2°, а не -358°.
+    const float yawVelocity = dt > kEpsilon ? wrap(camera.z - previousYaw_) / dt : 0.0f;
+    previousYaw_ = camera.z;
+    const bool high = fast(state_);
+    const bool neutral = blocked_ || state_ == State::Braking;
+    // Горизонтальная поза уже заложена в boost_anim. Добавочные 90° перевернули бы тело.
+    const float pitchGoal = high ? std::clamp(camera.x, -80.0f, 80.0f) :
+                            neutral ? 0.0f : -14.0f * input.forward;
+    const float maxRoll = high ? 45.0f : 22.0f;
+    const float bank = -yawVelocity * 0.055f + input.side * (high ? 28.0f : 12.0f);
+    const float rollGoal = neutral ? 0.0f : std::clamp(bank, -maxRoll, maxRoll);
+    const float horizontal = std::hypot(currentVelocity_.x, currentVelocity_.y);
+    const float yawGoal = horizontal > 0.1f ?
+        std::atan2(-currentVelocity_.x, currentVelocity_.y) * kDeg : camera.z;
+    pitch_ += (pitchGoal - pitch_) * response(6.0f, dt);
+    roll_ += (rollGoal - roll_) * response(5.5f, dt);
+    yaw_ = wrap(yaw_ + wrap(yawGoal - yaw_) * response(config_.turnRate, dt));
+    ENTITY::SET_ENTITY_ROTATION(owner_, pitch_, roll_, yaw_, 2, TRUE);
+}
+
+void FlightController::cancelSweep() noexcept {
+    for (const auto& probe : sweep_.probes) {
+        if (probe.handle <= 0) continue;
+        for (auto& h : retired_) {
+            if (!h) { h = probe.handle; break; }
+        }
+    }
+    sweep_ = {};
+}
+
+void FlightController::drainRetired() {
+    for (auto& h : retired_) {
+        if (!h) continue;
+        BOOL hit = FALSE;
+        Vector3 p{}, n{};
+        if (poll(h, hit, p, n) != 1) h = 0;
+    }
+}
+
+void FlightController::beginSweep(float dt) {
+    if (currentSpeed_ < kEpsilon || dt <= 0.0f) { velocity(owner_, {}); return; }
+    if (std::count(retired_.begin(), retired_.end(), 0) < 3) {
+        stopAtObstacle();
+        return;
+    }
+    sweep_.start = position(owner_);
+    sweep_.direction = currentVelocity_ * (1.0f / currentSpeed_);
+    sweep_.speed = currentSpeed_;
+    sweep_.distance = std::min(kMaxStep, currentSpeed_ * dt);
+    sweep_.pending = true;
+    const Vec3 end = sweep_.start + sweep_.direction * sweep_.distance;
+    STREAMING::REQUEST_COLLISION_AT_COORD(end.x, end.y, end.z);
+    // Уровни отсчитываются от стоп, а не от центра сущности. 511 включает
+    // мир, транспорт, педов и объекты. Исключаем самого игрока из каждой капсулы.
+    for (std::size_t i = 0; i < sweep_.probes.size(); ++i) {
+        const float offset = kLevels[i] - kRootHeight;
+        const Vec3 a = sweep_.start;
+        const int h = invoke<int>(0x28579D1B8F8AAC80ULL,
+            a.x, a.y, a.z + offset, end.x, end.y, end.z + offset,
+            config_.superboostCollisionRadius, 511, owner_, 7);
+        if (h <= 0) { stopAtObstacle(); return; }
+        sweep_.probes[i].handle = h;
+    }
+    velocity(owner_, sweep_.direction * kSupportSpeed);
+}
+
+void FlightController::stepSweep(float dt) {
+    if (ENTITY::IS_ENTITY_WAITING_FOR_WORLD_COLLISION(owner_) ||
+        !ENTITY::HAS_COLLISION_LOADED_AROUND_ENTITY(owner_)) {
+        stopAtObstacle();
+        return;
+    }
+    if (!sweep_.pending) { beginSweep(dt); return; }
+    sweep_.age += dt;
+    // Поза могла немного сместиться от опорной скорости 0.1 м/с. При внешнем
+    // телепорте прежняя трасса недействительна, возвращаться к её началу нельзя.
+    if (sweep_.age > kMaxWait || (position(owner_) - sweep_.start).length() > 0.25f) {
+        stopAtObstacle();
+        return;
+    }
+    bool waiting = false;
+    for (auto& probe : sweep_.probes) {
+        if (!probe.handle) continue; // Готовый handle нельзя опрашивать повторно.
+        BOOL hit = FALSE;
+        const int status = poll(probe.handle, hit, probe.point, probe.normal);
+        if (status == 1) { waiting = true; continue; }
+        probe.handle = 0;
+        if (status != 2 || (hit && (!finite(vec(probe.point)) || !finite(vec(probe.normal))))) {
+            stopAtObstacle();
+            return;
+        }
+        probe.hit = hit != FALSE;
+    }
+    if (waiting) {
+        velocity(owner_, sweep_.direction * kSupportSpeed);
+        return;
+    }
+
+    float nearest = 0.0f;
+    const Probe* best = nullptr;
+    for (std::size_t i = 0; i < sweep_.probes.size(); ++i) {
+        const auto& probe = sweep_.probes[i];
+        if (!probe.hit) continue;
+        Vec3 delta = vec(probe.point) - sweep_.start;
+        delta.z -= kLevels[i] - kRootHeight;
+        // Скалярная проекция исключает влияние бокового смещения точки касания.
+        // Нормаль берём от ТОГО ЖЕ ближайшего удара. Дальний пол не заменяет стену.
+        const float along = std::max(0.0f, delta.dot(sweep_.direction));
+        if (!best || along < nearest ||
+            (along == nearest && probe.normal.z < best->normal.z)) {
+            best = &probe;
+            nearest = along;
+        }
+    }
+    const float safeDistance = best ?
+        std::clamp(nearest - config_.collisionClearance, 0.0f, sweep_.distance) : sweep_.distance;
+    const Vec3 destination = sweep_.start + sweep_.direction * safeDistance;
+    // keepTasks и keepIK сохраняют активную задачу анимации. Полный шаг
+    // не применяется второй раз, даже если попали у самого начала сегмента.
+    ENTITY::SET_ENTITY_COORDS_NO_OFFSET(owner_, destination.x, destination.y, destination.z,
+                                        TRUE, TRUE, FALSE);
+    if (best) {
+        const bool floor = best->normal.z > 0.55f && fast(state_) &&
+            sweep_.speed >= kImpactSpeed && sweep_.direction.z <= 0.05f;
+        const float height = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(owner_);
+        const float gap = destination.z - best->point.z;
+        if (floor && height >= 0.0f && height <= kLandingHeight) {
+            disable(State::Landing);
+        } else if (floor && height > kLandingHeight &&
+                   height <= config_.collisionClearance + 2.5f &&
+                   gap >= 0.0f && gap <= config_.collisionClearance + 2.5f) {
+            // При отвесном пикировании отступ 1.85 м остановит педа выше 1.25 м.
+            // Сохраняем подтверждённый удар и доводим последние метры физикой RAGE.
+            // На текущем тике скорость нулевая, второй шаг не запускаем.
+            cancelSweep();
+            floorApproach_ = true;
+            floorTime_ = currentSpeed_ = 0.0f;
+            currentVelocity_ = {};
+            velocity(owner_, {});
+        } else {
+            stopAtObstacle();
+        }
+        return;
+    }
+    // Конвейер: готовый сегмент применён, запрос следующего уходит В ЭТОМ же
+    // тике. При обычной задержке в один кадр нет потери половины скорости.
+    const float elapsed = sweep_.age;
+    sweep_ = {};
+    if (fast(state_) && impact(ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(owner_),
+            currentSpeed_, currentVelocity_.z / std::max(currentSpeed_, kEpsilon))) {
+        disable(State::Landing);
+        return;
+    }
+    beginSweep(elapsed);
+}
+
+void FlightController::move(float dt) {
+    if (floorApproach_) {
+        floorTime_ += dt;
+        const float h = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(owner_);
+        if (h >= 0.0f && h <= kLandingHeight) disable(State::Landing);
+        else if (floorTime_ > 0.75f || h < 0.0f || h > config_.collisionClearance + 2.5f)
+            stopAtObstacle();
+        else velocity(owner_, {0.0f, 0.0f, -std::min(7.5f, (h - 1.0f) / std::max(dt, 0.001f))});
+        return;
+    }
+    if (!sweep_.pending && fast(state_) && impact(ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(owner_),
+            currentSpeed_, currentVelocity_.z / std::max(currentSpeed_, kEpsilon))) {
+        disable(State::Landing);
+        return;
+    }
+    if (state_ == State::Superboost || sweptBrake_) {
+        stepSweep(dt);
+        return;
+    }
+    Vec3 applied = currentVelocity_;
+    if (state_ == State::Hover && !blocked_ && currentSpeed_ < kEpsilon && dt > kEpsilon) {
+        // Скорость из конечной разности высоты. Сумма за полный период равна нулю,
+        // покачивание не накапливает вертикальный дрейф и не запускает Braking.
+        const float next = bob_ + 2.2f * dt;
+        applied.z = 0.045f * (std::sin(next) - std::sin(bob_)) / dt;
+        bob_ = std::fmod(next, 6.283185307f);
+    } else bob_ = 0.0f;
+    velocity(owner_, applied);
+}
+
+FlightFrame FlightController::update(float dt) {
+    FlightFrame frame;
+    frame.dt = std::isfinite(dt) ? std::clamp(dt, 0.0f, 0.1f) : 0.0f;
+    if (!config_.enabled) return frame;
+    drainRetired();
+    if (state_ == State::Landing) state_ = State::Grounded;
+    const Input input = sample();
+    if (!owner_ && !input.toggleEdge) return frame;
+
+    const Ped ped = PLAYER::PLAYER_PED_ID();
+    DWORD process = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &process);
+    const bool interrupted = process != GetCurrentProcessId() || UI::IS_PAUSE_MENU_ACTIVE() ||
+        CUTSCENE::IS_CUTSCENE_ACTIVE() || STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() ||
+        !PLAYER::IS_PLAYER_CONTROL_ON(PLAYER::PLAYER_ID()) || !exists(ped) ||
+        ENTITY::IS_ENTITY_DEAD(ped) || PED::IS_PED_IN_ANY_VEHICLE(ped, TRUE) ||
+        PED::IS_PED_SWIMMING(ped);
+    if (interrupted || (owner_ && (owner_ != ped || input.toggleEdge ||
+        ENTITY::GET_ENTITY_MODEL(ped) != model_))) {
+        if (owner_) disable();
+        return frame;
+    }
+
+    const Vector3 camera = CAM::GET_GAMEPLAY_CAM_ROT(2);
+    if (!finite(vec(camera))) {
+        if (owner_) disable();
+        return frame;
+    }
+    const bool started = !owner_;
+    if (started) {
+        if (!ENTITY::IS_ENTITY_IN_AIR(ped) &&
+            (!PED::IS_PED_ON_FOOT(ped) || PED::IS_PED_RAGDOLL(ped))) return frame;
+        enable(ped, camera.z);
+        frame.tookOff = state_ == State::Takeoff;
+    }
+    frame.player = ped;
+    PED::SET_PED_CAN_RAGDOLL(ped, FALSE);
+    ENTITY::SET_ENTITY_HAS_GRAVITY(ped, FALSE);
+    if (started) {
+        // Включение в прыжке даёт ровно нулевую Vz до начала следующего тика.
+        velocity(ped, currentVelocity_);
+    } else if (state_ == State::Takeoff) {
+        timer_ += frame.dt;
+        if (timer_ + 1.0e-6f >= config_.takeoffDuration) {
+            state_ = State::Hover;
+            currentVelocity_ = {};
+            currentSpeed_ = 0.0f;
+        }
+        velocity(ped, currentVelocity_);
+    } else {
+        if (floorApproach_ && (!input.boost || input.forward <= 0.0f)) floorApproach_ = false;
+        if (!floorApproach_) selectState(input, frame);
+        if (!owner_) return frame;
+        steer(input, camera, frame.dt);
+        move(frame.dt);
+    }
+    if (owner_) orient(input, camera, frame.dt);
+    frame.state = state_;
+    frame.speed = currentSpeed_;
+    if (state_ != State::Superboost) frame.sonicBoom = false;
+    return frame;
+}
+
 } // namespace superman

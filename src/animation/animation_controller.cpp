@@ -1,169 +1,153 @@
 #include "animation/animation_controller.h"
 
 #include <algorithm>
-#include <cstring>
-
+#include <cmath>
 #include "natives.h"
 
 namespace superman {
 namespace {
-constexpr int kLoopFlag = 9;         // AF_LOOPING | AF_NOT_INTERRUPTABLE
-constexpr int kFrozenFrameFlag = 10; // AF_HOLD_LAST_FRAME | AF_NOT_INTERRUPTABLE
-
-char kHoverDictionary[] = "gtaxdev@hover_anim";
-char kHoverClip[] = "hover_anim";
-char kBoostDictionary[] = "gtaxdev@boost_anim";
-char kBoostClip[] = "boost_anim";
-char kSuperboostDictionary[] = "gtaxdev@superboost_anim";
-char kSuperboostClip[] = "superboost_anim";
-
-struct AnimationEntry {
-    char* dictionary;
-    char* clip;
+constexpr Hash kParachute = 0xFBAB5776u;
+constexpr int kHover = 0, kBoost = 1, kSuper = 2;
+struct Clip { const char* dict; const char* name; };
+constexpr Clip kClips[] = {
+    {"gtaxdev@hover_anim", "hover_anim"},
+    {"gtaxdev@boost_anim", "boost_anim"},
+    {"gtaxdev@superboost_anim", "superboost_anim"}
 };
 
-AnimationEntry animationForState(FlightState state) noexcept {
-    switch (state) {
-    case FlightState::Takeoff:
-    case FlightState::Hover:
-    case FlightState::Braking:
-        return {kHoverDictionary, kHoverClip};
-    case FlightState::Boost:
-        return {kBoostDictionary, kBoostClip};
-    case FlightState::Superboost:
-        return {kSuperboostDictionary, kSuperboostClip};
-    default:
-        return {nullptr, nullptr};
-    }
+bool ready(int index) {
+    return STREAMING::HAS_ANIM_DICT_LOADED(const_cast<char*>(kClips[index].dict)) != FALSE;
 }
-
-bool sameAnimation(const char* a, const char* b) noexcept {
-    return a && b && std::strcmp(a, b) == 0;
-}
-
-float normalizedFreezePhase(Ped player, char* dictionary, char* clip,
-                            float freezeSeconds) {
-    // GET_ENTITY_ANIM_TOTAL_TIME возвращает длительность именно указанного
-    // клипа в секундах. Переводим абсолютную отметку в нормализованную фазу.
-    const float duration = ENTITY::GET_ENTITY_ANIM_TOTAL_TIME(player, dictionary, clip);
-    if (duration <= 0.001f) return 0.0f;
-    return std::clamp(freezeSeconds / duration, 0.0f, 0.999f);
-}
-
-void stopAnimation(Ped player, const char* dictionary, const char* clip) {
-    if (!dictionary || !clip) return;
-    AI::STOP_ANIM_TASK(player,
-        const_cast<char*>(dictionary),
-        const_cast<char*>(clip), 0.0f);
-}
-
-void playLoop(Ped player, char* dictionary, char* clip) {
-    AI::TASK_PLAY_ANIM(player, dictionary, clip,
-        8.0f, -8.0f, -1, kLoopFlag, 1.0f,
-        FALSE, FALSE, FALSE);
-}
-
-void playFrozen(Ped player, char* dictionary, char* clip, float freezeSeconds) {
-    const float phase = normalizedFreezePhase(player, dictionary, clip, freezeSeconds);
-    AI::TASK_PLAY_ANIM(player, dictionary, clip,
-        8.0f, -8.0f, -1, kFrozenFrameFlag, 0.0f,
-        FALSE, FALSE, FALSE);
-    ENTITY::SET_ENTITY_ANIM_CURRENT_TIME(player, dictionary, clip, phase);
-    ENTITY::SET_ENTITY_ANIM_SPEED(player, dictionary, clip, 0.0f);
+void stop(Ped ped, int index) {
+    if (index < 0) return;
+    const auto& clip = kClips[index];
+    // Останавливаем именно свой клип. Отрицательная скорость смешивания выводит
+    // его из стека постепенно, без обрыва остальных задач персонажа.
+    AI::STOP_ANIM_TASK(ped, const_cast<char*>(clip.dict), const_cast<char*>(clip.name), -6.0f);
 }
 } // namespace
 
-void AnimationController::initialize(float superboostFreezeSeconds) noexcept {
-    superboostFreezeSeconds_ = std::max(0.0f, superboostFreezeSeconds);
+void AnimationController::initialize(const FlightConfig& config) noexcept {
+    freezeSeconds_ = config.superboostFreezeSeconds;
 }
 
-void AnimationController::update(Ped player, FlightState state, bool flying) {
-    if (!flying || player == 0 || !ENTITY::DOES_ENTITY_EXIST(player)) {
-        if (flying == false && player != 0 && ENTITY::DOES_ENTITY_EXIST(player) &&
-            hasCurrentAnimation_) {
-            stopAnimation(player, currentDictionary_, currentClip_);
-        }
-        shutdown();
+void AnimationController::acquire(Ped ped) {
+    owner_ = ped;
+    model_ = ENTITY::GET_ENTITY_MODEL(ped);
+    // Восстанавливаем рюкзак и парашют только если они были до включения полёта.
+    flag362_ = PED::GET_PED_CONFIG_FLAG(ped, 362, TRUE);
+    flag363_ = PED::GET_PED_CONFIG_FLAG(ped, 363, TRUE);
+    hadChute_ = WEAPON::HAS_PED_GOT_WEAPON(ped, kParachute, FALSE);
+    ammo_ = hadChute_ ? WEAPON::GET_AMMO_IN_PED_WEAPON(ped, kParachute) : 0;
+    bag_ = PED::GET_PED_DRAWABLE_VARIATION(ped, 5);
+    texture_ = PED::GET_PED_TEXTURE_VARIATION(ped, 5);
+    palette_ = PED::GET_PED_PALETTE_VARIATION(ped, 5);
+    requestDelay_ = 0.0f;
+}
+
+void AnimationController::suppressFall() {
+    // Значение -1 соответствует отсутствию парашютной задачи, 0 уже означает свободное падение.
+    const bool falling = PED::GET_PED_PARACHUTE_STATE(owner_) >= 0 ||
+        PED::IS_PED_IN_PARACHUTE_FREE_FALL(owner_) || PED::IS_PED_FALLING(owner_);
+    if (falling && !conflict_) {
+        // Очистка каждый кадр сбивала бы собственный TASK_PLAY_ANIM. Защищаем
+        // физику текущего тика, поскольку CLEAR может обнулить скорость и поворот.
+        const Vector3 v = ENTITY::GET_ENTITY_VELOCITY(owner_);
+        const Vector3 r = ENTITY::GET_ENTITY_ROTATION(owner_, 2);
+        AI::CLEAR_PED_TASKS_IMMEDIATELY(owner_);
+        ENTITY::SET_ENTITY_ROTATION(owner_, r.x, r.y, r.z, 2, TRUE);
+        ENTITY::SET_ENTITY_VELOCITY(owner_, v.x, v.y, v.z);
+        ENTITY::SET_ENTITY_HAS_GRAVITY(owner_, FALSE);
+        PED::SET_PED_CAN_RAGDOLL(owner_, FALSE);
+        current_ = -1;
+    }
+    conflict_ = falling;
+    constexpr int controls[] = {144, 145, 21, 22, 36, 44, 140, 141, 142};
+    for (int id : controls) CONTROLS::DISABLE_CONTROL_ACTION(0, id, TRUE);
+    WEAPON::REMOVE_WEAPON_FROM_PED(owner_, kParachute);
+    PED::SET_PED_COMPONENT_VARIATION(owner_, 5, 0, 0, 0);
+    PED::SET_PED_CONFIG_FLAG(owner_, 362, FALSE);
+    PED::SET_PED_CONFIG_FLAG(owner_, 363, FALSE);
+    PED::SET_PED_RESET_FLAG(owner_, 217, TRUE);
+}
+
+void AnimationController::play(int index, float dt) {
+    const auto& clip = kClips[index];
+    const bool frozen = index == kSuper;
+    retry_ -= dt;
+    const bool changed = current_ != index;
+    const bool lost = !changed && retry_ <= 0.0f &&
+        !ENTITY::IS_ENTITY_PLAYING_ANIM(owner_, const_cast<char*>(clip.dict),
+                                      const_cast<char*>(clip.name), 3);
+    if (changed || lost) {
+        if (changed) stop(owner_, current_);
+        // 9 = LOOPING | NOT_INTERRUPTABLE. 10 = HOLD_LAST_FRAME | NOT_INTERRUPTABLE.
+        // Время -1 означает отсутствие тайм-аута. Корневое перемещение задаёт физика.
+        AI::TASK_PLAY_ANIM(owner_, const_cast<char*>(clip.dict), const_cast<char*>(clip.name),
+            6.0f, -6.0f, -1, frozen ? 10 : 9, frozen ? 0.0f : 1.0f, FALSE, FALSE, FALSE);
+        current_ = index;
+        // На некоторых кадрах новая задача ещё не видна IS_ENTITY_PLAYING_ANIM.
+        retry_ = 0.12f;
+    }
+    if (frozen) {
+        // Сразу после старта натив иногда возвращает 0. Пересчёт каждый тик
+        // позволяет зафиксировать нужный кадр, когда появится настоящая длительность.
+        const float total = ENTITY::GET_ENTITY_ANIM_TOTAL_TIME(owner_,
+            const_cast<char*>(clip.dict), const_cast<char*>(clip.name));
+        const float phase = std::isfinite(total) && total > 0.0001f ?
+            std::clamp(freezeSeconds_ / total, 0.0f, 0.999f) : 0.0f;
+        ENTITY::SET_ENTITY_ANIM_CURRENT_TIME(owner_, const_cast<char*>(clip.dict),
+                                            const_cast<char*>(clip.name), phase);
+        ENTITY::SET_ENTITY_ANIM_SPEED(owner_, const_cast<char*>(clip.dict),
+                                     const_cast<char*>(clip.name), 0.0f);
+    }
+}
+
+void AnimationController::update(const FlightFrame& frame) {
+    if (!frame.active() || !frame.player || !ENTITY::DOES_ENTITY_EXIST(frame.player)) {
+        if (owner_) shutdown();
         return;
     }
+    if (owner_ && owner_ != frame.player) shutdown();
+    if (!owner_) acquire(frame.player);
+    suppressFall();
 
-    const AnimationEntry desired = animationForState(state);
-    if (!desired.dictionary || !desired.clip) return;
-
-    char* targetDictionary = desired.dictionary;
-    char* targetClip = desired.clip;
-    bool targetIsDedicatedSuperboost = false;
-
-    // Не останавливаем текущую позу, пока новая анимация не загружена.
-    // Это исключает T-pose во время потоковой загрузки .ycd.
-    if (state == FlightState::Superboost) {
-        STREAMING::REQUEST_ANIM_DICT(kSuperboostDictionary);
-        if (STREAMING::HAS_ANIM_DICT_LOADED(kSuperboostDictionary)) {
-            targetDictionary = kSuperboostDictionary;
-            targetClip = kSuperboostClip;
-            targetIsDedicatedSuperboost = true;
-        } else {
-            STREAMING::REQUEST_ANIM_DICT(kBoostDictionary);
-            if (!STREAMING::HAS_ANIM_DICT_LOADED(kBoostDictionary)) {
-                return; // Оставляем последнюю рабочую анимацию.
-            }
-            targetDictionary = kBoostDictionary;
-            targetClip = kBoostClip;
+    // Запрашиваем все три словаря заранее. Никогда не блокируем игровой поток
+    // ожиданием YCD: незарегистрированный DLC не должен подвесить игру.
+    requestDelay_ -= frame.dt;
+    if (requestDelay_ <= 0.0f) {
+        for (const auto& clip : kClips) {
+            STREAMING::REQUEST_ANIM_DICT(const_cast<char*>(clip.dict));
         }
-    } else {
-        STREAMING::REQUEST_ANIM_DICT(targetDictionary);
-        if (!STREAMING::HAS_ANIM_DICT_LOADED(targetDictionary)) {
-            return; // Не сбрасываем старую позу на время загрузки словаря.
-        }
+        requestDelay_ = 1.0f;
     }
-
-    const bool animationChanged =
-        !hasCurrentAnimation_ ||
-        currentState_ != state ||
-        !sameAnimation(currentDictionary_, targetDictionary) ||
-        !sameAnimation(currentClip_, targetClip);
-
-    if (animationChanged) {
-        if (hasCurrentAnimation_) {
-            stopAnimation(player, currentDictionary_, currentClip_);
-        }
-
-        currentDictionary_ = targetDictionary;
-        currentClip_ = targetClip;
-        currentState_ = state;
-        hasCurrentAnimation_ = true;
-
-        if (state == FlightState::Superboost && targetIsDedicatedSuperboost) {
-            playFrozen(player, targetDictionary, targetClip, superboostFreezeSeconds_);
-        } else {
-            // Пока уникальный Superboost YCD загружается, используем Boost loop.
-            playLoop(player, targetDictionary, targetClip);
-        }
-        return;
+    int desired = frame.state == FlightState::Superboost ? kSuper :
+                  frame.state == FlightState::Boost ? kBoost : kHover;
+    if (desired == kSuper && !ready(kSuper)) desired = kBoost;
+    if (!ready(desired)) {
+        if (current_ >= 0 && ready(current_)) desired = current_;
+        else if (ready(kHover)) desired = kHover;
+        else return;
     }
-
-    if (state == FlightState::Superboost && targetIsDedicatedSuperboost) {
-        if (!ENTITY::IS_ENTITY_PLAYING_ANIM(player, targetDictionary, targetClip, 3)) {
-            playFrozen(player, targetDictionary, targetClip, superboostFreezeSeconds_);
-        } else {
-            // Фиксируем одну и ту же абсолютную отметку каждый игровой тик.
-            const float phase = normalizedFreezePhase(
-                player, targetDictionary, targetClip, superboostFreezeSeconds_);
-            ENTITY::SET_ENTITY_ANIM_CURRENT_TIME(player, targetDictionary, targetClip, phase);
-            ENTITY::SET_ENTITY_ANIM_SPEED(player, targetDictionary, targetClip, 0.0f);
-        }
-        return;
-    }
-
-    if (!ENTITY::IS_ENTITY_PLAYING_ANIM(player, targetDictionary, targetClip, 3)) {
-        playLoop(player, targetDictionary, targetClip);
-    }
+    // Переходы между Takeoff, Hover и Braking не перезапускают общий клип.
+    play(desired, frame.dt);
 }
 
 void AnimationController::shutdown() noexcept {
-    currentDictionary_ = nullptr;
-    currentClip_ = nullptr;
-    currentState_ = FlightState::Grounded;
-    hasCurrentAnimation_ = false;
+    if (!owner_) return;
+    if (ENTITY::DOES_ENTITY_EXIST(owner_) && ENTITY::GET_ENTITY_MODEL(owner_) == model_) {
+        stop(owner_, current_);
+        PED::SET_PED_CONFIG_FLAG(owner_, 362, flag362_);
+        PED::SET_PED_CONFIG_FLAG(owner_, 363, flag363_);
+        PED::SET_PED_RESET_FLAG(owner_, 217, FALSE);
+        if (hadChute_ && !ENTITY::IS_ENTITY_DEAD(owner_))
+            WEAPON::GIVE_WEAPON_TO_PED(owner_, kParachute, ammo_, FALSE, FALSE);
+        PED::SET_PED_COMPONENT_VARIATION(owner_, 5, bag_, texture_, palette_);
+    }
+    for (const auto& clip : kClips)
+        STREAMING::REMOVE_ANIM_DICT(const_cast<char*>(clip.dict));
+    owner_ = 0;
+    current_ = -1;
+    conflict_ = false;
 }
 } // namespace superman

@@ -1,20 +1,18 @@
 #pragma once
+
 #include "animation/animation_controller.h"
-#include "flight/flight_controller.h"
 #include "effects/flight_effects_controller.h"
-#include "config/flight_config.h"
 
 namespace superman {
 class Runtime {
 public:
-    void initialize();
+    void initialize(HMODULE module);
     void update();
-    void shutdown();
+    void shutdown() noexcept;
 private:
     bool initialized_ = false;
-    FlightConfig flightConfig_{};
-    FlightController flightController_;
-    AnimationController animationController_;
-    FlightEffectsController flightEffects_;
+    FlightController flight_;
+    AnimationController animation_;
+    FlightEffectsController effects_;
 };
-}
+} // namespace superman

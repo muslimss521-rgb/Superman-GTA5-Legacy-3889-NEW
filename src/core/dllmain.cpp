@@ -1,23 +1,34 @@
-#include <Windows.h>
+#include <windows.h>
 #include "main.h"
 #include "core/runtime.h"
 
 namespace {
+HMODULE g_module = nullptr;
 superman::Runtime g_runtime;
+
 void ScriptMain() {
-    g_runtime.initialize();
-    for (;;) {
-        g_runtime.update();
-        WAIT(0);
+    // Только фибра ScriptHookV имеет корректный контекст для вызова нативов.
+    // При повторном запуске скрипта освобождаем ресурсы прежней сессии.
+    g_runtime.shutdown();
+    try {
+        g_runtime.initialize(g_module);
+        for (;;) {
+            g_runtime.update();
+            WAIT(0);
+        }
+    } catch (...) {
+        g_runtime.shutdown();
+        OutputDebugStringW(L"Superman.asi: остановка после исключения C++.\n");
     }
 }
-}
+} // namespace
 
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
+    // Под блокировкой загрузчика нельзя выполнять RAGE-нативы, ввод-вывод и WAIT.
     if (reason == DLL_PROCESS_ATTACH) {
+        g_module = module;
         scriptRegister(module, ScriptMain);
     } else if (reason == DLL_PROCESS_DETACH) {
-        g_runtime.shutdown();
         scriptUnregister(module);
     }
     return TRUE;

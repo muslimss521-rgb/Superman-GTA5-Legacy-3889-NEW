@@ -1,0 +1,501 @@
+#include "core/runtime.h"
+#include "main.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <string>
+#include <vector>
+
+// Вызовы проходят через настоящие inline-обёртки SDK и nativePush64.
+// Подменяются только внешние точки входа ScriptHookV и Win32.
+using namespace superman;
+using S = FlightState;
+namespace {
+int checks = 0;
+#define CHECK(expr) do { ++checks; if (!(expr)) { std::fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #expr); std::abort(); } } while (false)
+bool near(float a, float b, float eps = 0.0005f) { return std::abs(a - b) < eps; }
+Vector3 xyz(float x, float y, float z) { return {x, 0, y, 0, z, 0}; }
+
+struct Probe {
+    int status = 2;
+    bool hit = false;
+    Vector3 point{}, normal{};
+    int reads = 0;
+};
+struct Fake {
+    bool keys[256]{};
+    bool air = true, gravity = true, ragdoll = true, focus = true, dead = false;
+    bool vehicle = false, control = true, collision = true, invalid = false;
+    bool superReady = true, core = true, activated = false, playing = false, shaking = false;
+    int player = 1, chute = -1, clears = 0, moves = 0, starts = 0, plays = 0, stops = 0;
+    int freezeCalls = 0, disabled = 0, flags = 0, dust = 0, flashes = 0, booms = 0;
+    int camera = 0, released = 0, stoppedTrail = 0;
+    float height = 50.0f, phase = -1.0f, duration = 2.0f, fov = 0.0f, shake = 0.0f;
+    float playback = 0.0f;
+    DWORD ms = 0;
+    std::wstring modulePath = L"C:\\Игры\\GTA V\\Superman.asi";
+    std::map<std::wstring, std::wstring> values;
+    std::string clip;
+    Vector3 position = xyz(0, 0, 50), cameraRot{}, velocity{}, rotation{};
+    std::vector<Probe> rays;
+    std::vector<float> heights;
+    std::vector<int> pushed;
+    std::string order;
+} sim;
+
+UINT64 hash;
+std::array<UINT64, 32> args;
+std::size_t nArgs;
+alignas(16) UINT64 answer[4];
+template<class T> T arg(int i) {
+    T v{};
+    std::memcpy(&v, &args[i], sizeof(v));
+    return v;
+}
+template<class T> PUINT64 ret(T v) {
+    std::memcpy(answer, &v, sizeof(v));
+    return answer;
+}
+float f(int i) { return arg<float>(i); }
+int num(int i) { return arg<int>(i); }
+std::string str(int i) { return arg<const char*>(i); }
+Vector3 triple(int i) { return xyz(f(i), f(i+1), f(i+2)); }
+} // namespace
+
+short GetAsyncKeyState(int key) { return sim.keys[key] ? static_cast<short>(-32768) : 0; }
+DWORD GetCurrentProcessId() { return 77; }
+HWND GetForegroundWindow() { return nullptr; }
+DWORD GetWindowThreadProcessId(HWND, DWORD* process) { *process = sim.focus ? 77 : 78; return 1; }
+DWORD GetModuleFileNameW(HMODULE, wchar_t* dst, DWORD size) {
+    return static_cast<DWORD>(sim.modulePath.copy(dst, size));
+}
+DWORD GetPrivateProfileStringW(const wchar_t* section, const wchar_t* key,
+                              const wchar_t*, wchar_t* dst, DWORD size, const wchar_t* path) {
+    CHECK(std::wstring(path) == L"C:\\Игры\\GTA V\\Superman.ini");
+    const auto& value = sim.values[std::wstring(section) + L"." + key];
+    return static_cast<DWORD>(value.copy(dst, size - 1));
+}
+void scriptWait(DWORD) { std::abort(); }
+int worldGetAllVehicles(int* a, int) { a[0] = 2; a[1] = 20; return 2; }
+int worldGetAllPeds(int* a, int) { a[0] = 1; a[1] = 3; return 2; }
+int worldGetAllObjects(int* a, int) { a[0] = 4; return 1; }
+void nativeInit(UINT64 h) { hash = h; nArgs = 0; }
+void nativePush64(UINT64 v) { args.at(nArgs++) = v; }
+PUINT64 nativeCall() {
+    std::memset(answer, 0, sizeof(answer));
+    switch (hash) {
+    case 0xD80958FC74E988A6ULL: /* PLAYER_PED_ID */ return ret(sim.player);
+    case 0x9F47B058362C84B5ULL: /* GET_ENTITY_MODEL */ return ret(42);
+    case 0x7239B21A38F536BAULL: /* DOES_ENTITY_EXIST */ return ret(int(num(0) > 0));
+    case 0x49C32D60007AFA47ULL: /* IS_PLAYER_CONTROL_ON */ return ret(int(sim.control));
+    case 0x997ABD671D25CA0BULL: /* IS_PED_IN_ANY_VEHICLE */ return ret(int(sim.vehicle));
+    case 0x5F9532F3B5CC2551ULL: /* IS_ENTITY_DEAD */ return ret(int(sim.dead));
+    case 0x01FEE67DB37F59B2ULL: /* IS_PED_ON_FOOT */ return ret(1);
+    case 0x886E37EC497200B6ULL: /* IS_ENTITY_IN_AIR */ return ret(int(sim.air));
+    case 0x128F79EDCECE4FD5ULL: /* CAN_PED_RAGDOLL */ return ret(int(sim.ragdoll));
+    case 0xB128377056A54E2AULL: /* SET_PED_CAN_RAGDOLL */ sim.ragdoll = num(1); break;
+    case 0x1DD55701034110E5ULL: /* GET_ENTITY_HEIGHT_ABOVE_GROUND */ return ret(sim.height);
+    case 0x15C40837039FFAF7ULL: /* GET_FRAME_TIME */ return ret(0.016f);
+    case 0x9CD27B0045628463ULL: /* GET_GAME_TIMER */ return ret(sim.ms);
+    case 0x837765A25378F0BBULL: /* GET_GAMEPLAY_CAM_ROT */ CHECK(num(0) == 2); return ret(sim.cameraRot);
+    case 0xAFBD61CC738D9EB9ULL: /* GET_ENTITY_ROTATION */ return ret(sim.rotation);
+    case 0x8524A8B0171D5E07ULL: /* SET_ENTITY_ROTATION */ CHECK(num(4) == 2 && num(5)); sim.rotation = triple(1); break;
+    case 0x4A4722448F18EEF5ULL: /* SET_ENTITY_HAS_GRAVITY */ sim.gravity = num(1); break;
+    case 0x4805D2B1D8CF94A9ULL: /* GET_ENTITY_VELOCITY */ return ret(sim.velocity);
+    case 0x1C99BB7B6E96D16FULL: /* SET_ENTITY_VELOCITY */ sim.velocity = triple(1); sim.order += 'V'; break;
+    case 0x3FEF770D40960D5AULL: /* GET_ENTITY_COORDS */
+        return ret(num(0) == 1 ? sim.position : xyz(static_cast<float>(num(0)), 0, sim.position.z));
+    case 0x239A3351AC1DA385ULL: /* SET_ENTITY_COORDS_NO_OFFSET */ ++sim.moves; sim.position = triple(1); break;
+    case 0xE9676F61BC0B3321ULL: /* HAS_COLLISION_LOADED_AROUND_ENTITY */ return ret(int(sim.collision));
+    case 0x28579D1B8F8AAC80ULL:
+        CHECK(nArgs == 10 && near(f(6), 0.65f) && num(8) == sim.player);
+        if (sim.invalid) return ret(0);
+        sim.heights.push_back(f(2));
+        sim.rays.emplace_back();
+        return ret(++sim.starts);
+    case 0x3D87450E15D98694ULL: {
+        auto& p = sim.rays.at(num(0) - 1);
+        ++p.reads;
+        *arg<BOOL*>(1) = p.hit;
+        *arg<Vector3*>(2) = p.point;
+        *arg<Vector3*>(3) = p.normal;
+        return ret(p.status);
+    }
+    case 0x79CFD9827CC979B6ULL: /* GET_PED_PARACHUTE_STATE */ return ret(sim.chute);
+    case 0xAAA34F8A7CB32098ULL: /* CLEAR_PED_TASKS_IMMEDIATELY */
+        ++sim.clears; sim.playing = false; sim.velocity = {}; break;
+    case 0xFE99B66D079CF6BCULL: /* DISABLE_CONTROL_ACTION */ ++sim.disabled; break;
+    case 0xD031A9162D01088CULL: /* HAS_ANIM_DICT_LOADED */ return ret(int(str(0) != "gtaxdev@superboost_anim" || sim.superReady));
+    case 0x1F0B79228E461EC9ULL: /* IS_ENTITY_PLAYING_ANIM */ return ret(int(sim.playing));
+    case 0xEA47FE3719165B94ULL: /* TASK_PLAY_ANIM */
+        ++sim.plays; sim.playing = true; sim.clip = str(2); sim.flags = num(6);
+        sim.playback = f(7); sim.order += 'A'; break;
+    case 0x97FF36A1D40EA00AULL: /* STOP_ANIM_TASK */ ++sim.stops; sim.playing = false; break;
+    case 0x50BD2730B191E360ULL: /* GET_ENTITY_ANIM_TOTAL_TIME */ return ret(sim.duration);
+    case 0x4487C259F0F70977ULL: /* SET_ENTITY_ANIM_CURRENT_TIME */ ++sim.freezeCalls; sim.phase = f(3); break;
+    case 0x28D1A16553C51776ULL: /* SET_ENTITY_ANIM_SPEED */ CHECK(f(3) == 0.0f); break;
+    case 0x8702416E512EC454ULL: /* HAS_NAMED_PTFX_ASSET_LOADED */ return ret(int(sim.core));
+    case 0x6C38AF3693A69A91ULL: /* _SET_PTFX_ASSET_NEXT_CALL */ CHECK(str(0) == "core"); sim.activated = true; break;
+    case 0x25129531F77B9ED3ULL: /* START_PARTICLE_FX_NON_LOOPED_AT_COORD */
+        CHECK(sim.core && sim.activated); sim.activated = false;
+        if (str(0) == "ent_dst_concrete_large") ++sim.dust; else ++sim.flashes;
+        sim.order += 'P'; break;
+    case 0x1AE42C1660FD6517ULL: /* START_PARTICLE_FX_LOOPED_ON_ENTITY */
+        CHECK(sim.core && sim.activated); sim.activated = false; return ret(42);
+    case 0x74AFEF0D2E1E409BULL: /* DOES_PARTICLE_FX_LOOPED_EXIST */ return ret(1);
+    case 0x8F75998877616996ULL: /* STOP_PARTICLE_FX_LOOPED */ ++sim.stoppedTrail; break;
+    case 0xC5F68BE9613E2D18ULL: /* APPLY_FORCE_TO_ENTITY */ CHECK(f(4) > 0.0f); sim.pushed.push_back(num(0)); break;
+    case 0x67C540AA08E4A6F5ULL: /* PLAY_SOUND_FRONTEND */ if (str(1) == "FocusIn") ++sim.booms; break;
+    case 0x430386FE9BF80B45ULL: /* GET_SOUND_ID */ return ret(17);
+    case 0x353FC880830B88FAULL: /* RELEASE_SOUND_ID */ ++sim.released; break;
+    case 0x65019750A0324133ULL: /* GET_GAMEPLAY_CAM_FOV */ return ret(60.0f);
+    case 0x39B5D1B10383F0C8ULL: /* IS_GAMEPLAY_CAM_RENDERING */ return ret(int(!sim.camera));
+    case 0xC3981DCE61D9E13FULL: /* CREATE_CAM */ sim.camera = 12; return ret(12);
+    case 0x5234F9F10919EABAULL: /* GET_RENDERING_CAM */ return ret(sim.camera);
+    case 0xA7A932170592B50EULL: /* DOES_CAM_EXIST */ return ret(int(num(0) == 12));
+    case 0xB13C14F66A00D047ULL: /* SET_CAM_FOV */ CHECK(num(0) == 12); sim.fov = f(1); break;
+    case 0x865908C81A2C22E9ULL: /* DESTROY_CAM */ CHECK(num(0) == 12); sim.camera = 0; break;
+    case 0xFD55E49555E017CFULL: /* SHAKE_GAMEPLAY_CAM */ sim.shaking = true; break;
+    case 0xA87E00932DB4D85DULL: /* SET_GAMEPLAY_CAM_SHAKE_AMPLITUDE */ sim.shake = f(0); break;
+    case 0x016C090630DF1F89ULL: /* IS_GAMEPLAY_CAM_SHAKING */ return ret(int(sim.shaking));
+    case 0x0EF93E9F3D08C178ULL: /* STOP_GAMEPLAY_CAM_SHAKING */ sim.shaking = false; break;
+    default: break;
+    }
+    return answer;
+}
+namespace {
+struct Scenario {
+    FlightController flight;
+    FlightFrame frame;
+    explicit Scenario(FlightConfig config = {}) {
+        sim = Fake{};
+        flight.initialize(config);
+    }
+    FlightFrame tick(float dt = 0.02f) {
+        sim.ms += static_cast<DWORD>(std::lround(1000 * dt));
+        frame = flight.update(dt);
+        return frame;
+    }
+    void start() {
+        sim.keys['H'] = true;
+        tick();
+        sim.keys['H'] = false;
+    }
+    void boost() {
+        start();
+        sim.keys['W'] = sim.keys[VK_SHIFT] = true;
+        for (int i = 0; i < 10; ++i) tick();
+        CHECK(frame.state == S::Boost);
+    }
+    void super() {
+        boost();
+        sim.keys[VK_SHIFT] = false;
+        tick();
+        sim.keys[VK_SHIFT] = true;
+        tick();
+        CHECK(frame.sonicBoom && frame.state == S::Superboost);
+    }
+};
+
+void configTest() {
+    sim = Fake{};
+    sim.values = {{L"Flight.HoverSpeed", L"NaN"}, {L"Flight.BoostSpeed", L"42junk"},
+                  {L"Flight.SuperboostSpeed", L"12"}, {L"Flight.ToggleKey", L"f12"},
+                  {L"Flight.BoostKey", L"rshift"}, {L"Flight.SuperboostFrozenTimeSec", L"0.0"},
+                  {L"Flight.ExitFlightOnSuperboostRelease", L"off"},
+                  {L"Flight.DoubleTapWindowMs", L"12000"}, {L"Effects.WindEnabled", L"no"}};
+    const auto c = FlightConfig::load(&sim);
+    CHECK(c.hoverSpeed == 10 && c.boostSpeed == 100 && c.superboostSpeed == 100);
+    CHECK(c.doubleTapWindowMs == 2000 && !c.superboostExitOnRelease && !c.windEnabled);
+    CHECK(c.toggleKey == VK_F1 + 11 && c.boostKey == VK_RSHIFT && c.superboostFreezeSeconds == 0);
+    sim.values.clear();
+    CHECK(FlightConfig::load(&sim).superboostExitOnRelease);
+}
+
+void movementTest() {
+    Scenario s;
+    sim.air = false;
+    s.start();
+    CHECK(s.frame.state == S::Takeoff && s.frame.tookOff && sim.velocity.z == 11.0f);
+    CHECK(!sim.gravity && !sim.ragdoll);
+    for (int i = 0; i < 13; ++i) CHECK(s.tick().state == S::Takeoff && !s.frame.tookOff);
+    CHECK(s.tick().state == S::Hover && sim.velocity.z == 0.0f);
+    float dz = 0.0f;
+    for (int i = 0; i < 1440; ++i) {
+        s.tick(1.0f / 144);
+        dz += sim.velocity.z / 144;
+        CHECK(std::abs(dz) <= 0.046f);
+    }
+    sim.keys['D'] = true;
+    for (int i = 0; i < 150; ++i) s.tick();
+    CHECK(near(sim.velocity.x, 10.0f, 0.01f) && sim.velocity.y == 0);
+    CHECK(sim.rotation.y > 0 && sim.rotation.y <= 22);
+    sim.keys['W'] = true;
+    for (int i = 0; i < 200; ++i) s.tick();
+    CHECK(near(s.frame.speed, 10.0f, 0.01f) && near(sim.velocity.x, sim.velocity.y, 0.01f));
+    sim.keys['D'] = sim.keys['W'] = false;
+    CHECK(s.tick().state == S::Braking && s.frame.speed > 9.0f);
+    for (int i = 0; i < 150; ++i) s.tick();
+    CHECK(s.frame.state == S::Hover && near(sim.rotation.x, 0.0f));
+    sim.keys['H'] = true;
+    CHECK(s.tick().state == S::Grounded && sim.gravity && sim.ragdoll);
+    CHECK(sim.rotation.x == 0 && sim.rotation.y == 0);
+
+    Scenario a;
+    sim.velocity.z = -60.0f;
+    sim.cameraRot.z = 179;
+    a.start();
+    CHECK(a.frame.state == S::Hover && !a.frame.tookOff && sim.velocity.z == 0);
+    sim.cameraRot.z = -179;
+    sim.cameraRot.x = 95;
+    sim.keys['W'] = sim.keys[VK_SHIFT] = true;
+    a.tick();
+    CHECK(std::abs(sim.rotation.y) < 1.0f && sim.velocity.z > 0.0f);
+    for (int i = 0; i < 100; ++i) a.tick();
+    CHECK(sim.rotation.x <= 80 && sim.rotation.x > 79 && sim.velocity.z > 99.0f);
+    sim.cameraRot.x = -95;
+    a.tick();
+    CHECK(sim.velocity.z > 0); // Поворот с инерцией, а не мгновенная смена направления.
+    for (int i = 0; i < 120; ++i) a.tick();
+    CHECK(sim.velocity.z < -99.0f);
+    sim.height = 1.2f;
+    CHECK(a.tick().state == S::Landing && sim.gravity && sim.ragdoll);
+    CHECK(a.tick().state == S::Grounded);
+}
+
+void ratesTest() {
+    for (int fps : {30, 60, 144}) {
+        Scenario s;
+        const float dt = 1.0f / fps;
+        s.start();
+        sim.keys['W'] = true;
+        for (int i = 0; i < fps; ++i) s.tick(dt);
+        const float speed = 10.0f * (1.0f - std::exp(-3.5f));
+        CHECK(near(s.frame.speed, speed));
+        sim.keys['W'] = false;
+        for (int i = 0; i < fps; ++i) s.tick(dt);
+        CHECK(near(s.frame.speed, speed * std::exp(-2.8f)));
+        Scenario t;
+        t.super();
+        for (int i = 0; i < 4 * fps; ++i) {
+            t.tick(dt);
+            CHECK(!t.frame.sonicBoom && t.frame.state == S::Superboost);
+        }
+        const float y = sim.position.y;
+        for (int i = 0; i < fps; ++i) t.tick(dt);
+        CHECK(near(sim.position.y - y, 333.3333f, 0.03f));
+    }
+}
+
+void inputTest() {
+    for (DWORD delay : {800u, 801u}) {
+        Scenario s;
+        s.start();
+        sim.ms = 0xfffffff0u;
+        sim.keys['W'] = sim.keys[VK_SHIFT] = true;
+        s.tick(0.01f);
+        const DWORD first = sim.ms;
+        sim.keys[VK_SHIFT] = false;
+        s.tick(0.01f);
+        sim.ms = first + delay - 10;
+        sim.keys[VK_SHIFT] = true;
+        CHECK(s.tick(0.01f).sonicBoom == (delay == 800));
+    }
+    FlightConfig c;
+    c.superboostDoubleTap = false;
+    Scenario noTap(c);
+    noTap.boost();
+    sim.keys[VK_SHIFT] = false;
+    noTap.tick();
+    sim.keys[VK_SHIFT] = true;
+    CHECK(noTap.tick().state == S::Boost);
+    for (int key : {int('W'), int(VK_SHIFT)}) {
+        Scenario s;
+        s.super();
+        sim.keys[key] = false;
+        CHECK(s.tick().state == S::Grounded && sim.moves == 0 && sim.gravity);
+        CHECK(sim.rotation.x == 0 && sim.rotation.y == 0 && sim.velocity.y == 0);
+    }
+    c.superboostDoubleTap = true;
+    c.superboostExitOnRelease = false;
+    Scenario b(c);
+    b.super();
+    sim.keys[VK_SHIFT] = false;
+    CHECK(b.tick().state == S::Braking && !sim.gravity && sim.moves == 0);
+    CHECK(near(sim.velocity.y, 0.1f));
+    sim.keys['W'] = false;
+    for (int i = 0; i < 300; ++i) b.tick();
+    CHECK(b.frame.state == S::Hover && !sim.gravity);
+}
+
+void collisionTest() {
+    Scenario s;
+    s.super();
+    CHECK(sim.starts == 3 && sim.moves == 0 && near(sim.velocity.y, 0.1f));
+    CHECK(near(sim.heights[0], 49.3f) && near(sim.heights[1], 50.0f) && near(sim.heights[2], 50.7f));
+    sim.rays[1].status = 1;
+    s.tick();
+    CHECK(sim.moves == 0 && sim.starts == 3);
+    sim.rays[1].status = 2;
+    s.tick();
+    CHECK(sim.moves == 1 && sim.starts == 6 && sim.rays[0].reads == 1 && sim.rays[1].reads == 2);
+    const float y = sim.position.y;
+    sim.height = 1.1f;
+    sim.rays[3] = {2, true, xyz(0, y + 3.2f, 49.3f), xyz(0, 0, 1)};
+    sim.rays[4] = {2, true, xyz(0, y + 2.4f, 50.0f), xyz(0, -1, 0)};
+    CHECK(s.tick().state == S::Hover && sim.moves == 2 && sim.starts == 6);
+    CHECK(near(sim.position.y, y + 0.55f) && sim.velocity.y == 0.0f);
+    CHECK(s.tick().state == S::Hover && sim.moves == 2 && sim.starts == 6);
+
+    Scenario floor;
+    floor.super();
+    sim.height = 1.2f;
+    sim.rays[0] = {2, true, xyz(0, 1, 49), xyz(0, 0, 1)};
+    CHECK(floor.tick().state == S::Landing && sim.starts == 3 && sim.moves == 1);
+    CHECK(sim.gravity && sim.ragdoll && sim.rotation.x == 0 && sim.rotation.y == 0);
+    CHECK(floor.tick().state == S::Grounded);
+
+    Scenario approach;
+    sim.cameraRot.x = -80;
+    approach.super();
+    sim.height = 2.7f;
+    sim.rays[0] = {2, true, xyz(0, 0, 47.4f), xyz(0, 0, 1)};
+    approach.tick();
+    CHECK(sim.moves == 1 && sim.velocity.z == 0.0f);
+    approach.tick();
+    CHECK(sim.starts == 3 && sim.velocity.z < 0);
+    sim.height = 1.2f;
+    CHECK(approach.tick().state == S::Landing && sim.gravity);
+
+    for (int error = 0; error < 5; ++error) {
+        Scenario t;
+        t.super();
+        if (error == 0) sim.rays[0].status = 0;
+        if (error == 1) sim.rays[0].status = 1;
+        if (error == 2) sim.position.y += 15;
+        if (error == 3) sim.collision = false;
+        if (error == 4) sim.rays[1] = {2, true, xyz(NAN, 1, 20), xyz(0, 0, 1)};
+        for (int i = 0; i < 18; ++i) t.tick();
+        CHECK(t.frame.state == S::Hover && sim.moves == 0 && sim.velocity.y == 0);
+    }
+    Scenario invalid;
+    invalid.boost();
+    sim.keys[VK_SHIFT] = false;
+    invalid.tick();
+    sim.keys[VK_SHIFT] = sim.invalid = true;
+    CHECK(invalid.tick().state == S::Hover && !invalid.frame.sonicBoom && sim.moves == 0);
+}
+
+void animationTest() {
+    sim = Fake{};
+    AnimationController anim;
+    anim.initialize({});
+    FlightFrame frame{1, S::Takeoff, 11, 0.02f};
+    sim.velocity.z = 11;
+    sim.chute = 0;
+    anim.update(frame);
+    frame.state = S::Hover;
+    anim.update(frame);
+    CHECK(sim.plays == 1 && sim.clears == 1 && sim.velocity.z == 11 && sim.disabled == 18);
+    sim.chute = -1;
+    frame.state = S::Boost;
+    anim.update(frame);
+    frame.state = S::Superboost;
+    sim.superReady = false;
+    anim.update(frame);
+    CHECK(sim.clip == "boost_anim" && sim.plays == 2 && sim.flags == 9);
+    sim.superReady = true;
+    sim.duration = 0;
+    anim.update(frame);
+    CHECK(sim.flags == 10 && sim.playback == 0 && sim.phase == 0);
+    sim.duration = 2;
+    anim.update(frame);
+    CHECK(near(sim.phase, 0.5f));
+    sim.duration = 0.2f;
+    anim.update(frame);
+    CHECK(near(sim.phase, 0.999f) && sim.freezeCalls == 3 && sim.plays == 3);
+    sim.chute = 1;
+    anim.update(frame);
+    CHECK(sim.clears == 2 && sim.plays == 4);
+    anim.update({});
+    CHECK(!sim.playing);
+    FlightConfig c;
+    c.superboostFreezeSeconds = 0;
+    anim.initialize(c);
+    anim.update(frame);
+    CHECK(sim.phase == 0);
+    anim.shutdown();
+}
+
+void effectsTest() {
+    sim = Fake{};
+    FlightEffectsController fx;
+    fx.initialize({});
+    sim.core = false;
+    FlightFrame frame{1, S::Superboost, 333.3333f, 0.02f, false, true};
+    fx.update(frame);
+    CHECK(sim.booms == 1 && !sim.flashes && sim.fov > 60 && near(sim.shake, 0.35f));
+    frame.sonicBoom = false;
+    sim.core = true;
+    fx.update(frame);
+    fx.update(frame);
+    CHECK(sim.booms == 1 && sim.flashes == 1);
+    frame.state = S::Landing;
+    fx.update(frame);
+    CHECK(sim.dust == 1 && near(sim.shake, 0.65f) && sim.camera == 0);
+    CHECK(sim.released == 1 && sim.stoppedTrail == 1);
+    CHECK(sim.pushed == std::vector<int>({2, 3, 4}));
+    frame.state = S::Grounded;
+    for (int i = 0; i < 15; ++i) fx.update(frame);
+    CHECK(!sim.shaking && sim.dust == 1 && sim.pushed.size() == 3);
+    fx.shutdown();
+    sim = Fake{};
+    FlightConfig c;
+    c.sonicBoomEnabled = c.landingShockwaveEnabled = c.cameraShakeEnabled = false;
+    c.airTrailEnabled = c.dynamicFovEnabled = c.windEnabled = false;
+    fx.initialize(c);
+    fx.update({1, S::Superboost, 100, 0.02f, false, true});
+    fx.update({1, S::Landing, 0, 0.02f});
+    CHECK(!sim.booms && !sim.shaking && !sim.camera && sim.pushed.empty() && !sim.dust);
+    fx.shutdown();
+}
+
+void runtimeTest() {
+    sim = Fake{};
+    sim.air = false;
+    Runtime runtime;
+    runtime.initialize(&sim);
+    sim.keys['H'] = true;
+    runtime.update();
+    CHECK(sim.order == "VAP");
+    runtime.shutdown();
+    CHECK(sim.gravity && !sim.playing && !sim.shaking);
+    for (int i = 0; i < 5; ++i) {
+        Scenario s;
+        s.start();
+        if (i == 0) sim.focus = false;
+        if (i == 1) sim.player = 2;
+        if (i == 2) sim.dead = true;
+        if (i == 3) sim.vehicle = true;
+        if (i == 4) sim.control = false;
+        CHECK(s.tick().state == S::Grounded && sim.gravity && sim.ragdoll);
+    }
+}
+} // namespace
+
+int main() {
+    configTest();
+    movementTest();
+    ratesTest();
+    inputTest();
+    collisionTest();
+    animationTest();
+    effectsTest();
+    runtimeTest();
+    std::printf("PASS: 8 groups, %d checks\n", checks);
+}

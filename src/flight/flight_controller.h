@@ -1,65 +1,95 @@
 #pragma once
 
-#include <cstdint>
+#include <array>
 #include "types.h"
 #include "config/flight_config.h"
 
 namespace superman {
 
-enum class FlightState {
-    Grounded,
-    Takeoff,
-    Hover,
-    Boost,
-    Superboost,
-    Braking,
-    Landing
+enum class FlightState { Grounded, Takeoff, Hover, Boost, Superboost, Braking, Landing };
+
+// Неизменяемый для потребителей результат одного тика. События живут ровно один кадр.
+// Landing уже отпустил физику педа, но несёт координаты для ударной волны.
+struct FlightFrame {
+    Ped player = 0;
+    FlightState state = FlightState::Grounded;
+    float speed = 0.0f, dt = 0.0f;
+    bool tookOff = false, sonicBoom = false;
+
+    bool active() const noexcept {
+        return state != FlightState::Grounded && state != FlightState::Landing;
+    }
+    bool fast() const noexcept {
+        return state == FlightState::Boost || state == FlightState::Superboost;
+    }
 };
+
+namespace flight_detail {
+// Вектор для расчётов. SDK Vector3 содержит выравнивающие DWORD после каждой компоненты.
+// Передавать Vec3* вместо Vector3* в нативы нельзя.
+struct Vec3 {
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    Vec3 operator+(Vec3 b) const { return {x + b.x, y + b.y, z + b.z}; }
+    Vec3 operator-(Vec3 b) const { return {x - b.x, y - b.y, z - b.z}; }
+    Vec3 operator*(float s) const { return {x * s, y * s, z * s}; }
+    float dot(Vec3 b) const { return x * b.x + y * b.y + z * b.z; }
+    float length() const;
+};
+}
 
 class FlightController {
 public:
     void initialize(const FlightConfig& config);
-    void update(float deltaSeconds);
+    FlightFrame update(float dt);
     void shutdown() noexcept;
-    bool consumeSonicBoom() noexcept;
-    bool consumeLandingImpact() noexcept;
-    float speed() const noexcept { return speed_; }
-    bool isActive() const noexcept { return active_; }
-    FlightState state() const noexcept { return state_; }
-
 private:
-    struct Vec3 { float x=0, y=0, z=0; };
-    struct Sweep {
-        int handle=0;
-        bool complete=false;
-        bool hit=false;
-        bool failed=false;
-        Vector3 position{};
-        Vector3 normal{};
+    using Vec3 = flight_detail::Vec3;
+    struct Input {
+        float forward = 0.0f, side = 0.0f;
+        bool boost = false, boostEdge = false, toggleEdge = false;
+        bool moving() const { return forward != 0.0f || side != 0.0f; }
     };
-
+    struct Probe {
+        int handle = 0;
+        bool hit = false;
+        Vector3 point{}, normal{};
+    };
+    struct Sweep {
+        std::array<Probe, 3> probes{};
+        Vec3 start{}, direction{};
+        float distance = 0.0f, speed = 0.0f, age = 0.0f;
+        bool pending = false;
+    };
     FlightConfig config_{};
-    FlightState state_=FlightState::Grounded;
-    bool configured_=false, active_=false;
-    bool previousToggle_=false, previousShift_=false, superboostLatched_=false, shiftTapPrimed_=false;
-    bool superboostReleaseBraking_=false;
-    bool sonicBoomPending_=false, landingPending_=false;
-    bool takeoffStarted_=false;
-    bool fallTaskCleared_=false;
-    bool sweepInFlight_=false;
-    float hoverBobTime_=0.0f;
-    std::uint64_t lastShiftTapMs_=0;
-    float stateTimer_=0.0f, speed_=0.0f, yawPrevious_=0.0f, yawRate_=0.0f;
-    float bodyPitch_=0.0f, bodyRoll_=0.0f;
-    float bodyYaw_=0.0f;
-    float brakingDragRate_=2.8f;
-    Vec3 velocity_{}, pendingStart_{}, pendingTarget_{};
-    Sweep sweeps_[3]{};
+    FlightState state_ = FlightState::Grounded;
+    Ped owner_ = 0;
+    Hash model_ = 0;
+    BOOL ragdoll_ = TRUE;
+    bool lastToggle_ = false, lastBoost_ = false, primed_ = false;
+    bool releaseBrake_ = false, blocked_ = false, sweptBrake_ = false;
+    DWORD tapTime_ = 0;
+    float timer_ = 0.0f, bob_ = 0.0f, drag_ = 0.0f;
+    float pitch_ = 0.0f, roll_ = 0.0f, yaw_ = 0.0f, previousYaw_ = 0.0f;
+    float currentSpeed_ = 0.0f;
+    Vec3 currentVelocity_{}, targetVelocity_{};
+    Sweep sweep_{};
+    // Отменённые запросы дочитываются, но не могут изменить положение нового педа.
+    std::array<int, 12> retired_{};
+    float floorTime_ = 0.0f;
+    bool floorApproach_ = false;
 
-    void enable(Ped ped);
-    void disable(Ped ped) noexcept;
-    void clearSweeps() noexcept;
-    bool updateSuperboostSweep(Ped ped, const Vec3& displacement, float dt);
+    Input sample();
+    void enable(Ped ped, float cameraYaw);
+    void disable(FlightState next = FlightState::Grounded) noexcept;
+    void stopAtObstacle();
+    void selectState(const Input& input, FlightFrame& frame);
+    void steer(const Input& input, const Vector3& camera, float dt);
+    void orient(const Input& input, const Vector3& camera, float dt);
+    void move(float dt);
+    void stepSweep(float dt);
+    void beginSweep(float dt);
+    void cancelSweep() noexcept;
+    void drainRetired();
 };
 
 } // namespace superman

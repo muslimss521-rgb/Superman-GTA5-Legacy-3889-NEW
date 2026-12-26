@@ -1,38 +1,31 @@
 #pragma once
-#include <string>
+
+#include <windows.h>
 
 namespace superman {
 
+// Снимок настроек на одну сессию скрипта. В тике нет чтения INI и разбора строк.
 struct FlightConfig {
     bool enabled = true;
-    int toggleKey = 'H';
-    int forwardKey = 'W';
-    int backwardKey = 'S';
-    int leftKey = 'A';
-    int rightKey = 'D';
-    int boostKey = 0x10; // VK_SHIFT
-
-    float hoverSpeed = 10.0f;          // 36 км/ч
-    float boostSpeed = 100.0f;         // 360 км/ч
-    float superboostSpeed = 333.3333f; // 1200 км/ч
-    float accelerationRate = 3.5f;
-    float brakingRate = 2.2f;
-    float hoverDragRate = 2.8f;
-    float boostDragRate = 1.5f;
-    float turnRate = 2.8f;
-    float takeoffDuration = 0.28f;
-    float takeoffImpulse = 11.0f;
-    float superboostDoubleTapWindow = 0.80f;
-    float collisionClearance = 1.85f;
-    float superboostCollisionRadius = 0.65f;
-    bool superboostExitOnRelease = false;
+    int toggleKey = 'H', forwardKey = 'W', backwardKey = 'S';
+    int leftKey = 'A', rightKey = 'D', boostKey = VK_SHIFT;
     bool superboostDoubleTap = true;
+    DWORD doubleTapWindowMs = 800;
+    bool superboostExitOnRelease = true;
     float superboostFreezeSeconds = 1.0f;
-    bool cameraShakeEnabled = true;
-    bool landingShockwaveEnabled = true;
-    bool sonicBoomEnabled = true;
 
-    static FlightConfig load(const std::string& iniPath);
+    // Скорости в м/с, коэффициенты экспоненты в 1/с, расстояния в метрах.
+    float hoverSpeed = 10.0f, boostSpeed = 100.0f, superboostSpeed = 333.3333f;
+    float accelerationRate = 3.5f, brakingRate = 2.2f, turnRate = 2.8f;
+    float hoverDragRate = 2.8f, boostDragRate = 1.5f;
+    float takeoffDuration = 0.28f, takeoffImpulse = 11.0f;
+    float collisionClearance = 1.85f, superboostCollisionRadius = 0.65f;
+
+    bool cameraShakeEnabled = true, landingShockwaveEnabled = true, sonicBoomEnabled = true;
+    bool windEnabled = true, airTrailEnabled = true, dynamicFovEnabled = true;
+    float fovGain = 12.0f;
+
+    static FlightConfig load(HMODULE module);
 };
 
 } // namespace superman

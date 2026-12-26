@@ -9,3 +9,6 @@
 *.log
 *.user
 *.suo
+
+/build-msvc/
+/build-host/

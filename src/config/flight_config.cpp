@@ -1,98 +1,134 @@
 #include "config/flight_config.h"
 
-#include <Windows.h>
 #include <algorithm>
-#include <cctype>
-#include <cstdlib>
+#include <charconv>
 #include <cmath>
 #include <string>
+#include <system_error>
 
 namespace superman {
 namespace {
-std::string readString(const std::string& path, const char* section,
-                       const char* key, const char* fallback) {
-    char value[128]{};
-    GetPrivateProfileStringA(section, key, fallback, value,
-                             static_cast<DWORD>(sizeof(value)), path.c_str());
-    return value;
+
+// Используем путь именно к ASI. Текущий каталог GTA и каталог модуля могут различаться.
+// W-варианты WinAPI сохраняют кириллицу в пути к игре.
+std::wstring iniPath(HMODULE module) {
+    if (!module) return {};
+    std::wstring path(32768, L'\0');
+    const DWORD n = GetModuleFileNameW(module, path.data(), static_cast<DWORD>(path.size()));
+    if (n == 0 || n >= path.size()) return {};
+    path.resize(n);
+    const auto i = path.find_last_of(L"/\\");
+    if (i == std::wstring::npos) return {};
+    path.resize(i + 1);
+    return path + L"Superman.ini";
 }
-float readFloat(const std::string& path, const char* section,
-                const char* key, float fallback) {
-    const std::string value = readString(path, section, key, "");
-    if (value.empty()) return fallback;
-    char* end = nullptr;
-    const float parsed = std::strtof(value.c_str(), &end);
-    return (end == value.c_str() || !std::isfinite(parsed)) ? fallback : parsed;
-}
-bool readBool(const std::string& path, const char* section,
-              const char* key, bool fallback) {
-    const std::string v = readString(path, section, key, fallback ? "true" : "false");
-    if (_stricmp(v.c_str(), "true") == 0 || v == "1" || _stricmp(v.c_str(), "yes") == 0) return true;
-    if (_stricmp(v.c_str(), "false") == 0 || v == "0" || _stricmp(v.c_str(), "no") == 0) return false;
-    return fallback;
-}
-int parseKey(std::string value, int fallback) {
-    for (char& c : value) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    if (value.size() == 1) return static_cast<unsigned char>(value[0]);
-    if (value == "SHIFT" || value == "LSHIFT") return VK_SHIFT;
-    if (value == "SPACE") return VK_SPACE;
-    if (value == "CTRL") return VK_CONTROL;
-    if (value == "ALT") return VK_MENU;
-    return fallback;
-}
+
+class Section {
+public:
+    Section(const std::wstring& path, const wchar_t* name) : path_(path), name_(name) {}
+
+    bool flag(const wchar_t* key, bool fallback) const {
+        const auto v = read(key);
+        if (v == "TRUE" || v == "YES" || v == "ON" || v == "1") return true;
+        if (v == "FALSE" || v == "NO" || v == "OFF" || v == "0") return false;
+        return fallback;
+    }
+
+    float number(const wchar_t* key, float fallback, float low, float high) const {
+        const auto s = read(key);
+        if (s.empty()) return fallback;
+        // from_chars не зависит от локали Windows. Отбрасываем NaN, Inf и хвосты "10abc".
+        float v = 0.0f;
+        const auto end = s.data() + s.size();
+        const auto result = std::from_chars(s.data(), end, v);
+        if (result.ec != std::errc{} || result.ptr != end || !std::isfinite(v)) return fallback;
+        return std::clamp(v, low, high);
+    }
+
+    int binding(const wchar_t* key, int fallback) const {
+        const auto v = read(key);
+        if (v.size() == 1 && ((v[0] >= 'A' && v[0] <= 'Z') ||
+            (v[0] >= '0' && v[0] <= '9'))) return v[0];
+        struct Entry { const char* name; int code; };
+        constexpr Entry names[] = {
+            {"SHIFT", VK_SHIFT}, {"LSHIFT", VK_LSHIFT}, {"RSHIFT", VK_RSHIFT},
+            {"ALT", VK_MENU}, {"CTRL", VK_CONTROL}, {"SPACE", VK_SPACE},
+            {"LEFT", VK_LEFT}, {"RIGHT", VK_RIGHT}, {"UP", VK_UP}, {"DOWN", VK_DOWN}
+        };
+        for (auto e : names) if (v == e.name) return e.code;
+        const bool hex = v.compare(0, 2, "0X") == 0;
+        if (hex || (v.size() > 1 && v[0] == 'F')) {
+            int value = 0;
+            const auto end = v.data() + v.size();
+            const auto result = std::from_chars(v.data() + (hex ? 2 : 1), end, value, hex ? 16 : 10);
+            if (result.ec == std::errc{} && result.ptr == end && value > 0) {
+                if (hex && value <= 254) return value;
+                if (!hex && value <= 24) return VK_F1 + value - 1;
+            }
+        }
+        return fallback;
+    }
+
+private:
+    std::string read(const wchar_t* key) const {
+        wchar_t data[128]{};
+        const auto count = GetPrivateProfileStringW(name_, key, L"", data, 128, path_.c_str());
+        if (count >= 127) return {};
+        std::string value;
+        for (wchar_t ch : data) {
+            if (!ch || ch == L';' || ch == L'#') break;
+            if (ch > 127) return {};
+            if (ch >= L'a' && ch <= L'z') ch = static_cast<wchar_t>(ch - L'a' + L'A');
+            value.push_back(static_cast<char>(ch));
+        }
+        value.erase(0, value.find_first_not_of(" \t"));
+        if (!value.empty()) value.erase(value.find_last_not_of(" \t") + 1);
+        return value;
+    }
+    const std::wstring& path_;
+    const wchar_t* name_;
+};
 } // namespace
 
-FlightConfig FlightConfig::load(const std::string& iniPath) {
+FlightConfig FlightConfig::load(HMODULE module) {
     FlightConfig c;
-    c.enabled = readBool(iniPath, "Flight", "Enabled", true);
-    c.toggleKey = parseKey(readString(iniPath, "Flight", "ToggleKey", "H"), 'H');
-    c.forwardKey = parseKey(readString(iniPath, "Flight", "ForwardKey", "W"), 'W');
-    c.backwardKey = parseKey(readString(iniPath, "Flight", "BackwardKey", "S"), 'S');
-    c.leftKey = parseKey(readString(iniPath, "Flight", "LeftKey", "A"), 'A');
-    c.rightKey = parseKey(readString(iniPath, "Flight", "RightKey", "D"), 'D');
-    c.boostKey = parseKey(readString(iniPath, "Flight", "BoostKey", "SHIFT"), VK_SHIFT);
-    c.hoverSpeed = readFloat(iniPath, "Flight", "HoverSpeed", 10.0f);
-    c.boostSpeed = readFloat(iniPath, "Flight", "BoostSpeed", 100.0f);
-    c.superboostSpeed = readFloat(iniPath, "Flight", "SuperboostSpeed", 333.3333f);
-    c.accelerationRate = readFloat(iniPath, "Flight", "AccelerationRate", 3.5f);
-    c.brakingRate = readFloat(iniPath, "Flight", "BrakingRate", 2.2f);
-    c.hoverDragRate = readFloat(iniPath, "Flight", "HoverDrag", 2.8f);
-    c.boostDragRate = readFloat(iniPath, "Flight", "BoostDrag", 1.5f);
-    c.turnRate = readFloat(iniPath, "Flight", "TurnRate", 2.8f);
-    c.takeoffDuration = readFloat(iniPath, "Flight", "TakeoffDuration", 0.28f);
-    c.takeoffImpulse = readFloat(iniPath, "Flight", "TakeoffImpulse", 11.0f);
-
-    // Новое имя параметра задаёт окно в миллисекундах; старый ключ в секундах
-    // оставлен для обратной совместимости с прежними Superman.ini.
-    const float windowMs = readFloat(iniPath, "Flight", "DoubleTapWindowMs", -1.0f);
-    c.superboostDoubleTapWindow = windowMs >= 0.0f
-        ? windowMs / 1000.0f
-        : readFloat(iniPath, "Flight", "DoubleTapWindow", 0.80f);
-
-    c.collisionClearance = readFloat(iniPath, "Flight", "CollisionClearance", 1.85f);
-    c.superboostCollisionRadius = readFloat(iniPath, "Flight", "SuperboostCollisionRadius",
-        readFloat(iniPath, "Flight", "CollisionRadius", 0.65f));
-    c.superboostExitOnRelease = readBool(iniPath, "Flight", "ExitFlightOnSuperboostRelease", false);
-    c.superboostDoubleTap = readBool(iniPath, "Flight", "SuperboostDoubleTap", true);
-    c.superboostFreezeSeconds = readFloat(iniPath, "Flight", "SuperboostFrozenTimeSec", 1.0f);
-    c.cameraShakeEnabled = readBool(iniPath, "Effects", "CameraShakeEnabled", true);
-    c.landingShockwaveEnabled = readBool(iniPath, "Effects", "LandingShockwaveEnabled", true);
-    c.sonicBoomEnabled = readBool(iniPath, "Effects", "SonicBoomEnabled", true);
-
-    c.hoverSpeed = std::max(0.1f, c.hoverSpeed);
-    c.boostSpeed = std::max(c.hoverSpeed, c.boostSpeed);
-    c.superboostSpeed = std::max(c.boostSpeed, c.superboostSpeed);
-    c.accelerationRate = std::clamp(c.accelerationRate, 0.1f, 50.0f);
-    c.brakingRate = std::clamp(c.brakingRate, 0.1f, 50.0f);
-    c.hoverDragRate = std::clamp(c.hoverDragRate, 0.1f, 20.0f);
-    c.boostDragRate = std::clamp(c.boostDragRate, 0.1f, 20.0f);
-    c.turnRate = std::clamp(c.turnRate, 0.1f, 20.0f);
-    c.takeoffDuration = std::clamp(c.takeoffDuration, 0.1f, 1.0f);
-    c.takeoffImpulse = std::max(0.0f, c.takeoffImpulse);
-    c.superboostCollisionRadius = std::clamp(c.superboostCollisionRadius, 0.2f, 1.5f);
-    c.superboostDoubleTapWindow = std::clamp(c.superboostDoubleTapWindow, 0.1f, 2.0f);
-    c.collisionClearance = std::clamp(c.collisionClearance, 0.2f, 10.0f);
-    c.superboostFreezeSeconds = std::clamp(c.superboostFreezeSeconds, 0.0f, 5.0f);
+    const auto path = iniPath(module);
+    if (path.empty()) return c;
+    const Section f(path, L"Flight"), e(path, L"Effects");
+    c.enabled = f.flag(L"Enabled", true) && Section(path, L"General").flag(L"Enabled", true);
+    c.toggleKey = f.binding(L"ToggleKey", c.toggleKey);
+    c.forwardKey = f.binding(L"ForwardKey", c.forwardKey);
+    c.backwardKey = f.binding(L"BackwardKey", c.backwardKey);
+    c.leftKey = f.binding(L"LeftKey", c.leftKey);
+    c.rightKey = f.binding(L"RightKey", c.rightKey);
+    c.boostKey = f.binding(L"BoostKey", c.boostKey);
+    c.superboostDoubleTap = f.flag(L"SuperboostDoubleTap", true);
+    c.superboostExitOnRelease = f.flag(L"ExitFlightOnSuperboostRelease", true);
+    c.superboostFreezeSeconds = f.number(L"SuperboostFrozenTimeSec", 1.0f, 0.0f, 3600.0f);
+    const float legacySeconds = f.number(L"DoubleTapWindow", 0.8f, 0.1f, 2.0f);
+    c.doubleTapWindowMs = static_cast<DWORD>(std::lround(
+        f.number(L"DoubleTapWindowMs", legacySeconds * 1000.0f, 100.0f, 2000.0f)));
+    c.hoverSpeed = f.number(L"HoverSpeed", 10.0f, 0.1f, 100.0f);
+    c.boostSpeed = std::max(c.hoverSpeed, f.number(L"BoostSpeed", 100.0f, 0.1f, 300.0f));
+    c.superboostSpeed = std::max(c.boostSpeed, f.number(L"SuperboostSpeed", 333.3333f, 0.1f, 600.0f));
+    c.accelerationRate = f.number(L"AccelerationRate", 3.5f, 0.1f, 50.0f);
+    c.brakingRate = f.number(L"BrakingRate", 2.2f, 0.1f, 50.0f);
+    c.turnRate = f.number(L"TurnRate", 2.8f, 0.1f, 20.0f);
+    c.hoverDragRate = f.number(L"HoverDrag", 2.8f, 0.1f, 20.0f);
+    c.boostDragRate = f.number(L"BoostDrag", 1.5f, 0.1f, 20.0f);
+    c.takeoffDuration = f.number(L"TakeoffDuration", 0.28f, 0.05f, 2.0f);
+    c.takeoffImpulse = f.number(L"TakeoffImpulse", 11.0f, 0.1f, 50.0f);
+    const float legacyRadius = f.number(L"CollisionRadius", 0.65f, 0.2f, 1.5f);
+    c.superboostCollisionRadius = f.number(L"SuperboostCollisionRadius", legacyRadius, 0.2f, 1.5f);
+    c.collisionClearance = std::max(c.superboostCollisionRadius,
+        f.number(L"CollisionClearance", 1.85f, 0.2f, 10.0f));
+    c.cameraShakeEnabled = e.flag(L"CameraShakeEnabled", true);
+    c.landingShockwaveEnabled = e.flag(L"LandingShockwaveEnabled", true);
+    c.sonicBoomEnabled = e.flag(L"SonicBoomEnabled", true);
+    c.windEnabled = e.flag(L"WindEnabled", true);
+    c.airTrailEnabled = e.flag(L"AirTrailEnabled", true);
+    c.dynamicFovEnabled = e.flag(L"DynamicFovEnabled", true);
+    c.fovGain = e.number(L"FovGain", 12.0f, 0.0f, 30.0f);
     return c;
 }
 } // namespace superman

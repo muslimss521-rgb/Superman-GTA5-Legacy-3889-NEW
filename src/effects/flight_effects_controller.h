@@ -1,29 +1,36 @@
 #pragma once
-#include "types.h"
+
+#include <array>
 #include "flight/flight_controller.h"
 
 namespace superman {
 class FlightEffectsController {
 public:
-    void initialize(bool cameraShake, bool landingShockwave, bool sonicBoom) noexcept;
-    void update(Ped player, FlightState state, float speed);
-    void onSonicBoom(Ped player);
-    void onTakeoff(Ped player);
-    void onLanding(Ped player);
+    void initialize(const FlightConfig& config);
+    void update(const FlightFrame& frame);
     void shutdown() noexcept;
 private:
-    bool enabled_=true;
-    bool cameraShakeEnabled_=true;
-    bool landingShockwaveEnabled_=true;
-    bool sonicBoomEnabled_=true;
-    FlightState previousState_=FlightState::Grounded;
-    bool ptfxRequested_=false;
-    int airTrailFx_=-1;
-    bool takeoffDustPending_=false;
-    bool sonicFlashPending_=false;
-    bool landingDustPending_=false;
-    Vector3 pendingTakeoffPosition_{};
-    Vector3 pendingSonicPosition_{};
-    Vector3 pendingLandingPosition_{};
+    enum class Shake { Off, Lift, Dive, Impact };
+    struct Burst {
+        const char* name = nullptr;
+        Vector3 position{};
+        float scale = 0.0f, ttl = 0.0f;
+    };
+    FlightConfig config_{};
+    std::array<Burst, 3> bursts_{};
+    std::array<Entity, 4096> entities_{};
+    bool requested_ = false, ownsShake_ = false;
+    int wind_ = -1;
+    Any trail_ = 0;
+    float windDelay_ = 0.0f, trailDelay_ = 0.0f;
+    Cam camera_ = 0;
+    float fovOffset_ = 0.0f, impactTime_ = 0.0f;
+    Shake shake_ = Shake::Off;
+    void updateFov(const FlightFrame& frame, float ratio);
+    void releaseCamera() noexcept;
+    void setShake(Shake kind, float intensity);
+    void updateWind(bool fast, float dt);
+    void updateParticles(const FlightFrame& frame, float ratio);
+    void shockwave(Ped player, const Vector3& center);
 };
-}
+} // namespace superman
