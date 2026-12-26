@@ -22,5 +22,6 @@ private:
     bool hasCurrentAnimation_ = false;
     std::uint64_t animationAttemptStartedMs_ = 0;
     float superboostFreezeSeconds_ = 1.0f;
+    bool fallbackToBoost_ = false;
 };
 }
