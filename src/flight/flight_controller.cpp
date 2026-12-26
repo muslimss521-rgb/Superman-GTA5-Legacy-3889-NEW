@@ -256,6 +256,10 @@ bool FlightController::updateSuperboostSweep(Ped ped, const Vec3& displacement, 
             landingPending_ = true;
             ENTITY::SET_ENTITY_HAS_GRAVITY(ped, TRUE);
             PED::SET_PED_CAN_RAGDOLL(ped, TRUE);
+            const Vector3 landingRotation = ENTITY::GET_ENTITY_ROTATION(ped, 2);
+            ENTITY::SET_ENTITY_ROTATION(ped, 0.0f, 0.0f, landingRotation.z, 2, TRUE);
+            bodyPitch_ = 0.0f;
+            bodyRoll_ = 0.0f;
         } else {
             // Стена: безопасная остановка перед препятствием и возврат в Hover.
             state_ = FlightState::Hover;
@@ -320,7 +324,6 @@ void FlightController::update(float deltaSeconds) {
             shiftTapPrimed_ && lastShiftTapMs_ != 0 && now - lastShiftTapMs_ <= window;
         if (secondTap) {
             superboostLatched_ = true;
-            sonicBoomPending_ = true; // Один импульс при переходе в Superboost.
             shiftTapPrimed_ = false;
         } else {
             shiftTapPrimed_ = forwardKey;
@@ -389,6 +392,12 @@ void FlightController::update(float deltaSeconds) {
         state_ = FlightState::Braking;
     } else {
         state_ = FlightState::Hover;
+    }
+
+    // Sonic Boom запускается именно при фактическом входе в Superboost,
+    // а не просто при нажатии второго Shift во время Takeoff/другой фазы.
+    if (state_ == FlightState::Superboost && stateBeforeInput != FlightState::Superboost) {
+        sonicBoomPending_ = true;
     }
 
     // При входе в Braking фиксируем профиль затухания по состоянию,
@@ -503,6 +512,7 @@ void FlightController::update(float deltaSeconds) {
         PED::SET_PED_CAN_RAGDOLL(ped, TRUE);
         bodyPitch_ = 0.0f;
         bodyRoll_ = 0.0f;
+        ENTITY::SET_ENTITY_ROTATION(ped, 0.0f, 0.0f, bodyYaw_, 2, TRUE);
     }
 
     if (state_ == FlightState::Braking && speed_ < 0.6f) {
