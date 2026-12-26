@@ -28,49 +28,21 @@ bool keyDown(int key) noexcept {
     return (GetAsyncKeyState(key) & 0x8000) != 0;
 }
 
-// A swept capsule checks the player's body volume, not just a thin center line.
-// Shape tests are asynchronous: Pending must never be treated as a clear path.
-enum class SweepResult { Clear, Hit, Pending };
-
-SweepResult sweepPlayerPath(
+// Start an asynchronous capsule sweep around the player's body.
+// Its handle is polled on the following game tick before any movement is applied.
+int startPlayerSweep(
     const Vector3& from,
     const Vector3& to,
-    Entity ignoredEntity,
-    Vector3& hitPosition
+    Entity ignoredEntity
 ) noexcept {
     constexpr std::uint64_t kStartShapeTestCapsule = 0x28579D1B8F8AAC80;
-    constexpr std::uint64_t kGetShapeTestResult = 0x3D87450E15D98694;
-
-    const int handle = invoke<int>(
+    return invoke<int>(
         kStartShapeTestCapsule,
         from.x, from.y, from.z + 0.9f,
         to.x, to.y, to.z + 0.9f,
         0.45f, 511, ignoredEntity, 7
     );
-    if (handle == 0) {
-        return SweepResult::Pending;
-    }
-
-    for (int attempt = 0; attempt < 8; ++attempt) {
-        BOOL didHit = FALSE;
-        Vector3 surfaceNormal{};
-        Entity hitEntity = 0;
-        const int result = invoke<int>(
-            kGetShapeTestResult,
-            handle, &didHit, &hitPosition, &surfaceNormal, &hitEntity
-        );
-
-        if (result == 2) {
-            return didHit != FALSE ? SweepResult::Hit : SweepResult::Clear;
-        }
-        if (result == 0) {
-            return SweepResult::Pending;
-        }
-    }
-
-    return SweepResult::Pending;
 }
-
 } // namespace
 
 void FlightController::enable() {
@@ -276,54 +248,95 @@ void FlightController::update(float deltaSeconds) {
     ENTITY::SET_ENTITY_HEADING(player, cameraRotation.z);
 
     if (state_ == FlightState::Superboost) {
-        // Move the full 333 m/s distance only after a completed swept-capsule
-        // test. No physics velocity + extra teleport: that combination tunneled
-        // through geometry when the asynchronous LOS probe was still pending.
+        // Keep the full target speed, but apply each movement segment only after
+        // GTA completes a swept capsule test on the next tick.
         ENTITY::SET_ENTITY_VELOCITY(player, 0.0f, 0.0f, 0.0f);
+
+        if (pendingSuperboostShapeTest_ != 0) {
+            constexpr std::uint64_t kGetShapeTestResult = 0x3D87450E15D98694;
+            BOOL didHit = FALSE;
+            Vector3 surfaceNormal{};
+            Entity hitEntity = 0;
+            const int result = invoke<int>(
+                kGetShapeTestResult,
+                pendingSuperboostShapeTest_,
+                &didHit,
+                &surfaceNormal, // output position is supplied below
+                &surfaceNormal,
+                &hitEntity
+            );
+            (void)result;
+        }
 
         const float dt = (deltaSeconds > 0.0f)
             ? (deltaSeconds < kMaxMovementDeltaSeconds
                 ? deltaSeconds : kMaxMovementDeltaSeconds)
             : 0.0f;
         const float distance = speed * dt;
-        if (distance > 0.0f) {
+
+        if (pendingSuperboostShapeTest_ != 0) {
+            constexpr std::uint64_t kGetShapeTestResult = 0x3D87450E15D98694;
+            BOOL didHit = FALSE;
+            Vector3 hitPosition{};
+            Vector3 surfaceNormal{};
+            Entity hitEntity = 0;
+            const int result = invoke<int>(
+                kGetShapeTestResult,
+                pendingSuperboostShapeTest_,
+                &didHit,
+                &hitPosition,
+                &surfaceNormal,
+                &hitEntity
+            );
+
+            if (result == 2) {
+                if (didHit != FALSE) {
+                    const float dx = hitPosition.x - pendingSuperboostStart_.x;
+                    const float dy = hitPosition.y - pendingSuperboostStart_.y;
+                    const float dz = hitPosition.z - pendingSuperboostStart_.z;
+                    const float hitDistance = std::sqrt(dx * dx + dy * dy + dz * dz);
+                    const float safeDistance = (hitDistance > kCollisionClearance)
+                        ? (hitDistance - kCollisionClearance) : 0.0f;
+                    ENTITY::SET_ENTITY_COORDS_NO_OFFSET(
+                        player,
+                        pendingSuperboostStart_.x + directionX * safeDistance,
+                        pendingSuperboostStart_.y + directionY * safeDistance,
+                        pendingSuperboostStart_.z + directionZ * safeDistance,
+                        FALSE, FALSE, FALSE
+                    );
+                } else {
+                    ENTITY::SET_ENTITY_COORDS_NO_OFFSET(
+                        player,
+                        pendingSuperboostTarget_.x,
+                        pendingSuperboostTarget_.y,
+                        pendingSuperboostTarget_.z,
+                        FALSE, FALSE, FALSE
+                    );
+                }
+                pendingSuperboostShapeTest_ = 0;
+            } else if (result == 0) {
+                // Invalidated test: discard it and retry from the current position.
+                pendingSuperboostShapeTest_ = 0;
+            }
+            // result == 1 means still pending; do not start another segment.
+        }
+
+        if (pendingSuperboostShapeTest_ == 0 && distance > 0.0f) {
             const Vector3 current = ENTITY::GET_ENTITY_COORDS(player, TRUE);
-            const Vector3 target{
+            pendingSuperboostStart_ = current;
+            pendingSuperboostTarget_ = Vector3{
                 current.x + directionX * distance,
                 current.y + directionY * distance,
                 current.z + directionZ * distance
             };
-
-            Vector3 hitPosition{};
-            const SweepResult sweep = sweepPlayerPath(
-                current, target, player, hitPosition
+            pendingSuperboostShapeTest_ = startPlayerSweep(
+                pendingSuperboostStart_,
+                pendingSuperboostTarget_,
+                player
             );
-
-            if (sweep == SweepResult::Clear) {
-                ENTITY::SET_ENTITY_COORDS_NO_OFFSET(
-                    player, target.x, target.y, target.z,
-                    FALSE, FALSE, FALSE
-                );
-            } else if (sweep == SweepResult::Hit) {
-                const float dx = hitPosition.x - current.x;
-                const float dy = hitPosition.y - current.y;
-                const float dz = hitPosition.z - current.z;
-                const float hitDistance = std::sqrt(dx * dx + dy * dy + dz * dz);
-                const float safeDistance = (hitDistance > kCollisionClearance)
-                    ? (hitDistance - kCollisionClearance) : 0.0f;
-
-                ENTITY::SET_ENTITY_COORDS_NO_OFFSET(
-                    player,
-                    current.x + directionX * safeDistance,
-                    current.y + directionY * safeDistance,
-                    current.z + directionZ * safeDistance,
-                    FALSE, FALSE, FALSE
-                );
-            }
-            // Pending/invalid shape test: freeze this frame rather than
-            // assuming the path is clear and teleporting through an obstacle.
         }
     } else {
+        pendingSuperboostShapeTest_ = 0;
         ENTITY::SET_ENTITY_VELOCITY(
             player,
             directionX * speed,
