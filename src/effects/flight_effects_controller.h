@@ -8,6 +8,7 @@ public:
     void initialize(bool enabled) noexcept { enabled_=enabled; }
     void update(Ped player, FlightState state, float speed);
     void onSonicBoom(Ped player);
+    void onTakeoff(Ped player);
     void onLanding(Ped player);
     void shutdown() noexcept;
 private:
