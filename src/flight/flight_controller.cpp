@@ -16,7 +16,6 @@ constexpr int kShiftKey = VK_SHIFT;
 constexpr float kHoverSpeed = 10.0f;
 constexpr float kBoostSpeed = 100.0f;
 constexpr float kSuperboostSpeed = 333.3333f;
-constexpr float kMaxPhysicsFlightSpeed = 120.0f;
 constexpr float kCollisionClearance = 1.0f;
 constexpr float kMaxMovementDeltaSeconds = 0.05f;
 constexpr float kLandingTouchHeight = 0.65f;
