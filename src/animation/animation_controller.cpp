@@ -19,7 +19,9 @@ struct AnimationEntry {
 
 AnimationEntry animationForState(FlightState state) noexcept {
     switch (state) {
+    case FlightState::Takeoff:
     case FlightState::Hover:
+    case FlightState::Braking:
         return {"gtaxdev@hover_anim", "hover_anim"};
     case FlightState::Boost:
         return {kBoostDictionary, kBoostClip};
@@ -138,12 +140,21 @@ void AnimationController::update(Ped player, FlightState state, bool flying) {
     char* clipPtr = const_cast<char*>(currentClip_);
 
     if (!STREAMING::HAS_ANIM_DICT_LOADED(dictPtr)) {
-        // Superboost dictionary is streamed from the installed gtaxdev@anim DLC:
-        // mods/update/x64/dlcpacks/gtaxdev@anim/dlc.rpf/x64/anim/ingame/clip_anim@.rpf
-        // Dictionary/clip: gtaxdev@superboost_anim / superboost_anim.
-        // Do not silently substitute the regular boost animation.
         STREAMING::REQUEST_ANIM_DICT(dictPtr);
-        return;
+        // Keep the character out of T-pose while the dedicated Superboost YCD streams.
+        if (state == FlightState::Superboost) {
+            STREAMING::REQUEST_ANIM_DICT(kBoostDictionary);
+            if (STREAMING::HAS_ANIM_DICT_LOADED(kBoostDictionary)) {
+                currentDictionary_ = kBoostDictionary;
+                currentClip_ = kBoostClip;
+                dictPtr = currentDictionary_;
+                clipPtr = currentClip_;
+            } else {
+                return;
+            }
+        } else {
+            return;
+        }
     }
 
     if (ENTITY::IS_ENTITY_PLAYING_ANIM(player, dictPtr, clipPtr, 3)) {
