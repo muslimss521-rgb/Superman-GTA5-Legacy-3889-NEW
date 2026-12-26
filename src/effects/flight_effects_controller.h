@@ -15,5 +15,6 @@ private:
     bool enabled_=true;
     FlightState previousState_=FlightState::Grounded;
     bool ptfxRequested_=false;
+    int airTrailFx_=-1;
 };
 }
