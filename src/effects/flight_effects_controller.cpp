@@ -46,11 +46,20 @@ void FlightEffectsController::update(Ped player, FlightState state, float speed)
         CAM::STOP_GAMEPLAY_CAM_SHAKING(TRUE);
         CAM::SET_GAMEPLAY_CAM_FOV(kNormalFov);
     }
-    if (state==FlightState::Superboost && previousState_!=FlightState::Superboost &&
-        previousState_==FlightState::Boost) onSonicBoom(player);
+    if (state==FlightState::Takeoff && previousState_!=FlightState::Takeoff) onTakeoff(player);
     previousState_=state;
 }
 
+void FlightEffectsController::onTakeoff(Ped player) {
+    if (!enabled_ || !player || !ENTITY::DOES_ENTITY_EXIST(player)) return;
+    const Vector3 p=ENTITY::GET_ENTITY_COORDS(player,TRUE);
+    requestCorePtfx(ptfxRequested_);
+    if (GRAPHICS::HAS_NAMED_PTFX_ASSET_LOADED("core")) {
+        GRAPHICS::USE_PARTICLE_FX_ASSET("core");
+        GRAPHICS::START_PARTICLE_FX_NON_LOOPED_AT_COORD(
+            "ent_dst_dust",p.x,p.y,p.z-0.8f,0.0f,0.0f,0.0f,0.9f,FALSE,FALSE,FALSE);
+    }
+}
 void FlightEffectsController::onSonicBoom(Ped player) {
     if (!enabled_) return;
     AUDIO::PLAY_SOUND_FRONTEND(-1,"5_SEC_WARNING","HUD_MINI_GAME_SOUNDSET",TRUE);
