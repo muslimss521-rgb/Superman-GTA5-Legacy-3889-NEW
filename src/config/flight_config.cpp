@@ -59,9 +59,12 @@ FlightConfig FlightConfig::load(const std::string& iniPath) {
     c.superboostDoubleTapWindow = readFloat(iniPath, "Flight", "DoubleTapWindow", 0.80f);
     c.collisionClearance = readFloat(iniPath, "Flight", "CollisionClearance", 1.85f);
     c.superboostCollisionRadius = readFloat(iniPath, "Flight", "CollisionRadius", 0.65f);
-    c.superboostExitOnRelease = readBool(iniPath, "Flight", "SuperboostExitOnRelease", false);
+    c.superboostExitOnRelease = readBool(iniPath, "Flight", "ExitFlightOnSuperboostRelease", false);
+    c.superboostDoubleTap = readBool(iniPath, "Flight", "SuperboostDoubleTap", true);
     c.superboostFreezeSeconds = readFloat(iniPath, "Flight", "SuperboostFreezeSeconds", 1.0f);
-    c.effectsEnabled = readBool(iniPath, "Flight", "EffectsEnabled", true);
+    c.cameraShakeEnabled = readBool(iniPath, "Effects", "CameraShakeEnabled", true);
+    c.landingShockwaveEnabled = readBool(iniPath, "Effects", "LandingShockwaveEnabled", true);
+    c.sonicBoomEnabled = readBool(iniPath, "Effects", "SonicBoomEnabled", true);
 
     c.hoverSpeed = std::max(0.1f, c.hoverSpeed);
     c.boostSpeed = std::max(c.hoverSpeed, c.boostSpeed);
@@ -69,6 +72,7 @@ FlightConfig FlightConfig::load(const std::string& iniPath) {
     c.accelerationRate = std::max(0.1f, c.accelerationRate);
     c.brakingRate = std::max(0.1f, c.brakingRate);
     c.takeoffDuration = std::clamp(c.takeoffDuration, 0.1f, 1.0f);
+    c.takeoffImpulse = std::max(0.0f, c.takeoffImpulse);
     c.superboostCollisionRadius = std::clamp(c.superboostCollisionRadius, 0.2f, 1.5f);
     return c;
 }
