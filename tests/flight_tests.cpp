@@ -30,6 +30,8 @@ struct Probe {
     bool vision = false, consumed = false;
 };
 struct Fake {
+    bool invincible = false, frozen = false;
+    int flames = 0, engineOff = 0;
     bool keys[256]{};
     bool jumping = false;
     bool resetOnTurn = false, resetOnPose = false;
@@ -132,6 +134,11 @@ void nativePush64(UINT64 v) { args.at(nArgs++) = v; }
 PUINT64 nativeCall() {
     std::memset(answer, 0, sizeof(answer));
     switch (hash) {
+    case 0xB721981B2B939E07ULL: return ret(int(sim.invincible));
+    case 0x239528EACDC3E7DEULL: sim.invincible = num(1) != 0; break;
+    case 0xFCDFF7B72D23A1ACULL: return ret(int(!hv.blockedWave));
+    case 0x428CA6DBD1094446ULL: CHECK(num(0)!=sim.player); sim.frozen = num(1)!=0; break;
+    case 0x2497C4717C8B881EULL: CHECK(!num(1)); ++sim.engineOff; break;
     case 0xD80958FC74E988A6ULL: /* PLAYER_PED_ID */ return ret(sim.player);
     case 0x9F47B058362C84B5ULL: /* GET_ENTITY_MODEL */
         if (hv.active && num(0) != sim.player) {
@@ -261,6 +268,7 @@ PUINT64 nativeCall() {
         CHECK(sim.core && sim.activated); sim.activated = false;
         if (str(0) == "ent_dst_concrete_large") ++sim.dust;
         else if (str(0) == "ent_dst_dust") ++sim.takeoffDust;
+        else if (str(0) == "ent_sht_flame") ++sim.flames;
         else ++sim.flashes;
         sim.order += 'P'; break;
     case 0x1AE42C1660FD6517ULL: /* START_PARTICLE_FX_LOOPED_ON_ENTITY */
@@ -480,7 +488,7 @@ void configTest() {
                   {L"Flight.ExitFlightOnSuperboostRelease", L"off"},
                   {L"Flight.DoubleTapWindowMs", L"12000"}, {L"Effects.WindEnabled", L"no"}};
     const auto c = FlightConfig::load(&sim);
-    CHECK(c.hoverSpeed == 10 && c.boostSpeed == 100 && c.superboostSpeed == 100);
+    CHECK(c.hoverSpeed == 15 && c.boostSpeed == 100 && c.superboostSpeed == 100);
     CHECK(c.doubleTapWindowMs == 2000 && !c.windEnabled);
     CHECK(c.toggleKey == VK_F1 + 11 && c.boostKey == VK_RSHIFT && c.superboostFreezeSeconds == 0);
     sim.values.clear();
@@ -509,11 +517,11 @@ void movementTest() {
     }
     sim.keys['D'] = true;
     for (int i = 0; i < 150; ++i) s.tick();
-    CHECK(near(sim.velocity.x, 10.0f, 0.01f) && sim.velocity.y == 0);
+    CHECK(near(sim.velocity.x, 15.0f, 0.01f) && sim.velocity.y == 0);
     CHECK(sim.rotation.y > 0 && sim.rotation.y <= 22);
     sim.keys['W'] = true;
     for (int i = 0; i < 200; ++i) s.tick();
-    CHECK(near(s.frame.speed, 10.0f, 0.01f) && near(sim.velocity.x, sim.velocity.y, 0.01f));
+    CHECK(near(s.frame.speed, 15.0f, 0.01f) && near(sim.velocity.x, sim.velocity.y, 0.01f));
     sim.keys['D'] = sim.keys['W'] = false;
     CHECK(s.tick().state == S::Braking && s.frame.speed > 9.0f);
     for (int i = 0; i < 150; ++i) s.tick();
@@ -539,8 +547,8 @@ void movementTest() {
     for (int i = 0; i < 120; ++i) a.tick();
     CHECK(sim.velocity.z < -99.0f);
     sim.height = 1.2f;
-    CHECK(a.tick().state == S::Landing && sim.gravity && sim.ragdoll);
-    CHECK(a.tick().state == S::Grounded);
+    CHECK(a.tick().state == S::Boost && !sim.gravity && !sim.ragdoll);
+    CHECK(sim.velocity.z > -2.f);
 }
 
 void ratesTest() {
@@ -550,7 +558,7 @@ void ratesTest() {
         s.start();
         sim.keys['W'] = true;
         for (int i = 0; i < fps; ++i) s.tick(dt);
-        const float speed = 10.0f * (1.0f - std::exp(-3.5f));
+        const float speed = 15.0f * (1.0f - std::exp(-3.5f));
         CHECK(near(s.frame.speed, speed));
         sim.keys['W'] = false;
         for (int i = 0; i < fps; ++i) s.tick(dt);
@@ -597,7 +605,7 @@ void inputTest() {
         sim.keys[VK_SHIFT] = false;
         for (int i=0; i<fps*4; ++i)
             CHECK(s.tick(1.f/fps).state == S::Hover && !sim.gravity && !sim.ragdoll);
-        CHECK(near(s.frame.speed,10.f,.05f));
+        CHECK(near(s.frame.speed,15.f,.05f));
     }
     {
         Scenario s;
@@ -632,7 +640,7 @@ void inputTest() {
             CHECK(b.frame.state == S::Hover);
             if (released == 2) {
                 for (int i=0;i<90;++i) b.tick();
-                CHECK(near(b.frame.speed,10.f,.05f));
+                CHECK(near(b.frame.speed,15.f,.05f));
             } else CHECK(near(b.frame.speed,0.f));
             sim.keys['W'] = sim.keys[VK_SHIFT] = false;
             sim.duckEdge = true;
@@ -652,11 +660,11 @@ void stickTest() {
         CHECK(s.tick().speed == 0.f);
         sim.stickY = -.5f;
         for (int i=0; i<fps*2; ++i) s.tick(1.f/fps);
-        CHECK(near(sim.velocity.y,5.f,.01f));
+        CHECK(near(sim.velocity.y,7.5f,.01f));
         sim.stickY = -1.f;
         sim.stickX = 1.f;
         for (int i=0; i<fps*2; ++i) s.tick(1.f/fps);
-        CHECK(sim.velocity.y > 7 && sim.velocity.x > 7 && s.frame.speed <= 10.001f);
+        CHECK(sim.velocity.y > 7 && sim.velocity.x > 7 && s.frame.speed <= 15.001f);
         sim.stickX = sim.stickY = 0;
         sim.up = sim.sprint = true;
         CHECK(s.tick().state == S::Boost);
@@ -753,14 +761,14 @@ void motionAuditTest() {
     }
 }
 void shortMovementTest() {
-    // Семь кадров при dt=0.0321 дают 5.45 м/с при разгоне с места.
+    // Семь кадров при dt=0.0321 дают 8.17 м/с при разгоне с места.
     for (int direction : {-1,1}) {
         Scenario s;
         s.start();
         sim.stuck = true;
         sim.stickY = -float(direction);
         for (int i=0; i<7; ++i) s.tick(.0321f);
-        CHECK(near(s.frame.speed,5.45f,.02f));
+        CHECK(near(s.frame.speed,8.17f,.02f));
         CHECK(s.frame.forward == float(direction));
         CHECK(sim.position.y*direction > .1f && s.frame.horizontal > 0);
         const float y = sim.position.y;
@@ -916,7 +924,12 @@ void manualLandingTest() {
     for (int phase = 0; phase < 4; ++phase) {
         Scenario s;
         if (phase == 0) { sim.air = false; s.start(); }
-        if (phase == 1) s.boost();
+        if (phase == 1) {
+            s.boost();
+            sim.duckEdge = true;
+            CHECK(s.tick().state == S::Boost && !s.frame.landingRequested);
+            continue;
+        }
         if (phase == 2) { s.boost(); sim.keys['W'] = false; s.tick(); }
         if (phase == 3) {
             s.super();
@@ -942,8 +955,8 @@ void manualLandingTest() {
         sim.height = 150.f;
         sim.duckEdge = true;
         dive.tick();
-        CHECK(near(initial,dive.frame.speed));
         if (fast) {
+            CHECK(near(initial,dive.frame.speed));
             const float z = sim.position.z;
             dive.tick();
             CHECK(near(z-sim.position.z,initial*.02f,.01f));
@@ -953,8 +966,13 @@ void manualLandingTest() {
             sim.height = 2.55f;
             CHECK(dive.tick().state == S::Braking && sim.velocity.z < 0.f);
             sim.height = 1.f;
-            CHECK(dive.tick().state == S::Landing && sim.gravity);
-        } else CHECK(near(-sim.velocity.z,initial));
+            AnimationController pose;
+            pose.initialize({});
+            pose.update(dive.frame);
+            CHECK(dive.tick().state == S::Landing && sim.gravity && dive.frame.superLanding);
+            pose.update(dive.frame);
+            CHECK(sim.clip == "enter" && sim.flags == 0 && sim.legIK);
+        } else CHECK(dive.frame.state == S::Boost && !dive.frame.landingRequested && dive.frame.speed >= initial);
     }
     Scenario interrupted;
     interrupted.start();

@@ -88,6 +88,11 @@ void Runtime::activate() {
 #endif
     const ini::Section protection(path,L"Protection");
     const bool protect = protection.flag(L"Enabled",true);
+    invincible_ = protect && protection.flag(L"Invincible",true);
+    gustConfig_.mission = vision.mission;
+    gustConfig_.group = vision.group;
+    lastGust_ = (GetAsyncKeyState('T') & 0x8000) != 0;
+    gustDelay_ = 0;
     suppressBlast_ = protect && protection.flag(L"ExplosionRagdoll",true);
     protectionMask_ = protect ?
         (protection.flag(L"Bullets",false) ? 1u : 0u) |
@@ -100,6 +105,39 @@ void Runtime::activate() {
     effects_.initialize(config,module);
     initialized_ = true;
     heat_.initialize(std::move(vision), config.enabled);
+}
+
+void Runtime::powers(float dt) {
+    const bool key = (GetAsyncKeyState('T') & 0x8000) != 0;
+    const bool pressed = key && !lastGust_;
+    lastGust_ = key;
+    gustDelay_ = std::max(0.f,gustDelay_-dt);
+    const auto player = PLAYER::PLAYER_ID();
+    const Ped ped = PLAYER::PLAYER_PED_ID();
+    const bool valid = !NETWORK::NETWORK_IS_GAME_IN_PROGRESS() &&
+        !STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() && !CUTSCENE::IS_CUTSCENE_ACTIVE() &&
+        ped && ENTITY::DOES_ENTITY_EXIST(ped) && !ENTITY::IS_ENTITY_DEAD(ped);
+    // Если защиту включил другой скрипт до нас, при F10 её не снимаем.
+    if (valid && invincible_) {
+        if (!PLAYER::GET_PLAYER_INVINCIBLE(player)) {
+            PLAYER::SET_PLAYER_INVINCIBLE(player,TRUE);
+            granted_ = true;
+        }
+    } else if (granted_) {
+        PLAYER::SET_PLAYER_INVINCIBLE(player,FALSE);
+        granted_ = false;
+    }
+    if (!valid || !key || UI::IS_PAUSE_MENU_ACTIVE() || !PLAYER::IS_PLAYER_CONTROL_ON(player) ||
+        PED::IS_PED_IN_ANY_VEHICLE(ped,TRUE)) return;
+    DWORD process = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(),&process);
+    if (process != GetCurrentProcessId()) return;
+    CONTROLS::DISABLE_CONTROL_ACTION(0,245,TRUE);
+    heat::Camera camera{};
+    if (pressed && gustDelay_ <= 0 && heat::cameraPose(camera)) {
+        heat::Hits::gust(gustConfig_,ped,camera.forward);
+        gustDelay_ = .45f;
+    }
 }
 
 void Runtime::update() {
@@ -129,10 +167,11 @@ void Runtime::update() {
     // кадр, включая результаты коллизий, Landing и одноразовый переход на сверхзвук.
     const float elapsed = GAMEPLAY::GET_FRAME_TIME();
     const float dt = std::isfinite(elapsed) ? std::clamp(elapsed,0.f,.1f) : 0.f;
+    powers(dt);
     FlightFrame frame = flight_.update(dt, heat_.aiming());
     // Включаем до обработки попаданий и ударной волны, в том числе для Blast.
     updateProtection(frame.active() || frame.state == FlightState::Landing ||
-                     heat_.aiming() || heat_.phase() == heat::Phase::Burst, dt);
+                     heat_.aiming(), dt);
     if (frame.command > .5f) frame.afterProtection = flight_.readHorizontal();
     animation_.update(frame);
     if (frame.command > .5f) frame.afterPose = flight_.readHorizontal();
@@ -152,6 +191,8 @@ void Runtime::shutdown() noexcept {
 void Runtime::deactivate() noexcept {
     if (!initialized_) return;
     releaseProtection();
+    if (granted_) PLAYER::SET_PLAYER_INVINCIBLE(PLAYER::PLAYER_ID(),FALSE);
+    granted_ = false;
     heat_.shutdown();
     effects_.shutdown();
     animation_.shutdown();

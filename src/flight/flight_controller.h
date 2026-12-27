@@ -24,6 +24,7 @@ struct FlightFrame {
     float afterTurn = -1.f, afterProtection = -1.f, afterPose = -1.f, endSpeed = -1.f;
     bool retried = false;
 
+    bool superLanding = false;
     bool active() const noexcept {
         return state != FlightState::Grounded && state != FlightState::Landing;
     }
@@ -109,7 +110,7 @@ private:
     std::array<int, 12> retired_{};
     float floorTime_ = 0.0f;
     bool floorApproach_ = false;
-    bool manualDescent_ = false, suspended_ = false;
+    bool superDescent_ = false, manualDescent_ = false, suspended_ = false;
 
     Input sample();
     void enable(Ped ped, float cameraYaw, bool groundJump);

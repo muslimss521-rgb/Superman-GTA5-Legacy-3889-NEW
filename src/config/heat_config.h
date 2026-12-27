@@ -7,7 +7,8 @@
 
 namespace superman::heat {
 using flight_detail::Vec3;
-enum class Mode { Laser, Slice, Blast };
+enum class Mode { Laser, Slice, Blast, Freeze, Electric };
+inline bool sustained(Mode m) { return m == Mode::Laser || m == Mode::Freeze || m == Mode::Electric; }
 enum class Phase { Idle, Selecting, Warmup, Firing, Sweeping, Burst, Recovery };
 enum class Cue { Start, Laser, Slice, Blast };
 
@@ -23,14 +24,14 @@ struct Sound { std::string name, set; };
 struct Config {
     bool enabled = true, unlimited = true, visuals = true, audio = false, hud = true;
     bool boost = true, superboost = true, group = true, mission = true, debug = false;
-    std::array<int,3> shortcuts{'1','2','3'};
+    std::array<int,5> shortcuts{'1','2','3','4','5'};
     int fire = 'R', select = 'E', glow = 'G';
     float scale = 1, age = .12f;
     Mode mode = Mode::Laser;
     struct Laser {
         float range = 180, warmup = .07f, fade = .1f, width = .014f, tick = .05f;
         float start = 180, peak = 360, heat = .75f, engine = 240;
-        bool ignite = true, explode = false;
+        bool ignite = false, explode = false;
         float fireAfter = .45f, explodeAfter = 2.5f;
     } laser;
     struct Slice {
@@ -44,7 +45,7 @@ struct Config {
         float width = .015f, damage = 450, engine = 350, impulse = 6;
     } slice;
     struct Blast {
-        float range = 220, burst = .16f, recovery = .9f;
+        float range = 220, burst = .20f, recovery = .9f;
         float width = .045f, damageMin = 300, damageMax = 1100, engineMin = 350, engineMax = 1400;
         float radiusMin = 2, radiusMax = 6, areaMin = 100, areaMax = 450, impulseMin = 8, impulseMax = 28;
         int targets = 12;

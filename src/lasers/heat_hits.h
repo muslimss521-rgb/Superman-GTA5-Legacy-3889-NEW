@@ -8,9 +8,11 @@ class Hits {
 public:
     DismembermentController split;
     void reset();
+    void thaw(float dt, bool all = false);
+    static void gust(const Config& cfg, Ped owner, Vec3 direction);
     void loseContact();
     float heat(const Config& cfg) const;
-    void continuous(const Config& cfg, const Ray& contact, Ped owner, double timestamp);
+    void continuous(const Config& cfg, const Ray& contact, Ped owner, double timestamp, Mode mode = Mode::Laser);
     void slice(const Config& cfg, const Ray& contact, Ped owner);
     void blast(const Config& cfg, const Ray& contact, Ped owner, float q);
     void wave(const Config& cfg, Request tag, Probes& probes);
@@ -19,9 +21,12 @@ private:
     struct Contact {
         Target target{};
         Vec3 point{};
-        double last = -1, time = 0, pending = 0, tick = 0;
+        double nextShock = 0, last = -1, time = 0, pending = 0, tick = 0;
         bool ignited = false, exploded = false;
     } contact_;
+    struct Frozen { Target target{}; float left = 0; };
+    std::array<Frozen,16> frozen_{};
+    void freeze(Target t);
     Once affected_;
     struct Candidate {
         Target target{};

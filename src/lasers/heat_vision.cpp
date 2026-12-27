@@ -50,6 +50,7 @@ void HeatVisionController::initialize(Config config, bool sharedCore) {
 void HeatVisionController::shutdown() noexcept {
     if (!enabled_) return;
     cancel();
+    hits_.thaw(0,true);
     hits_.split.clear();
     if (cfg_.scale > 0) {
         WEAPON::REMOVE_WEAPON_ASSET(kCarbine);
@@ -95,7 +96,7 @@ bool HeatVisionController::canStart() const {
     if (!cfg_.fire || now_+eps < readyAt_) return false;
     if (cfg_.unlimited) return true;
     const auto& e = cfg_.energy;
-    if (mode_ == Mode::Laser) return e.drain == 0 || energy_ > eps;
+    if (sustained(mode_)) return e.drain == 0 || energy_ > eps;
     return energy_+eps >= (mode_ == Mode::Slice ? e.slice : e.minimum);
 }
 float HeatVisionController::limit() const {
@@ -109,7 +110,7 @@ void HeatVisionController::spend(double cost) {
     spent_ = now_;
 }
 bool HeatVisionController::aiming() const {
-    return attacking(phase_) && phase_ != Phase::Burst;
+    return attacking(phase_);
 }
 
 void HeatVisionController::select() {
@@ -126,7 +127,7 @@ void HeatVisionController::select() {
     previousLeft_ = left;
     previousRight_ = right;
     const int step = next != prev ? next-prev : keys;
-    preview_ = static_cast<Mode>((static_cast<int>(preview_)+3+step)%3);
+    preview_ = static_cast<Mode>((static_cast<int>(preview_)+5+step)%5);
 }
 
 Request HeatVisionController::tag(Stage stage) const {
@@ -138,7 +139,7 @@ Request HeatVisionController::tag(Stage stage) const {
     r.model = model_;
     r.mode = mode_;
     r.origin = face_.center();
-    r.direction = mode_ == Mode::Laser ? camera_.forward : locked_.forward;
+    r.direction = sustained(mode_) ? camera_.forward : locked_.forward;
     r.speed = speed_;
     return r;
 }
@@ -157,7 +158,7 @@ void HeatVisionController::trace(const Face& face, Vec3 point, float range) {
     // Обе трассы проверяют укрытия независимо. Урон начисляется одной цели.
     // Камерная трасса хранит только ID. Тип берём из уже проверенной пары.
     const auto* previous = pair_.primary();
-    const bool separate = mode_ == Mode::Laser && previous &&
+    const bool separate = sustained(mode_) && previous &&
         previous->target.type == 2 && previous->target.id == r.intended.id;
     const auto path = [&](Vec3 eye) {
         const Vec3 offset = separate ? (eye-r.origin)*.7f : Vec3{};
@@ -179,7 +180,7 @@ bool HeatVisionController::fresh(const Request& r) const {
     const auto age = static_cast<float>(now_-r.sent);
     const float tolerance = .65f + (std::max(speed_,r.speed)*1.6f+6)*age;
     if ((face_.center()-r.origin).length() > tolerance) return false;
-    if (mode_ == Mode::Laser && (!facing_ || camera_.forward.dot(r.direction) < .96f)) return false;
+    if (sustained(mode_) && (!facing_ || camera_.forward.dot(r.direction) < .96f)) return false;
     const auto* hit = r.primary();
     const Vec3 target = hit ? hit->point : r.a.point;
     return (target-face_.center()).dot(r.direction) > -.005f;
@@ -256,7 +257,7 @@ void HeatVisionController::results() {
     while (probes_.pop(Stage::Camera,r)) {
         if (!fresh(r)) {
             aim_ = {};
-            if (mode_ == Mode::Laser) { hits_.loseContact(); pair_ = {}; }
+            if (sustained(mode_)) { hits_.loseContact(); pair_ = {}; }
             continue;
         }
         aim_ = r;
@@ -268,12 +269,12 @@ void HeatVisionController::results() {
             pair_ = {};
             continue;
         }
-        if (mode_ == Mode::Laser && phase_ != Phase::Firing) continue;
+        if (sustained(mode_) && phase_ != Phase::Firing) continue;
         pair_ = r;
         const auto* hit = r.primary();
         if (!hit) { hits_.loseContact(); continue; }
         render_.impact(cfg_,mode_,*hit,now_);
-        if (mode_ == Mode::Laser) hits_.continuous(cfg_,*hit,owner_,std::max(r.sent,began_+cfg_.laser.warmup));
+        if (sustained(mode_)) hits_.continuous(cfg_,*hit,owner_,std::max(r.sent,began_+cfg_.laser.warmup),mode_);
         else if (mode_ == Mode::Slice) hits_.slice(cfg_,*hit,owner_);
         else {
             hits_.blast(cfg_,*hit,owner_,q_);
@@ -292,7 +293,7 @@ void HeatVisionController::advance(bool held, float dt) {
         labelUntil_ = now_+.45;
         return;
     }
-    if (mode_ == Mode::Laser) {
+    if (sustained(mode_)) {
         const auto& l = cfg_.laser;
         if (!held) {
             cancel();
@@ -320,7 +321,21 @@ void HeatVisionController::advance(bool held, float dt) {
             phase_ = Phase::Recovery;
     } else {
         results();
-        if (now_-fired_+eps >= cfg_.blast.burst) phase_ = Phase::Recovery;
+        if (phase_ == Phase::Burst && (!held || now_-fired_+eps >= std::max(.12f,cfg_.blast.burst))) {
+            if (held && (cfg_.unlimited || energy_+eps >= cfg_.energy.minimum)) {
+                // На каждом импульсе заново берём прицел. Прошлая волна
+                // не может повредить цели следующего импульса.
+                probes_.cancel();
+                hits_.reset();
+                ++attack_;
+                waveUntil_ = 0;
+                fireBlast();
+            } else {
+                // Быстрый тап успевает завершить уже отправленные проверки.
+                phase_ = Phase::Recovery;
+                readyAt_ = now_+std::max(cfg_.age,cfg_.blast.recovery);
+            }
+        }
     }
 }
 
@@ -339,7 +354,10 @@ void HeatVisionController::draw(bool valid) {
     v.glow = glow_ ? .26f : 0;
     if (attacking(phase_)) v.glow = phase_ == Phase::Burst ? 2.6f : 1;
     else if (now_ < fadeUntil_) v.glow = mix(v.glow,1,clamp01(static_cast<float>((fadeUntil_-now_)/cfg_.laser.fade)));
-    if (pair_.serial && (phase_ == Phase::Firing || phase_ == Phase::Sweeping || phase_ == Phase::Burst))
+    // После короткого тапа трассировка может завершиться уже в Recovery.
+    const bool tap = mode_ == Mode::Blast && phase_ == Phase::Recovery &&
+        now_-began_ < std::min(.15f,cfg_.blast.burst);
+    if (pair_.serial && (tap || phase_ == Phase::Firing || phase_ == Phase::Sweeping || phase_ == Phase::Burst))
         v.pair = &pair_;
     render_.draw(cfg_,v);
 }
@@ -347,7 +365,7 @@ void HeatVisionController::draw(bool valid) {
 void HeatVisionController::update(const FlightFrame& frame) {
     if (!enabled_) return;
     Input input{fireDown(cfg_.fire),down(cfg_.select),down(cfg_.glow)};
-    for (int i=0; i<3; ++i)
+    for (int i=0; i<5; ++i)
         if (down(cfg_.shortcuts[i])) input.digits |= 1 << i;
     const Input previous = last_;
     last_ = input; // Запоминаем и на паузе, чтобы удержание не стало новым нажатием.
@@ -356,6 +374,7 @@ void HeatVisionController::update(const FlightFrame& frame) {
     const Hash model = allowed && ENTITY::IS_ENTITY_A_PED(ped) ? checkedModel(ped,"player  ") : 0;
     const bool changed = owner_ && (owner_ != ped || model != model_);
     if (!allowed || !model || changed) {
+        hits_.thaw(0,true);
         hits_.split.clear();
         // Во время Alt+Tab Windows может вернуть нулевое состояние клавиш.
         // Подтверждаем отпускание только после возврата управления.
@@ -374,6 +393,7 @@ void HeatVisionController::update(const FlightFrame& frame) {
         glow_ = skeleton_.profile.glow;
     }
     const float dt = std::isfinite(frame.dt) ? std::clamp(frame.dt,0.f,.1f) : 0;
+    hits_.thaw(dt);
     hits_.split.update(cfg_,ped,dt);
     now_ += dt;
     probes_.poll(now_,cfg_.age);
@@ -386,10 +406,13 @@ void HeatVisionController::update(const FlightFrame& frame) {
         if (input.digits & 1) block(ControlSelectWeaponUnarmed);
         if (input.digits & 2) block(ControlSelectWeaponMelee);
         if (input.digits & 4) block(ControlSelectWeaponShotgun);
+        if (input.digits & 8) block(ControlSelectWeaponSmg);
+        if (input.digits & 16) block(ControlSelectWeaponAutoRifle);
     }
     const int pressed = input.digits & ~previous.digits;
     if (pressed) {
-        const Mode selected = (pressed & 1) ? Mode::Laser : (pressed & 2) ? Mode::Slice : Mode::Blast;
+        const Mode selected = (pressed & 1) ? Mode::Laser : (pressed & 2) ? Mode::Slice :
+            (pressed & 4) ? Mode::Blast : (pressed & 8) ? Mode::Freeze : Mode::Electric;
         if (selected != mode_ || phase_ == Phase::Selecting) {
             cancel();
             waitRelease_ = input.fire && previous.fire;
@@ -429,7 +452,7 @@ void HeatVisionController::update(const FlightFrame& frame) {
         return;
     }
     if (!cameraPose(camera_)) { cancel(); return; }
-    if (!frame.active() && (start || attacking(phase_)) && phase_ != Phase::Burst) {
+    if (!frame.active() && (start || attacking(phase_))) {
         const float heading = ENTITY::GET_ENTITY_HEADING(ped);
         const float goal = mode_ == Mode::Slice && !start ? locked_.yaw : camera_.yaw;
         const float delta = std::remainder(goal-heading,360.f);
@@ -446,13 +469,13 @@ void HeatVisionController::update(const FlightFrame& frame) {
     facing_ = !frame.active() || face_.forward.dot(camera_.forward) >= threshold;
     // Короткое задание взгляда без сброса основного клипа. Не выкручиваем
     // шею при взгляде назад, а в быстром полёте оставляем позу YCD.
-    if ((start || attacking(phase_)) && !frame.fast() && phase_ != Phase::Burst &&
+    if ((start || attacking(phase_)) && !frame.fast() &&
         now_ >= lookAt_ && face_.forward.dot(camera_.forward) > .25f) {
         const Camera& view = mode_ == Mode::Slice && !start ? locked_ : camera_;
         // На малой дистанции цель смещена относительно оси камеры.
         // Ведём взгляд на подтверждённое попадание, пока оно актуально.
         Vec3 point = view.origin + view.forward*18.f;
-        if (!start && mode_ == Mode::Laser && fresh(aim_) && aim_.a.hit &&
+        if (!start && sustained(mode_) && fresh(aim_) && aim_.a.hit &&
             (aim_.a.point-face_.center()).length() > .5f)
             point = aim_.a.point;
         if (face_.forward.dot(unit(point-face_.center())) > .25f) {

@@ -64,35 +64,50 @@ void ribbon(Vec3 start, Vec3 end, const Camera& cam, float width, Color color,
 }
 void beam(const Config& cfg, const View& v, Vec3 start, const Ray& ray, float pulse) {
     const auto& fx = cfg.fx;
+    const Color shell = v.mode == Mode::Freeze ? Color{42,194,255} :
+        v.mode == Mode::Electric ? Color{144,84,255} : fx.shell;
+    const Color core = v.mode == Mode::Freeze ? Color{210,252,255} :
+        v.mode == Mode::Electric ? Color{234,222,255} : fx.core;
     const bool blast = v.mode == Mode::Blast;
     const float w = blast ? cfg.blast.width : v.mode == Mode::Slice ? cfg.slice.width : cfg.laser.width;
     const float wide = blast ? 1.8f : 1;
     // Подсвечиваем каждое начало отдельно. Вблизи лица широкие ореолы
     // не должны перекрывать промежуток между глазами.
-    ribbon(start,ray.point,v.camera,w*fx.haloWidth,fx.halo,fx.haloAlpha,pulse,wide);
+    ribbon(start,ray.point,v.camera,w*fx.haloWidth,(v.mode == Mode::Electric || v.mode == Mode::Freeze) ? shell : fx.halo,fx.haloAlpha,pulse,wide);
     if (!blast && w > 0 && fx.coreAlpha > 0) {
         const Vec3 delta = ray.point-start;
         const Vec3 tip = start+delta*std::min(1.f,1.25f/std::max(.001f,delta.length()));
-        ribbon(start,tip,v.camera,std::min(w*1.6f,.024f),fx.core,fx.coreAlpha/2,pulse,1);
+        ribbon(start,tip,v.camera,std::min(w*1.6f,.024f),core,fx.coreAlpha/2,pulse,1);
     }
-    ribbon(start,ray.point,v.camera,w*fx.shellWidth,fx.shell,fx.shellAlpha,pulse,wide);
-    ribbon(start,ray.point,v.camera,w,fx.core,fx.coreAlpha,pulse,1);
+    ribbon(start,ray.point,v.camera,w*fx.shellWidth,shell,fx.shellAlpha,pulse,wide);
+    ribbon(start,ray.point,v.camera,w,core,fx.coreAlpha,pulse,1);
     if (fx.coreAlpha > 0 && (start-v.camera.origin).dot(v.camera.forward) > .12f &&
         (ray.point-v.camera.origin).dot(v.camera.forward) > .12f)
-        line(start,ray.point,fx.core,fx.coreAlpha/2);
+        line(start,ray.point,core,fx.coreAlpha/2);
+    if (v.mode == Mode::Electric && fx.coreAlpha > 0) {
+        // Изломы дуги следуют за лучом, оба конца остаются на оси попадания.
+        Vec3 prev = start;
+        for (int i=1;i<=12;++i) {
+            const float u = i/12.f;
+            const float offset = i == 12 ? 0.f : .09f*std::sin(i*7.7f+float(v.now)*90.f);
+            const Vec3 point = start+(ray.point-start)*u+v.camera.right*offset;
+            line(prev,point,shell,fx.coreAlpha);
+            prev = point;
+        }
+    }
     if (ray.hit) {
         const bool metal = ray.target.type == 2 && v.mode == Mode::Laser;
         const float hot = metal ? clamp01(v.heat) : 0.f;
         const float amount = blast ? 1.45f : .5f + v.heat*.45f;
         const auto p = ray.point+ray.normal*.035f;
         const Color heatColor{255,int(72+156*hot),int(18+164*hot)};
-        light(p,v.camera.origin,metal ? heatColor : fx.core,fx.hitRange,fx.hitLight*amount);
+        light(p,v.camera.origin,metal ? heatColor : core,fx.hitRange,fx.hitLight*amount);
         // Пятно на поверхности расширяется при нагреве. Координаты
         // физического попадания и расчёт урона остаются неизменными.
         if (metal && hot > 0 && (p-v.camera.origin).dot(v.camera.forward) > .25f) {
             const auto radius = v.camera.right*(.025f+.045f*hot);
             ribbon(p-radius,p+radius,v.camera,.04f+.065f*hot,heatColor,int(fx.shellAlpha*hot),pulse,1);
-            line(p-radius*.35f,p+radius*.35f,fx.core,int(fx.coreAlpha*hot));
+            line(p-radius*.35f,p+radius*.35f,core,int(fx.coreAlpha*hot));
         }
         if (cfg.debug) marker(ray.point, {255,255,255});
     }
@@ -110,19 +125,19 @@ void label(char* value, float y) {
     UI::_DRAW_TEXT(.5f,y);
 }
 void hud(const Config& cfg, const View& v) {
-    char names[][16] = {"Laser","Laser Slice","Laser Blast"};
+    char names[][16] = {"Laser","Laser Slice","Laser Blast","Freeze","Electric"};
     const int index = static_cast<int>(v.mode);
     const Color red{255,54,24}, white{255,243,216}, dim{118,116,112};
     if (v.phase == Phase::Selecting) {
-        rect(.5f,.387f,.156f,.136f,{12,12,16},205);
+        rect(.5f,.417f,.156f,.205f,{12,12,16},205);
         char hint[] = "<   Wheel / Arrows   >";
         label(hint,.288f);
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < 5; ++i) {
             const float y = .33f+.038f*i;
             if (i == index) rect(.5f,y+.014f,.15f,.034f,{174,34,14});
             label(names[i],y);
         }
-        if (!cfg.visuals) { char off[] = "Visuals OFF"; label(off,.458f); }
+        if (!cfg.visuals) { char off[] = "Visuals OFF"; label(off,.538f); }
         return;
     }
     const float aspect = GRAPHICS::_GET_SCREEN_ASPECT_RATIO(FALSE);
@@ -188,6 +203,14 @@ void Renderer::play(Config& cfg, Cue cue, Ped ped) {
 }
 void Renderer::impact(Config& cfg, Mode mode, const Ray& hit, double now) {
     if (!cfg.visuals || !hit.hit) return;
+    if (mode == Mode::Freeze || mode == Mode::Electric) {
+        if (now >= sparkAt_) {
+            char core[] = "core", mist[] = "ent_sht_steam", sparks[] = "ent_sht_electrical_box";
+            particle(core,mode == Mode::Freeze ? mist : sparks,hit.point,.28f);
+            sparkAt_ = now+.09;
+        }
+        return;
+    }
     const bool slice = mode == Mode::Slice, blast = mode == Mode::Blast;
     const auto p = hit.point+hit.normal*.035f;
     const float duration = slice ? .115f : .075f;
@@ -197,7 +220,10 @@ void Renderer::impact(Config& cfg, Mode mode, const Ray& hit, double now) {
         particle(fx.asset.data(),fx.sparks.data(),p,fx.size*(blast ? 2.3f : 1.f));
         sparkAt_ = now+fx.interval*(slice ? .32f : 1.f);
     }
-    if ((!hit.target.id || (hit.target.type == 2 && mode == Mode::Laser)) && now >= smokeAt_) {
+    // Короткое пламя на любой поверхности, без распространения пожара.
+    if (now >= smokeAt_) {
+        char flame[] = "ent_sht_flame", asset[] = "core";
+        particle(asset,flame,p,.13f);
         char core[] = "core", steam[] = "ent_sht_steam";
         particle(core,steam,p,.18f);
         smokeAt_ = now+.24;
@@ -207,6 +233,10 @@ void Renderer::draw(Config& cfg, const View& v) {
     if (cfg.hud || v.phase == Phase::Selecting) hud(cfg,v);
     if (!cfg.visuals || !v.valid) return;
     const auto& fx = cfg.fx;
+    const Color shell = v.mode == Mode::Freeze ? Color{42,194,255} :
+        v.mode == Mode::Electric ? Color{144,84,255} : fx.shell;
+    const Color core = v.mode == Mode::Freeze ? Color{210,252,255} :
+        v.mode == Mode::Electric ? Color{234,222,255} : fx.core;
     const float pulse = 1 + fx.pulse*static_cast<float>(std::sin(6.28318530718*fx.hz*v.now));
     if (cfg.debug) {
         marker(v.face.left,{32,240,255});
@@ -214,13 +244,13 @@ void Renderer::draw(Config& cfg, const View& v) {
     }
     for (Vec3 eye : {v.face.left,v.face.right}) {
         if (v.glow > 0) {
-            light(eye,v.camera.origin,fx.shell,fx.eyeRange,fx.eyeLight*v.glow*pulse*1.45f);
+            light(eye,v.camera.origin,shell,fx.eyeRange,fx.eyeLight*v.glow*pulse*1.45f);
             const Vec3 center = eye+v.face.forward*.009f;
             const Vec3 radius = v.camera.right*.014f;
             if ((eye-v.camera.origin).dot(v.camera.forward) > .25f) {
-                ribbon(center-radius,center+radius,v.camera,.026f,fx.shell,int(fx.shellAlpha*clamp01(v.glow)),pulse,1);
-                ribbon(center-radius*.7f,center+radius*.7f,v.camera,.015f,fx.core,int(fx.coreAlpha*clamp01(v.glow)),pulse,1);
-                line(center-radius*.6f,center+radius*.6f,fx.core,std::min(fx.coreAlpha,int(255*v.glow)));
+                ribbon(center-radius,center+radius,v.camera,.026f,shell,int(fx.shellAlpha*clamp01(v.glow)),pulse,1);
+                ribbon(center-radius*.7f,center+radius*.7f,v.camera,.015f,core,int(fx.coreAlpha*clamp01(v.glow)),pulse,1);
+                line(center-radius*.6f,center+radius*.6f,core,std::min(fx.coreAlpha,int(255*v.glow)));
             }
         }
     }
@@ -230,7 +260,7 @@ void Renderer::draw(Config& cfg, const View& v) {
     }
     for (auto& s : trail_) if (s.until > v.now) {
         const float remaining = static_cast<float>(s.until-v.now)/s.duration;
-        light(s.point,v.camera.origin,fx.shell,fx.hitRange,s.scale*remaining*fx.hitLight);
+        light(s.point,v.camera.origin,shell,fx.hitRange,s.scale*remaining*fx.hitLight);
     }
 }
 } // namespace superman::heat

@@ -17,6 +17,10 @@ private:
     bool suppressBlast_ = true, changedBlast_ = false;
     unsigned protectionMask_ = 0, added_ = 0;
     float grace_ = 2.f, remaining_ = 0.f;
+    bool invincible_ = false, granted_ = false, lastGust_ = false;
+    float gustDelay_ = 0;
+    heat::Config gustConfig_{};
+    void powers(float dt);
     void updateProtection(bool active, float dt);
     void releaseProtection() noexcept;
     HMODULE module_ = nullptr;

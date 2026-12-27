@@ -27,7 +27,7 @@ FlightConfig FlightConfig::load(HMODULE module) {
     const float legacySeconds = f.number(L"DoubleTapWindow", 0.8f, 0.1f, 2.0f);
     c.doubleTapWindowMs = static_cast<DWORD>(std::lround(
         f.number(L"DoubleTapWindowMs", legacySeconds * 1000.0f, 100.0f, 2000.0f)));
-    c.hoverSpeed = f.number(L"HoverSpeed", 10.0f, 0.1f, 100.0f);
+    c.hoverSpeed = f.number(L"HoverSpeed", 15.0f, 0.1f, 100.0f);
     c.boostSpeed = std::max(c.hoverSpeed, f.number(L"BoostSpeed", 100.0f, 0.1f, 300.0f));
     c.superboostSpeed = std::max(c.boostSpeed, f.number(L"SuperboostSpeed", 333.3333f, 0.1f, 600.0f));
     c.accelerationRate = f.number(L"AccelerationRate", 3.5f, 0.1f, 50.0f);

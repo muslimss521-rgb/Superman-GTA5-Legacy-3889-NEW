@@ -64,7 +64,7 @@ void melt(const Ray& hit, float amount) {
     const float hp = VEHICLE::GET_VEHICLE_BODY_HEALTH(id);
     if (!finite(vec(p)) || !std::isfinite(hp)) return;
     VEHICLE::SET_VEHICLE_BODY_HEALTH(id,std::max(0.f,hp-amount));
-    VEHICLE::SET_VEHICLE_DAMAGE(id,p.x,p.y,p.z,std::min(120.f,amount*4.f),.35f,FALSE);
+    VEHICLE::SET_VEHICLE_DAMAGE(id,p.x,p.y,p.z,std::min(550.f,amount*16.f),.6f,FALSE);
 }
 void push(Target t, Vec3 dir, float strength) {
     if (strength <= 0) return;
@@ -79,6 +79,54 @@ void push(Target t, Vec3 dir, float strength) {
 }
 } // namespace
 
+// Заморозка переживает отпускание R. Никогда не размораживаем новый объект
+// при повторном использовании дескриптора с другой моделью.
+void Hits::thaw(float dt, bool all) {
+    for (auto& f : frozen_) {
+        if (!f.target.id) continue;
+        f.left -= dt;
+        if (!all && f.left > 0) continue;
+        if (identify(f.target.id) == f.target)
+            ENTITY::FREEZE_ENTITY_POSITION(f.target.id,FALSE);
+        f = {};
+    }
+}
+void Hits::freeze(Target t) {
+    if (t.type != 1 && t.type != 2) return;
+    if (t.type == 1 && PED::IS_PED_IN_ANY_VEHICLE(t.id,TRUE)) return;
+    Frozen* slot = nullptr;
+    for (auto& f : frozen_) {
+        if (f.target == t) { f.left = 2.f; return; }
+        if (!f.target.id) slot = &f;
+    }
+    if (!slot || ENTITY::IS_ENTITY_STATIC(t.id)) return;
+    ENTITY::FREEZE_ENTITY_POSITION(t.id,TRUE);
+    *slot = {t,2.f};
+}
+
+void Hits::gust(const Config& cfg, Ped owner, Vec3 direction) {
+    // Один обход на нажатие T. Дальность 25 м, полуугол конуса около 32°.
+    const Vec3 origin = position(owner);
+    std::array<int,4096> ids{};
+    auto apply = [&](int count) {
+        for (int i=0; i<std::min(count,static_cast<int>(ids.size())); ++i) {
+            const Entity id = ids[i];
+            if (!id || id == owner || !ENTITY::DOES_ENTITY_EXIST(id)) continue;
+            const auto delta = position(id)-origin;
+            const float distance = delta.length();
+            if (!finite(delta) || distance < .1f || distance > 25.f ||
+                delta.dot(direction) < distance*.85f) continue;
+            const Target t = identify(id);
+            if (allowed(cfg,t,owner) && ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY(owner,id,17))
+                push(t,unit(direction+unit(delta)*.35f),35.f*(1.f-distance/30.f));
+        }
+    };
+    const int size = static_cast<int>(ids.size());
+    apply(worldGetAllPeds(ids.data(),size));
+    apply(worldGetAllVehicles(ids.data(),size));
+    apply(worldGetAllObjects(ids.data(),size));
+}
+
 void Hits::reset() {
     loseContact();
     affected_.count = 0;
@@ -87,7 +135,7 @@ void Hits::reset() {
 void Hits::loseContact() { contact_ = {}; }
 float Hits::heat(const Config& cfg) const { return clamp01(static_cast<float>(contact_.time/cfg.laser.heat)); }
 
-void Hits::continuous(const Config& cfg, const Ray& hit, Ped owner, double timestamp) {
+void Hits::continuous(const Config& cfg, const Ray& hit, Ped owner, double timestamp, Mode mode) {
     auto& c = contact_;
     const auto& l = cfg.laser;
     const Target t = hit.target;
@@ -115,11 +163,20 @@ void Hits::continuous(const Config& cfg, const Ray& hit, Ped owner, double times
         c.tick = through;
         const double amount = std::floor(c.pending+1.e-7);
         const float points = static_cast<float>(amount);
+        if (mode == Mode::Freeze) freeze(t);
+        if (mode == Mode::Electric && c.time >= c.nextShock) {
+            c.nextShock = c.time+.35;
+            if (t.type == 1 && !PED::IS_PED_IN_ANY_VEHICLE(t.id,TRUE) && PED::CAN_PED_RAGDOLL(t.id))
+                PED::SET_PED_TO_RAGDOLL(t.id,500,900,0,FALSE,FALSE,FALSE);
+            if (t.type == 2) VEHICLE::SET_VEHICLE_ENGINE_ON(t.id,FALSE,TRUE,FALSE);
+        }
         direct(hit,owner,points,kCarbine);
-        if (t.type == 2 && c.time >= l.heat && !ENTITY::IS_ENTITY_DEAD(t.id))
-            melt(hit,points);
+        if (mode == Mode::Laser && t.type == 2 && ENTITY::DOES_ENTITY_EXIST(t.id) &&
+            !ENTITY::IS_ENTITY_DEAD(t.id))
+            melt(hit,points*(1.f+heat(cfg)));
         c.pending -= amount;
     }
+    if (mode != Mode::Laser) return;
     if (t.type == 1 && l.ignite && !c.ignited && c.time+1.e-6 >= l.fireAfter) {
         c.ignited = true;
         if (!ENTITY::IS_ENTITY_DEAD(t.id) && !FIRE::IS_ENTITY_ON_FIRE(t.id)) FIRE::START_ENTITY_FIRE(t.id);

@@ -107,6 +107,8 @@ Config Config::load(const std::wstring& path, const FlightConfig& flight) {
     c.debug = h.flag(L"DebugEyes", false);
     c.age = ms(h, L"MaxProbeAgeMs", c.age, 500);
     const auto mode = h.read(L"DefaultMode");
+    if (mode == "FREEZE") c.mode = Mode::Freeze;
+    if (mode == "ELECTRIC") c.mode = Mode::Electric;
     if (mode == "SLICE") c.mode = Mode::Slice;
     if (mode == "BLAST") c.mode = Mode::Blast;
     c.fire = h.binding(L"FireKey", c.fire);
@@ -126,7 +128,7 @@ Config Config::load(const std::wstring& path, const FlightConfig& flight) {
     l.peak = std::max(l.start, laser.number(L"DpsMax", l.peak, 0, 10000));
     l.heat = laser.number(L"TimeToMaxHeatSec", l.heat, .01f, 60);
     l.engine = laser.number(L"EngineDamagePerSec", l.engine, 0, 10000);
-    l.ignite = laser.flag(L"IgnitePeds", true);
+    l.ignite = laser.flag(L"IgnitePeds", false);
     l.fireAfter = laser.number(L"IgniteAfterSec", l.fireAfter, .01f, 60);
     l.explode = laser.flag(L"ExplodeVehicles", false);
     l.explodeAfter = laser.number(L"ExplodeAfterSec", l.explodeAfter, .01f, 60);

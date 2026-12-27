@@ -12,7 +12,8 @@ struct Clip { const char* dict; const char* name; };
 constexpr Clip kClips[] = {
     {"gtaxdev@hover_anim", "hover_anim"},
     {"gtaxdev@boost_anim", "boost_anim"},
-    {"gtaxdev@superboost_anim", "superboost_anim"}
+    {"gtaxdev@superboost_anim", "superboost_anim"},
+    {"amb@medic@standing@kneel@enter", "enter"}
 };
 
 bool ready(int index) {
@@ -130,6 +131,16 @@ void AnimationController::play(int index) {
 }
 
 void AnimationController::update(const FlightFrame& frame) {
+    if (frame.superLanding && frame.state == FlightState::Landing && owner_ &&
+        owner_ == frame.player && ENTITY::DOES_ENTITY_EXIST(owner_) &&
+        ENTITY::GET_ENTITY_MODEL(owner_) == model_ && !ENTITY::IS_ENTITY_DEAD(owner_) && ready(3)) {
+        // Отпускаем замороженную позу, запускаем однократное опускание на колено.
+        // shutdown вернёт IK и одежду, не прерывая новый клип.
+        stop(owner_,current_);
+        current_ = -1;
+        AI::TASK_PLAY_ANIM(owner_,const_cast<char*>(kClips[3].dict),const_cast<char*>(kClips[3].name),
+                           9.f,-5.f,850,0,1.f,FALSE,FALSE,FALSE);
+    }
     if (!frame.active() || !frame.player || !ENTITY::DOES_ENTITY_EXIST(frame.player)) {
         if (owner_) shutdown();
         return;
@@ -140,7 +151,7 @@ void AnimationController::update(const FlightFrame& frame) {
     suppressFall(frame.dt, frame.enteredHover || frame.tookOff);
     PED::SET_PED_CAN_LEG_IK(owner_, FALSE);
 
-    // Запрашиваем все три словаря заранее. Никогда не блокируем игровой поток
+    // Запрашиваем словари полёта и посадки заранее. Никогда не блокируем игровой поток
     // ожиданием YCD: незарегистрированный DLC не должен подвесить игру.
     requestDelay_ -= frame.dt;
     if (requestDelay_ <= 0.0f) {

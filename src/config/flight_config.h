@@ -16,7 +16,7 @@ struct FlightConfig {
     float superboostFreezeSeconds = 1.0f;
 
     // Скорости в м/с, коэффициенты экспоненты в 1/с, расстояния в метрах.
-    float hoverSpeed = 10.0f, boostSpeed = 100.0f, superboostSpeed = 333.3333f;
+    float hoverSpeed = 15.0f, boostSpeed = 100.0f, superboostSpeed = 333.3333f;
     float accelerationRate = 3.5f, brakingRate = 2.2f, turnRate = 2.8f;
     float hoverDragRate = 2.8f, boostDragRate = 1.5f;
     float takeoffDuration = 0.28f, takeoffImpulse = 11.0f;

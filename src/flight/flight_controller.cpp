@@ -174,7 +174,7 @@ void FlightController::enable(Ped ped, float cameraYaw, bool groundJump) {
     yaw_ = ENTITY::GET_ENTITY_ROTATION(ped, 2).z;
     pitch_ = roll_ = bob_ = timer_ = 0.0f;
     primed_ = blocked_ = releaseBrake_ = sweptBrake_ = floorApproach_ = false;
-    manualDescent_ = false;
+    manualDescent_ = superDescent_ = false;
     currentVelocity_ = {};
     if (state_ == State::Takeoff) currentVelocity_.z = config_.takeoffImpulse;
     currentSpeed_ = currentVelocity_.length();
@@ -199,7 +199,7 @@ void FlightController::disable(State next) noexcept {
     currentVelocity_ = targetVelocity_ = {};
     pitch_ = roll_ = currentSpeed_ = 0.0f;
     primed_ = releaseBrake_ = sweptBrake_ = floorApproach_ = blocked_ = false;
-    manualDescent_ = false;
+    manualDescent_ = superDescent_ = false;
 }
 
 void FlightController::shutdown() noexcept {
@@ -216,7 +216,7 @@ void FlightController::stopAtObstacle(const char* reason) {
     currentSpeed_ = 0.0f;
     velocity(owner_, {});
     primed_ = releaseBrake_ = sweptBrake_ = floorApproach_ = false;
-    manualDescent_ = false;
+    manualDescent_ = superDescent_ = false;
     // Без блокировки удерживаемые W+Shift немедленно вернули бы Boost в стену.
     blocked_ = true;
     trackingMotion_ = false;
@@ -231,6 +231,7 @@ void FlightController::descendToLand(float dt) {
         // ответ капсулы Superboost больше не должен сдвинуть педа вперёд.
         cancelSweep();
         primed_ = blocked_ = releaseBrake_ = sweptBrake_ = floorApproach_ = false;
+        superDescent_ = state_ == State::Superboost;
         manualDescent_ = true;
         slideTime_ = 0.f;
         descentSpeed_ = currentSpeed_ > .35f ? currentSpeed_ : kIdleDescent;
@@ -568,7 +569,7 @@ void FlightController::stepSweep(float dt) {
     ENTITY::SET_ENTITY_COORDS_NO_OFFSET(owner_, destination.x, destination.y, destination.z,
                                         TRUE, TRUE, FALSE);
     if (best) {
-        const bool floor = !wet_ && best->normal.z > 0.55f && fast(state_) &&
+        const bool floor = !wet_ && best->normal.z > 0.55f && state_ == State::Superboost &&
             sweep_.speed >= kImpactSpeed && sweep_.direction.z <= 0.05f;
         const float height = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(owner_);
         const float gap = destination.z - best->point.z;
@@ -617,7 +618,7 @@ void FlightController::stepSweep(float dt) {
         else beginSweep(elapsed);
         return;
     }
-    if (!wet_ && fast(state_) && impact(ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(owner_),
+    if (!wet_ && state_ == State::Superboost && impact(ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(owner_),
             currentSpeed_, currentVelocity_.z / std::max(currentSpeed_, kEpsilon)) && !atWater(owner_)) {
         disable(State::Landing);
         return;
@@ -705,7 +706,7 @@ void FlightController::move(float dt) {
         else velocity(owner_, {0.0f, 0.0f, -std::min(7.5f, (h - 1.0f) / std::max(dt, 0.001f))});
         return;
     }
-    if (!sweep_.pending && fast(state_) && impact(ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(owner_),
+    if (!sweep_.pending && state_ == State::Superboost && impact(ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(owner_),
             currentSpeed_, currentVelocity_.z / std::max(currentSpeed_, kEpsilon)) && !atWater(owner_)) {
         disable(State::Landing);
         return;
@@ -724,13 +725,15 @@ void FlightController::move(float dt) {
     } else bob_ = 0.0f;
     // Гасим и остаточную вертикальную скорость при торможении. Оставляем
     // запас до следующего тика даже при провале частоты кадров до 10 Гц.
-    if (applied.z < -2.f) {
+    if (applied.z < -2.f || (state_ == State::Boost && applied.z < 0.f)) {
         const float h = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(owner_);
         if (!std::isfinite(h) || h < 0 || !ENTITY::HAS_COLLISION_LOADED_AROUND_ENTITY(owner_)) {
             stopAtObstacle();
             return;
         }
-        applied.z = std::max(applied.z, -std::max(2.f,(h-1.f)/.12f));
+        // В Boost скользим над поверхностью и не запускаем ударную посадку.
+        const float minimum = state_ == State::Boost ? 0.f : 2.f;
+        applied.z = std::max(applied.z, -std::max(minimum,(h-1.f)/.12f));
     }
     if ((state_ == State::Hover || state_ == State::Braking) && !blocked_) {
         // Нормаль последнего удара может оставаться прежней после выхода из
@@ -848,7 +851,7 @@ FlightFrame FlightController::update(float dt, bool aiming) {
     if (!started && input.toggleEdge) {
         if (wet_ || !config_.safeToggleLanding) { disable(); return frame; }
         if (manualDescent_) cancelDescent = true;
-        else {
+        else if (state_ != State::Boost) {
             const float height = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(ped);
             if (height >= 0 && height <= kLandingHeight && ENTITY::HAS_COLLISION_LOADED_AROUND_ENTITY(ped)) {
                 disable();
@@ -877,12 +880,13 @@ FlightFrame FlightController::update(float dt, bool aiming) {
                        ControlMoveDownOnly, ControlMoveLeftOnly, ControlMoveRightOnly,
                        ControlMoveLeft, ControlMoveRight, ControlMoveUp, ControlMoveDown})
         CONTROLS::DISABLE_CONTROL_ACTION(0, action, TRUE);
+    const bool superApproach = state_ == State::Superboost || superDescent_;
     if (started) {
         // С земли даём импульс взлёта, при входе с высоты гасим скорость.
         velocity(ped, currentVelocity_);
     } else if (cancelDescent) {
         stopAtObstacle();
-    } else if (requestDescent || manualDescent_ || CONTROLS::IS_DISABLED_CONTROL_JUST_PRESSED(0, ControlDuck)) {
+    } else if (requestDescent || manualDescent_ || ((wet_ || state_ != State::Boost) && CONTROLS::IS_DISABLED_CONTROL_JUST_PRESSED(0, ControlDuck))) {
         frame.motion = "descent";
         frame.landingRequested = true;
         // По команде посадки в воде возвращаем штатное плавание без удара.
@@ -919,6 +923,7 @@ FlightFrame FlightController::update(float dt, bool aiming) {
                 CAM::SET_GAMEPLAY_CAM_RELATIVE_HEADING(0.f);
         }
     }
+    frame.superLanding = superApproach && state_ == State::Landing;
     frame.landingRequested = frame.landingRequested || manualDescent_ || floorApproach_ || state_ == State::Landing;
     frame.state = state_;
     frame.speed = currentSpeed_;
