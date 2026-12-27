@@ -25,7 +25,7 @@ void readRay(Ray& ray, Request& r) {
     BOOL hit = FALSE;
     Vector3 point{}, normal{};
     Entity id = 0;
-    const int status = WORLDPROBE::_GET_RAYCAST_RESULT(ray.handle, &hit, &point, &normal, &id);
+    const int status = WORLDPROBE::_GET_RAYCAST_RESULT_2(ray.handle, &hit, &point, &normal, &ray.material, &id);
     if (status == 1) return;
     ray.handle = 0;
     if (r.discarded) return;
@@ -171,7 +171,7 @@ bool Probes::send(Request r) {
 }
 void Probes::poll(double now, float maxAge) {
     for (auto& r : slots_) if (r.serial) {
-        if (now-r.sent > maxAge+1.e-6) r.discarded = true;
+        if (now-(r.source < 0 ? r.sent : r.source) > maxAge+1.e-6) r.discarded = true;
         readRay(r.a, r);
         readRay(r.b, r);
         if (r.discarded && !r.pending()) r.serial = 0;

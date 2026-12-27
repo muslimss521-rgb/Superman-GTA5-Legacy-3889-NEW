@@ -6,7 +6,23 @@
 
 namespace superman::heat {
 namespace {
-using ini::Section;
+class Section : public ini::Section {
+public:
+    using ini::Section::Section;
+    float number(const wchar_t* key, float fallback, float low, float high) const {
+        const auto text = read(key);
+        if (text.empty()) return fallback;
+        float value{};
+        const auto end = text.data()+text.size();
+        const auto result = std::from_chars(text.data(),end,value);
+        if (result.ec != std::errc{} || result.ptr != end || !std::isfinite(value) ||
+            (low > 0 && value <= 0)) {
+            OutputDebugStringW((std::wstring(L"Superman HeatVision invalid parameter ")+key+L"\n").c_str());
+            return fallback;
+        }
+        return std::clamp(value,low,high);
+    }
+};
 
 Color rgb(const std::string& value, Color fallback) {
     Color out{};
@@ -132,6 +148,10 @@ Config Config::load(const std::wstring& path, const FlightConfig& flight) {
     l.explode = laser.flag(L"ExplodeVehicles", false);
     l.explodeAfter = laser.number(L"ExplodeAfterSec", l.explodeAfter, .01f, 60);
 
+    l.tyres = laser.flag(L"BurstTyres", true);
+    l.tyreRadius = laser.number(L"TyreRadiusM", l.tyreRadius, .01f, 2);
+    l.tyreHeat = laser.number(L"TyreHeatSec", l.tyreHeat, .01f, 60);
+
     Section slice(path, L"HeatVision.Slice");
     auto& s = c.slice;
     s.range = slice.number(L"RangeM", s.range, 1, 1000);
@@ -152,23 +172,16 @@ Config Config::load(const std::wstring& path, const FlightConfig& flight) {
     Section blast(path, L"HeatVision.Blast");
     auto& b = c.blast;
     b.range = blast.number(L"RangeM", b.range, 1, 1000);
-    b.minimum = ms(blast, L"MinChargeMs", b.minimum);
-    b.full = std::max(b.minimum + .001f, ms(blast, L"FullChargeMs", b.full, 30000));
-    b.burst = ms(blast, L"BurstMs", b.burst);
-    b.recovery = ms(blast, L"RecoveryMs", b.recovery);
     b.width = blast.number(L"CoreWidthM", b.width, .001f, .2f);
-    b.damageMin = blast.number(L"DirectDamageMin", b.damageMin, 0, 10000);
-    b.damageMax = std::max(b.damageMin, blast.number(L"DirectDamageMax", b.damageMax, 0, 10000));
-    b.engineMin = blast.number(L"EngineDamageMin", b.engineMin, 0, 10000);
-    b.engineMax = std::max(b.engineMin, blast.number(L"EngineDamageMax", b.engineMax, 0, 10000));
-    b.radiusMin = blast.number(L"RadiusMinM", b.radiusMin, .1f, 50);
-    b.radiusMax = std::max(b.radiusMin, blast.number(L"RadiusMaxM", b.radiusMax, .1f, 50));
-    b.areaMin = blast.number(L"AreaDamageMin", b.areaMin, 0, 10000);
-    b.areaMax = std::max(b.areaMin, blast.number(L"AreaDamageMax", b.areaMax, 0, 10000));
-    b.impulseMin = blast.number(L"ImpulseMin", b.impulseMin, 0, 100);
-    b.impulseMax = std::max(b.impulseMin, blast.number(L"ImpulseMax", b.impulseMax, 0, 100));
+    b.tick = ms(blast, L"DamageTickMs", b.tick, 1000);
+    b.ped = blast.number(L"PedDps", b.ped, 0, 10000);
+    b.engine = blast.number(L"EngineDps", b.engine, 0, 10000);
+    b.interval = ms(blast, L"WaveIntervalMs", b.interval);
+    b.radius = blast.number(L"WaveRadiusM", b.radius, .1f, 50);
+    b.damage = blast.number(L"WaveDamage", b.damage, 0, 10000);
+    b.impulse = blast.number(L"WaveImpulse", b.impulse, 0, 100);
     b.targets = integer(blast, L"MaxSecondaryTargets", b.targets, 0, 12);
-    b.explode = blast.flag(L"ExplodeVehiclesAtFullCharge", false);
+    b.explode = blast.flag(L"ExplodeVehicles", false);
 
     Section fx(path, L"HeatVision.FX");
     auto& v = c.fx;
@@ -196,17 +209,16 @@ Config Config::load(const std::wstring& path, const FlightConfig& flight) {
     e.capacity = energy.number(L"Capacity", e.capacity, 1, 10000);
     e.drain = energy.number(L"LaserPerSec", e.drain, 0, 10000);
     e.slice = energy.number(L"SliceCost", e.slice, 0, 10000);
-    e.minimum = energy.number(L"BlastMinCost", e.minimum, 0, 10000);
-    e.maximum = std::max(e.minimum, energy.number(L"BlastMaxCost", e.maximum, 0, 10000));
+    e.blast = energy.number(L"BlastPerSec", e.blast, 0, 10000);
     e.delay = energy.number(L"RegenDelaySec", e.delay, 0, 60);
     e.regen = energy.number(L"RegenPerSec", e.regen, 0, 10000);
 
     Section audio(path, L"HeatVision.Audio");
     size_t i = 0;
-    for (std::wstring cue : {L"Start", L"Laser", L"Slice", L"Charge", L"Blast"}) {
+    for (std::wstring cue : {L"Start", L"Laser", L"Slice", L"Blast"}) {
         c.sounds[i++] = {audio.read((cue + L"Name").c_str(), false), audio.read((cue + L"Set").c_str(), false)};
     }
-    c.variable = audio.read(L"ChargeVariable", false);
+
     return c;
 }
 } // namespace superman::heat

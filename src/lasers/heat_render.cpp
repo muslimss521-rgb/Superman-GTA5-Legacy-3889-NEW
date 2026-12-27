@@ -65,23 +65,20 @@ void ribbon(Vec3 start, Vec3 end, const Camera& cam, float width, Color color,
 void beam(const Config& cfg, const View& v, Vec3 start, const Ray& ray, float pulse) {
     const auto& fx = cfg.fx;
     const bool blast = v.mode == Mode::Blast;
-    const float w = blast ? cfg.blast.width : v.mode == Mode::Slice ? cfg.slice.width : cfg.laser.width;
+    const float w = v.mode == Mode::Laser && cfg.profile == Config::Profile::Freeze ? .016f : blast ? cfg.blast.width : v.mode == Mode::Slice ? cfg.slice.width : cfg.laser.width;
     const float wide = blast ? 1.8f : 1;
     // Подсвечиваем каждое начало отдельно. Вблизи лица широкие ореолы
     // не должны перекрывать промежуток между глазами.
     ribbon(start,ray.point,v.camera,w*fx.haloWidth,fx.halo,fx.haloAlpha,pulse,wide);
-    if (!blast && w > 0 && fx.coreAlpha > 0) {
-        const Vec3 delta = ray.point-start;
-        const Vec3 tip = start+delta*std::min(1.f,1.25f/std::max(.001f,delta.length()));
-        ribbon(start,tip,v.camera,std::min(w*1.6f,.024f),fx.core,fx.coreAlpha/2,pulse,1);
-    }
     ribbon(start,ray.point,v.camera,w*fx.shellWidth,fx.shell,fx.shellAlpha,pulse,wide);
-    ribbon(start,ray.point,v.camera,w,fx.core,fx.coreAlpha,pulse,1);
+    ribbon(start,ray.point,v.camera,w,fx.core,fx.coreAlpha,pulse,wide);
     if (fx.coreAlpha > 0 && (start-v.camera.origin).dot(v.camera.forward) > .12f &&
         (ray.point-v.camera.origin).dot(v.camera.forward) > .12f)
         line(start,ray.point,fx.core,fx.coreAlpha/2);
     if (ray.hit) {
-        const bool metal = ray.target.type == 2 && v.mode == Mode::Laser;
+        const bool metal = ray.target.type == 2 && v.mode == Mode::Laser &&
+            (ray.material == 0xFA73FCA1u || ray.material == 0xEA34E8F8u) &&
+            (cfg.profile == Config::Profile::Heat || cfg.profile == Config::Profile::Vaporize);
         const float hot = metal ? clamp01(v.heat) : 0.f;
         const float amount = blast ? 1.45f : .5f + v.heat*.45f;
         const auto p = ray.point+ray.normal*.035f;
@@ -136,16 +133,6 @@ void hud(const Config& cfg, const View& v) {
             else rect(.5f+sign*.032f/ratio,.5f,.002f/ratio,.009f,white);
         }
     }
-    if (v.mode == Mode::Blast) {
-        for (int i = 0; i < 36; ++i) {
-            const float u = (i+.5f)/36, a = u*360*rad;
-            const float r = .023f+v.pulse*.006f;
-            const bool limit = v.limit < 1 && std::abs(u-v.limit) <= 1.f/72;
-            const auto c = limit || v.pulse > 0 ? white : u <= v.charge ? red : dim;
-            rect(.5f+r*std::sin(a)/ratio,.5f-r*std::cos(a),.0025f/ratio,limit?.007f:.0025f,c,
-                 u > v.limit && !limit ? 55 : 225);
-        }
-    }
     if (!cfg.unlimited) {
         rect(.5f,.543f,.065f,.003f,dim);
         rect(.4675f+.0325f*v.energy,.543f,.065f*v.energy,.003f,red);
@@ -185,6 +172,7 @@ void Renderer::clear() {
     stop(start_);
     stop(sound_);
     trail_ = {};
+    arcs_ = {};
     sparkAt_ = smokeAt_ = 0;
 }
 void Renderer::play(Config& cfg, Cue cue, Ped ped) {
@@ -198,30 +186,66 @@ void Renderer::play(Config& cfg, Cue cue, Ped ped) {
 }
 void Renderer::impact(Config& cfg, Mode mode, const Ray& hit, double now) {
     if (!cfg.visuals || !hit.hit) return;
-    const bool slice = mode == Mode::Slice, blast = mode == Mode::Blast;
-    const auto p = hit.point+hit.normal*.035f;
-    const float duration = slice ? .115f : .075f;
-    if (slice || blast) trail_[cursor_++ % trail_.size()] = {p,now+duration,duration,blast ? 2.4f : .3f};
-    auto& fx = cfg.fx;
-    if (now >= sparkAt_) {
-        particle(fx.asset.data(),fx.sparks.data(),p,fx.size*(blast ? 2.3f : 1.f));
-        sparkAt_ = now+fx.interval*(slice ? .32f : 1.f);
+    const Vec3 p = hit.point+hit.normal*.035f;
+    const float life = mode == Mode::Slice ? .115f : .075f;
+    auto& spot = trail_[cursor_++ % trail_.size()];
+    spot = {p,now+life,life,mode == Mode::Blast ? 1.4f : .3f};
+    if (hit.target.type == 2 && identify(hit.target.id) == hit.target) {
+        spot.anchor = hit.target;
+        spot.point = vec(ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(hit.target.id,p.x,p.y,p.z));
     }
-    if ((!hit.target.id || (hit.target.type == 2 && mode == Mode::Laser)) && now >= smokeAt_) {
-        char core[] = "core", steam[] = "ent_sht_steam";
-        particle(core,steam,p,.18f);
-        smokeAt_ = now+.24;
+    char core[] = "core";
+    auto emit = [&](std::string name,float size,double delay) {
+        if (now < sparkAt_) return;
+        particle(core,name.data(),p,size);
+        sparkAt_ = now+delay;
+    };
+    if (mode == Mode::Laser && cfg.profile == Config::Profile::Freeze)
+        return emit("ent_amb_cold_air_floor",.35f,.12);
+    if (mode == Mode::Laser && cfg.profile == Config::Profile::Electric)
+        return emit("ent_dst_elec_crackle",.35f,.10);
+    switch (hit.material) {
+    case 0xFA73FCA1u: case 0xEA34E8F8u:
+        if (now >= sparkAt_) {
+            particle(cfg.fx.asset.data(),cfg.fx.sparks.data(),p,cfg.fx.size);
+            sparkAt_ = now+cfg.fx.interval;
+        }
+        if (now >= smokeAt_) {
+            char steam[] = "ent_sht_steam";
+            particle(core,steam,p,.18f);
+            smokeAt_ = now+.24;
+        }
+        break;
+    case 0x46CA81E8u: case 0xBF59B491u: case 0x10DD5498u: emit("bul_concrete",.4f,.1); break;
+    case 0x2114B37Du: case 0xEA3746BDu: emit("bul_wood_splinter",.35f,.115); break;
+    case 0x37E12A0Bu: case 0x4A57FFCAu: case 0x23EF48BCu: emit("bul_glass_mini",.35f,.13); break;
+    case 0xF7503F13u: emit("bul_rubber_dust",.35f,.1); break;
+    case 0x19F81600u: case 0x3B982E13u: emit("bul_water",.45f,.12); break;
+    default: break;
     }
+}
+void Renderer::arc(Vec3 a, Vec3 b, double now) {
+    arcs_[branch_++ % arcs_.size()] = {a,b,now+.10};
+}
+void Renderer::vapor(Config& cfg, Vec3 point, double now) {
+    if (!cfg.visuals) return;
+    trail_[cursor_++ % trail_.size()] = {point,now+.115,.115f,4.f};
+    char core[] = "core", steam[] = "ent_sht_steam";
+    particle(core,steam,point,.85f);
 }
 void Renderer::draw(Config& cfg, const View& v) {
     if (cfg.hud || v.phase == Phase::Selecting) hud(cfg,v);
-    if (v.phase == Phase::Charging && sound_ >= 0 && !cfg.variable.empty()) {
-        // У старой обёртки второй аргумент имеет тип Any*. Передаём имя
-        // параметра через тот же хеш в изменяемом буфере, без приведения к Any*.
-        invoke<Void>(0xAD6B3148A78AE9B6ULL,sound_,cfg.variable.data(),v.charge);
-    }
     if (!cfg.visuals || !v.valid) return;
     const auto& fx = cfg.fx;
+    for (const auto& arc : arcs_) if (arc.until > v.now) {
+        Vec3 last = arc.a;
+        for (int i=1;i<=7;++i) {
+            Vec3 point = arc.a+(arc.b-arc.a)*(float(i)/7);
+            if (i < 7) point = point+v.camera.up*(.08f*std::sin(float(83*v.now)+i*4));
+            line(last,point,fx.core,235);
+            last = point;
+        }
+    }
     const float pulse = 1 + fx.pulse*static_cast<float>(std::sin(6.28318530718*fx.hz*v.now));
     if (cfg.debug) {
         marker(v.face.left,{32,240,255});
@@ -245,7 +269,12 @@ void Renderer::draw(Config& cfg, const View& v) {
     }
     for (auto& s : trail_) if (s.until > v.now) {
         const float remaining = static_cast<float>(s.until-v.now)/s.duration;
-        light(s.point,v.camera.origin,fx.shell,fx.hitRange,s.scale*remaining*fx.hitLight);
+        Vec3 p = s.point;
+        if (s.anchor.id) {
+            if (!(identify(s.anchor.id) == s.anchor)) { s = {}; continue; }
+            p = vec(ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(s.anchor.id,p.x,p.y,p.z));
+        }
+        if (finite(p)) light(p,v.camera.origin,fx.shell,fx.hitRange,s.scale*remaining*fx.hitLight);
     }
 }
 } // namespace superman::heat

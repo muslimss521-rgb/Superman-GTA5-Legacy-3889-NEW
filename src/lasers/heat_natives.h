@@ -16,10 +16,19 @@ inline constexpr char header[] = "Heat Vision\r\nLast call 0x0000000000000000 pe
                                  "Last model: -------- handle=0x00000000\r\n";
 inline constexpr size_t rowSize = 256;
 inline constexpr size_t history = 8;
-inline constexpr size_t logSize = sizeof(header)-1 + (1+history)*rowSize;
+inline constexpr size_t logSize = sizeof(header)-1 + (4+history)*rowSize;
 
 // Сохраняем ещё и последний кадр с вводом, чтобы отпускание W перед
 // просмотром файла не уничтожило показания. Никаких записей клавиатуры.
+inline void report(int mode, const char* text) {
+    if (!record || mode < 0 || mode >= 3) return;
+    auto row = record + sizeof(header)-1 + (1+history+mode)*rowSize;
+    std::memset(row,' ',rowSize);
+    std::memcpy(row,text,std::min<size_t>(rowSize-2,std::strlen(text)));
+    row[rowSize-2] = '\r';
+    row[rowSize-1] = '\n';
+}
+
 inline void flight(const FlightFrame& f) {
     if (!record || !f.player) return;
     char* now = record + sizeof(header)-1;

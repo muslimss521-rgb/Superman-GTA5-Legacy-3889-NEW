@@ -8,8 +8,8 @@
 namespace superman::heat {
 using flight_detail::Vec3;
 enum class Mode { Laser, Slice, Blast };
-enum class Phase { Idle, Selecting, Warmup, Firing, Sweeping, Charging, Burst, Recovery };
-enum class Cue { Start, Laser, Slice, Charge, Blast };
+enum class Phase { Idle, Selecting, Warmup, Firing, Sweeping, Recovery };
+enum class Cue { Start, Laser, Slice, Blast };
 
 struct Eyes {
     Vec3 left{}, right{};
@@ -30,7 +30,8 @@ struct Config {
     struct Laser {
         float range = 180, warmup = .07f, fade = .1f, width = .014f, tick = .05f;
         float start = 180, peak = 360, heat = .75f, engine = 240;
-        bool ignite = true, explode = false;
+        float tyreRadius = .30f, tyreHeat = .12f;
+        bool tyres = true, ignite = true, explode = false;
         float fireAfter = .45f, explodeAfter = 2.5f;
     } laser;
     struct Slice {
@@ -41,9 +42,8 @@ struct Config {
         float width = .015f, damage = 450, engine = 350, impulse = 6;
     } slice;
     struct Blast {
-        float range = 220, minimum = .18f, full = .85f, burst = .16f, recovery = .9f;
-        float width = .045f, damageMin = 300, damageMax = 1100, engineMin = 350, engineMax = 1400;
-        float radiusMin = 2, radiusMax = 6, areaMin = 100, areaMax = 450, impulseMin = 8, impulseMax = 28;
+        float range = 220, width = .045f, tick = .05f, ped = 720, engine = 1000;
+        float interval = .25f, radius = 3, damage = 100, impulse = 12;
         int targets = 12;
         bool explode = false;
     } blast;
@@ -56,13 +56,13 @@ struct Config {
         float interval = .085f, size = .7f;
     } fx;
     struct Energy {
-        float capacity = 100, drain = 12, slice = 18, minimum = 20, maximum = 45;
+        float capacity = 100, drain = 12, slice = 18, blast = 32;
         float delay = .8f, regen = 16;
     } energy;
     Eyes eyes;
     std::unordered_map<Hash, Eyes> overrides;
-    std::array<Sound, 5> sounds;
-    std::string variable;
+    std::array<Sound, 4> sounds;
+    enum class Profile { Heat, Freeze, Electric, Disarm, Vaporize } profile = Profile::Heat;
     static Config load(const std::wstring& path, const FlightConfig& flight);
 };
 } // namespace superman::heat

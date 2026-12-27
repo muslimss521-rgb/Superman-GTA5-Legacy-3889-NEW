@@ -68,7 +68,10 @@ struct LaserSim {
     bool eyeless = false, headless = false, sweep = false, sky = false, blockedWave = false;
     bool rifleReady = false;
     std::map<Hash,int> typed;
-    int dents = 0;
+    int dents = 0, tyres = 0;
+    bool wheels = false;
+    float crushed = 0;
+    Hash material = 0xFA73FCA1u;
     int bullets = 0, power = 0, requests = 0;
     int unsafeModelReads = 0, targetModelReads = 0;
     int target = 3, blocked = 0, menu = 0, delay = 0, status = 2, model = 42;
@@ -208,13 +211,16 @@ PUINT64 nativeCall() {
         sim.heights.push_back(f(2));
         sim.rays.emplace_back();
         return ret(++sim.starts);
+    case 0x65287525D951F6BEULL:
     case 0x3D87450E15D98694ULL: {
         auto& p = sim.rays.at(num(0) - 1);
         if (p.vision) {
             CHECK(!p.consumed);
             if (p.reads++ < p.wait) return ret(1);
             p.consumed = true;
-            *arg<Entity*>(4) = p.target;
+            CHECK(hash == 0x65287525D951F6BEULL && nArgs == 6 && arg<Hash*>(4) && arg<Entity*>(5));
+            *arg<Hash*>(4) = hv.material;
+            *arg<Entity*>(5) = p.target;
         } else ++p.reads;
         *arg<BOOL*>(1) = p.hit;
         *arg<Vector3*>(2) = p.point;
@@ -347,7 +353,16 @@ PUINT64 nativeCall() {
         if (num(1) == 0x796E) return ret(hv.headless ? -1 : 7);
         CHECK(num(1) == 0x62AC || num(1) == 0x6B52);
         return ret(hv.eyeless ? -1 : num(1) == 0x62AC ? 8 : 9);
-    case 0x44A8FCB8ED227738ULL: CHECK(false); break;
+    case 0x678B9BB8C3F58FEBULL: return ret(int(hv.wheels));
+    case 0x7F6DB52EEFC96DF8ULL: return ret(1);
+    case 0xFB71170B7E76ACBAULL: return ret(std::string(arg<char*>(1))=="wheel_lr" ? 9 : -1);
+    case 0x44A8FCB8ED227738ULL:
+        CHECK(hv.wheels && num(0)==2 && num(1)==9);
+        return ret(xyz(0,20,0));
+    case 0xEC6A202EE4960385ULL:
+        CHECK(num(0)==2 && num(1)==4 && !num(2) && near(f(3),1000));
+        ++hv.tyres;
+        break;
     case 0x17C07FC640E86B4EULL: /* GET_PED_BONE_COORDS */
         CHECK(nArgs == 5);
         if (num(1) == 0x62AC || num(1) == 0x6B52) {
@@ -373,7 +388,7 @@ PUINT64 nativeCall() {
         hv.damage[num(0)] += num(1); break;
     case 0x2274BC1C4885E333ULL: return ret(xyz(0,1,0));
     case 0xF271147EB7B40F12ULL: return ret(1000.f);
-    case 0xB77D05AC8C78AADBULL: CHECK(f(1)<1000.f); break;
+    case 0xB77D05AC8C78AADBULL: hv.crushed += 1000.f-f(1); CHECK(f(1)<1000.f); break;
     case 0xA1DD317EA8FD4F29ULL: ++hv.dents; break;
     case 0xC45D23BAF168AAB8ULL: /* GET_VEHICLE_ENGINE_HEALTH */ return ret(1000.f-hv.engine[num(0)]);
     case 0x45F6D8EEF34ABEF1ULL: /* SET_VEHICLE_ENGINE_HEALTH */ hv.engine[num(0)] = 1000.f-f(1); break;

@@ -132,7 +132,7 @@ void Runtime::update() {
     FlightFrame frame = flight_.update(dt, heat_.aiming());
     // Включаем до обработки попаданий и ударной волны, в том числе для Blast.
     updateProtection(frame.active() || frame.state == FlightState::Landing ||
-                     heat_.aiming() || heat_.phase() == heat::Phase::Burst, dt);
+                     heat_.aiming(), dt);
     if (frame.command > .5f) frame.afterProtection = flight_.readHorizontal();
     animation_.update(frame);
     if (frame.command > .5f) frame.afterPose = flight_.readHorizontal();
