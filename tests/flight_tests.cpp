@@ -67,6 +67,8 @@ struct LaserSim {
     bool active = false, armed = false, paused = false, swimming = false;
     bool eyeless = false, headless = false, sweep = false, sky = false, blockedWave = false;
     bool rifleReady = false;
+    std::map<Hash,int> typed;
+    int dents = 0;
     int bullets = 0, power = 0, requests = 0;
     int unsafeModelReads = 0, targetModelReads = 0;
     int target = 3, blocked = 0, menu = 0, delay = 0, status = 2, model = 42;
@@ -366,7 +368,13 @@ PUINT64 nativeCall() {
         CHECK(num(9)==sim.player && !num(10) && num(11) && f(12)>0);
         CHECK((heat::vec(triple(0))-heat::vec(triple(3))).length()<.66f);
         ++hv.bullets; hv.power += num(6); break;
-    case 0x697157CED63F18D4ULL: /* APPLY_DAMAGE_TO_PED */ CHECK(nArgs == 5 && !num(3) && !num(4) && num(0) != sim.player); hv.damage[num(0)] += num(1); break;
+    case 0x697157CED63F18D4ULL: /* APPLY_DAMAGE_TO_PED */ CHECK(nArgs == 5 && !num(3) && num(0) != sim.player);
+        hv.typed[arg<Hash>(4)] += num(1);
+        hv.damage[num(0)] += num(1); break;
+    case 0x2274BC1C4885E333ULL: return ret(xyz(0,1,0));
+    case 0xF271147EB7B40F12ULL: return ret(1000.f);
+    case 0xB77D05AC8C78AADBULL: CHECK(f(1)<1000.f); break;
+    case 0xA1DD317EA8FD4F29ULL: ++hv.dents; break;
     case 0xC45D23BAF168AAB8ULL: /* GET_VEHICLE_ENGINE_HEALTH */ return ret(1000.f-hv.engine[num(0)]);
     case 0x45F6D8EEF34ABEF1ULL: /* SET_VEHICLE_ENGINE_HEALTH */ hv.engine[num(0)] = 1000.f-f(1); break;
     case 0xF6A9D9708F6F23DFULL: /* START_ENTITY_FIRE */ ++hv.ignitions; break;
@@ -818,9 +826,19 @@ void collisionTest() {
     sim.height = 1.1f;
     sim.rays[3] = {2, true, xyz(0, y + 3.2f, 49.3f), xyz(0, 0, 1)};
     sim.rays[4] = {2, true, xyz(0, y + 2.4f, 50.0f), xyz(0, -1, 0)};
-    CHECK(s.tick().state == S::Hover && sim.moves == 2 && sim.starts == 6);
+    CHECK(s.tick().state == S::Superboost && sim.moves == 2 && sim.starts == 6);
     CHECK(near(sim.position.y, y + 0.55f) && sim.velocity.y == 0.0f);
-    CHECK(s.tick().state == S::Hover && sim.moves == 2 && sim.starts == 6);
+    CHECK(s.tick().state == S::Superboost && sim.moves == 2 && sim.starts == 9);
+    CHECK(sim.velocity.z > 0);
+    sim.height = 30.f;
+    CHECK(s.tick().state == S::Superboost && sim.position.z > 50.f);
+    Scenario side;
+    side.super();
+    sim.rays[0] = {2,true,xyz(0,1,50),xyz(.7071f,-.7071f,0)};
+    CHECK(side.tick().state == S::Superboost);
+    side.tick();
+    side.tick();
+    CHECK(sim.position.x > 0 && sim.velocity.y > 0 && side.frame.state == S::Superboost);
 
     Scenario floor;
     floor.super();
@@ -905,6 +923,28 @@ void manualLandingTest() {
         CHECK(sim.rotation.x == 0 && sim.rotation.y == 0 && sim.gravity);
     }
 
+    for (bool fast : {false,true}) {
+        Scenario dive;
+        if (fast) dive.super(); else dive.boost();
+        for (int i=0; i<100; ++i) dive.tick();
+        const float initial = dive.frame.speed;
+        sim.height = 150.f;
+        sim.duckEdge = true;
+        dive.tick();
+        CHECK(near(initial,dive.frame.speed));
+        if (fast) {
+            const float z = sim.position.z;
+            dive.tick();
+            CHECK(near(z-sim.position.z,initial*.02f,.01f));
+            sim.height = 5.f;
+            const auto idx = sim.starts-3;
+            sim.rays[idx] = {2,true,xyz(0,sim.position.y,sim.position.z-5.f),xyz(0,0,1)};
+            sim.height = 2.55f;
+            CHECK(dive.tick().state == S::Braking && sim.velocity.z < 0.f);
+            sim.height = 1.f;
+            CHECK(dive.tick().state == S::Landing && sim.gravity);
+        } else CHECK(near(-sim.velocity.z,initial));
+    }
     Scenario interrupted;
     interrupted.start();
     sim.duckEdge = true;
@@ -948,6 +988,16 @@ void manualLandingTest() {
 }
 
 void bankTest() {
+    for (float sign : {-1.f,1.f}) {
+        Scenario view;
+        view.start();
+        sim.cameraRot.x = 60.f*sign;
+        for (int i=0;i<80;++i) view.tick();
+        CHECK(near(sim.rotation.x,39.f*sign,.02f));
+        sim.keys['W'] = sim.keys[VK_SHIFT] = true;
+        for (int i=0;i<80;++i) view.tick();
+        CHECK(near(sim.rotation.x,60.f*sign,.02f));
+    }
     for (int fps : {30,60,120}) {
         for (float sign : {-1.f,1.f}) {
             Scenario s;
@@ -1095,7 +1145,7 @@ void handoffTest() {
             f.state = next;
             sim.falling = true;
             anim.update(f);
-            CHECK(sim.stops == 0 && sim.clears == 0 && sim.playing && sim.blend == 6.f);
+            CHECK(sim.stops == 0 && sim.clears == 0 && sim.playing && sim.blend == (next == S::Superboost ? 9.f : next == S::Boost ? 6.f : 4.5f));
             sim.falling = false;
         }
         sim.playing = false;

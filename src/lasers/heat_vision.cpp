@@ -32,12 +32,8 @@ void HeatVisionController::initialize(Config config, bool sharedCore) {
     nextSign_ = 1;
     last_ = {};
     lookAt_ = 0;
-    waitRelease_ = false;
-    if (cfg_.scale > 0) {
-        // Загружаем ресурс заранее. Оружие в инвентарь игрока не добавляется.
-        WEAPON::REQUEST_WEAPON_ASSET(kCarbine,31,FALSE);
-        rifleRequested_ = true;
-    }
+    // Удержание R до F10 не считается командой атаки.
+    waitRelease_ = down(cfg_.fire);
     render_.initialize(cfg_,sharedCore);
 }
 
@@ -45,8 +41,6 @@ void HeatVisionController::shutdown() noexcept {
     if (!enabled_) return;
     cancel();
     render_.shutdown(cfg_);
-    if (rifleRequested_) WEAPON::REMOVE_WEAPON_ASSET(kCarbine);
-    rifleRequested_ = false;
     enabled_ = false;
     owner_ = 0;
     model_ = 0;
@@ -403,7 +397,12 @@ void HeatVisionController::update(const FlightFrame& frame) {
         mode_ = preview_ = selected;
         labelUntil_ = now_ + .85;
     }
-    if (input.fire) capture(cfg_.fire);
+    if (input.fire) {
+        capture(cfg_.fire);
+        // Лазер работает и с оружием в руках. Исключаем обычный выстрел GTA.
+        block(ControlAttack);
+        block(ControlAttack2);
+    }
     if (input.glow) capture(cfg_.glow);
     if (input.menu) capture(cfg_.select);
     if (!pressed && input.menu && !previous.menu) {

@@ -39,7 +39,6 @@ private:
     float speed_ = 0, q_ = 0, sign_ = 1, nextSign_ = 1, offset_ = 0;
 
     bool available(Ped ped, const FlightFrame& frame) const;
-    bool rifleRequested_ = false;
     void cancel();
     bool canStart() const;
     float limit() const;

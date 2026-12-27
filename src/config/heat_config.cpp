@@ -100,7 +100,7 @@ Config Config::load(const std::wstring& path, const FlightConfig& flight) {
     c.visuals = h.flag(L"Visuals", true);
     c.audio = h.flag(L"Audio", false);
     c.hud = h.flag(L"ShowHud", true);
-    c.unarmed = h.flag(L"UnarmedOnlyOnGround", true);
+    c.unarmed = h.flag(L"UnarmedOnlyOnGround", false);
     c.boost = h.flag(L"AllowBoost", true);
     c.superboost = h.flag(L"AllowSuperboost", true);
     c.group = h.flag(L"ProtectPlayerGroup", true);

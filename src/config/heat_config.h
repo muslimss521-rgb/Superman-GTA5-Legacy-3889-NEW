@@ -22,7 +22,7 @@ struct Sound { std::string name, set; };
 // Внутри контроллера все интервалы в секундах, включая значения из полей *Ms.
 struct Config {
     bool enabled = true, unlimited = true, visuals = true, audio = false, hud = true;
-    bool unarmed = true, boost = true, superboost = true, group = true, mission = true, debug = false;
+    bool unarmed = false, boost = true, superboost = true, group = true, mission = true, debug = false;
     std::array<int,3> shortcuts{'1','2','3'};
     int fire = 'R', select = 'E', glow = 'G';
     float scale = 1, age = .12f;

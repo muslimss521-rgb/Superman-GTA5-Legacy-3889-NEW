@@ -14,7 +14,7 @@ using State = FlightState;
 constexpr float kRad = 0.01745329251994329577f;
 constexpr float kEpsilon = 0.0001f;
 constexpr float kLandingHeight = 1.25f, kImpactSpeed = 8.0f;
-constexpr float kDescentSpeed = 40.0f; // м/с, только при посадке по команде
+constexpr float kIdleDescent = 40.0f; // Только когда парим без движения.
 constexpr float kSupportSpeed = 0.1f;
 constexpr float kLevels[] = {0.20f, 0.90f, 1.60f};
 constexpr float kRootHeight = 0.90f; // Приближённое расстояние от корня стандартного педа до стоп.
@@ -158,7 +158,8 @@ void FlightController::enable(Ped ped, float cameraYaw, bool groundJump) {
         ENTITY::HAS_COLLISION_LOADED_AROUND_ENTITY(ped) &&
         !ENTITY::IS_ENTITY_WAITING_FOR_WORLD_COLLISION(ped))) ? State::Takeoff : State::Hover;
     previousYaw_ = cameraYaw;
-    turnLean_ = 0.f;
+    turnLean_ = slideTime_ = transitionPitch_ = 0.f;
+    pose_ = state_;
     yaw_ = ENTITY::GET_ENTITY_ROTATION(ped, 2).z;
     pitch_ = roll_ = bob_ = timer_ = 0.0f;
     primed_ = blocked_ = releaseBrake_ = sweptBrake_ = floorApproach_ = false;
@@ -197,6 +198,7 @@ void FlightController::shutdown() noexcept {
 }
 
 void FlightController::stopAtObstacle(const char* reason) {
+    slideTime_ = 0.f;
     stopReason_ = reason;
     cancelSweep();
     currentVelocity_ = targetVelocity_ = {};
@@ -219,6 +221,8 @@ void FlightController::descendToLand(float dt) {
         cancelSweep();
         primed_ = blocked_ = releaseBrake_ = sweptBrake_ = floorApproach_ = false;
         manualDescent_ = true;
+        slideTime_ = 0.f;
+        descentSpeed_ = currentSpeed_ > .35f ? currentSpeed_ : kIdleDescent;
         trackingMotion_ = inhibitBoost_ = false;
         recovery_ = false;
         stalled_ = 0.f;
@@ -238,10 +242,16 @@ void FlightController::descendToLand(float dt) {
         else disable(State::Landing);
         return;
     }
-    // Спускаемся средствами физики RAGE. Ограничиваем путь за кадр остатком
-    // высоты до отметки 1 м, чтобы при низком FPS не уйти под поверхность.
-    currentSpeed_ = std::min(kDescentSpeed, (height - 1.0f) / std::max(dt, 0.12f));
-    currentVelocity_ = {0.0f, 0.0f, -currentSpeed_};
+    // Сохраняем модуль скорости на момент команды. На сверхскорости
+    // проверяем вертикальный путь теми же капсулами, что и при полёте.
+    currentSpeed_ = descentSpeed_;
+    currentVelocity_ = {0.f,0.f,-descentSpeed_};
+    if (descentSpeed_ > 100.f && (sweep_.pending || height > 4.f)) {
+        stepSweep(dt);
+        return;
+    }
+    // Последний физический шаг не должен пройти сквозь землю.
+    currentVelocity_.z = -std::min(descentSpeed_, (height-1.f)/std::max(dt,.001f));
     velocity(owner_, currentVelocity_);
 }
 
@@ -306,6 +316,18 @@ void FlightController::selectState(const Input& input, FlightFrame& frame) {
     }
 }
 
+// Проецируем скорость на плоскость фасада. При лобовом контакте
+// у касательной нет направления, поэтому выбираем подъём вдоль стены.
+void FlightController::slide() {
+    const float inward = currentVelocity_.dot(wallNormal_);
+    if (inward > .1f*currentSpeed_) { slideTime_ = 0.f; return; }
+    Vec3 tangent = currentVelocity_ - wallNormal_*inward;
+    if (tangent.length() < currentSpeed_*.18f)
+        tangent = Vec3{0.f,0.f,1.f} - wallNormal_*wallNormal_.z;
+    const Vec3 out = tangent*(1.f/std::max(kEpsilon,tangent.length())) + wallNormal_*.08f;
+    currentVelocity_ = out*(currentSpeed_/std::max(kEpsilon,out.length()));
+}
+
 void FlightController::steer(const Input& input, const Vector3& camera, float dt) {
     if (state_ == State::Takeoff || blocked_ || floorApproach_) return;
     if (state_ == State::Braking) {
@@ -355,6 +377,12 @@ void FlightController::steer(const Input& input, const Vector3& camera, float dt
         currentVelocity_ = {};
     }
     currentSpeed_ = currentVelocity_.length();
+    if (state_ != State::Superboost) slideTime_ = 0.f;
+    if (slideTime_ > 0.f) {
+        slideTime_ = std::max(0.f, slideTime_-dt);
+        if (targetVelocity_.dot(wallNormal_) > 0.f) slideTime_ = 0.f;
+        else slide();
+    }
     if (sweptBrake_ && currentSpeed_ < kImpactSpeed) {
         cancelSweep();
         sweptBrake_ = false;
@@ -375,9 +403,21 @@ void FlightController::orient(const Input& input, const Vector3& camera, float d
     // В начале манёвра переносим вес, с набором скорости усиливаем наклон.
     // Высокоскоростной клип уже горизонтальный. Поверх него нужен только угол камеры.
     const float lean = (.65f + .35f * speed) * scale;
-    const float pitchGoal = neutral ? 0.f : high ? std::clamp(camera.x, -80.f, 80.f) :
-        std::clamp(camera.x * .25f - input.forward * (input.forward < 0.f ? 18.f : 16.f) * lean,
-                   -22.f, 22.f);
+    // Короткое движение корпуса при смене клипа. В середине перехода
+    // наклон максимален, на обоих концах его добавка и производная равны нулю.
+    if (pose_ != state_) {
+        transitionAge_ = 0.f;
+        transitionPitch_ = state_ == State::Superboost ? -9.f :
+            state_ == State::Boost ? -6.f : fast(pose_) ? 8.f : 0.f;
+        pose_ = state_;
+    }
+    transitionAge_ = std::min(.28f,transitionAge_+dt);
+    const float pulse = std::sin(transitionAge_*(3.14159265f/.28f));
+    const float viewPitch = std::clamp(camera.x,-80.f,80.f);
+    const float weight = neutral ? 0.f : input.forward*(input.forward < 0.f ? 18.f : 16.f)*lean;
+    const float basePitch = high ? viewPitch : viewPitch*.65f-weight*(1.f-std::abs(viewPitch)/80.f);
+    const float pitchGoal = blocked_ || manualDescent_ || floorApproach_ ? 0.f :
+        std::clamp(basePitch+transitionPitch_*pulse*pulse,-80.f,80.f);
     // Анимация виража поверх текущего клипа. Отсекаем мелкое дрожание
     // обзора. Заходим в крен быстрее, чем расправляемся после поворота.
     // Рост yaw означает левый поворот, положительный roll наклоняет вправо.
@@ -433,6 +473,11 @@ void FlightController::beginSweep(float dt) {
     sweep_.speed = motion.length();
     sweep_.direction = motion * (1.0f / sweep_.speed);
     sweep_.distance = std::min(kMaxStep, sweep_.speed * dt);
+    if (manualDescent_) {
+        const float h = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(owner_);
+        if (!std::isfinite(h) || h < 0.f) { stopAtObstacle(); return; }
+        sweep_.distance = std::min(sweep_.distance,std::max(0.f,h-1.f));
+    }
     sweep_.pending = true;
     const Vec3 end = sweep_.start + sweep_.direction * sweep_.distance;
     STREAMING::REQUEST_COLLISION_AT_COORD(end.x, end.y, end.z);
@@ -516,7 +561,14 @@ void FlightController::stepSweep(float dt) {
             sweep_.speed >= kImpactSpeed && sweep_.direction.z <= 0.05f;
         const float height = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(owner_);
         const float gap = destination.z - best->point.z;
-        if (floor && height >= 0.0f && height <= kLandingHeight && !atWater(owner_)) {
+        if (manualDescent_) {
+            // До пола оставлен безопасный зазор. Последний метр отдаём RAGE.
+            const bool surface = best->normal.z > .55f && gap >= 0.f && gap <= config_.collisionClearance+2.5f;
+            cancelSweep();
+            if (!surface || !std::isfinite(height) || height < 0.f || height > 4.f) stopAtObstacle();
+            else if (height <= kLandingHeight && !atWater(owner_)) disable(State::Landing);
+            else velocity(owner_,{0.f,0.f,-std::min(descentSpeed_,std::max(0.f,height-1.f)/std::max(dt,.001f))});
+        } else if (floor && height >= 0.0f && height <= kLandingHeight && !atWater(owner_)) {
             disable(State::Landing);
         } else if (floor && height > kLandingHeight &&
                    height <= config_.collisionClearance + 2.5f &&
@@ -529,6 +581,14 @@ void FlightController::stepSweep(float dt) {
             floorTime_ = currentSpeed_ = 0.0f;
             currentVelocity_ = {};
             velocity(owner_, {});
+        } else if (state_ == State::Superboost && std::abs(best->normal.z) < .55f &&
+                   vec(best->normal).length() > .9f) {
+            wallNormal_ = vec(best->normal)*(1.f/vec(best->normal).length());
+            cancelSweep();
+            slideTime_ = .22f;
+            slide();
+            // До нового проверенного сегмента нет второго перемещения.
+            velocity(owner_,{});
         } else {
             stopAtObstacle(best->normal.z > .55f ? "floor-hit" : "obstacle");
         }
@@ -538,6 +598,14 @@ void FlightController::stepSweep(float dt) {
     // тике. При обычной задержке в один кадр нет потери половины скорости.
     const float elapsed = sweep_.age;
     sweep_ = {};
+    if (manualDescent_) {
+        const float h = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(owner_);
+        if (!std::isfinite(h) || h < 0.f || atWater(owner_)) stopAtObstacle();
+        else if (h <= kLandingHeight) disable(State::Landing);
+        else if (h <= 4.f) velocity(owner_,{0.f,0.f,-std::min(descentSpeed_,(h-1.f)/std::max(dt,.001f))});
+        else beginSweep(elapsed);
+        return;
+    }
     if (!wet_ && fast(state_) && impact(ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(owner_),
             currentSpeed_, currentVelocity_.z / std::max(currentSpeed_, kEpsilon)) && !atWater(owner_)) {
         disable(State::Landing);

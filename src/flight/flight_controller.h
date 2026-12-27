@@ -86,6 +86,11 @@ private:
     Ped firstTapPed_ = 0;
     bool firstTapGrounded_ = false;
     float timer_ = 0.0f, bob_ = 0.0f, drag_ = 0.0f;
+    FlightState pose_ = FlightState::Grounded;
+    float transitionAge_ = 0.f, transitionPitch_ = 0.f;
+    float descentSpeed_ = 0.f, slideTime_ = 0.f;
+    Vec3 wallNormal_{};
+    void slide();
     float turnLean_ = 0.f;
     float pitch_ = 0.0f, roll_ = 0.0f, yaw_ = 0.0f, previousYaw_ = 0.0f;
     float currentSpeed_ = 0.0f;
