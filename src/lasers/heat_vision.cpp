@@ -2,7 +2,7 @@
 
 #include <utility>
 #include "enums.h"
-#include "natives.h"
+#include "lasers/heat_natives.h"
 
 namespace superman::heat {
 namespace {

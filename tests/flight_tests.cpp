@@ -260,9 +260,10 @@ PUINT64 nativeCall() {
     case 0x0A6DB4965674D243ULL: /* GET_SELECTED_PED_WEAPON */ return ret(hv.armed ? 1u : 0xA2719263u);
     case 0x0A7B270912999B3CULL: /* IS_ENTITY_A_MISSION_ENTITY */ return ret(int(num(0) == hv.mission));
     case 0x9BB01E3834671191ULL: /* IS_PED_GROUP_MEMBER */ return ret(int(num(0) == hv.member));
-    case 0xBB40DD2270B65366ULL: /* GET_PED_IN_VEHICLE_SEAT */ return ret(std::max(0,hv.passenger));
+    case 0xBB40DD2270B65366ULL: /* GET_PED_IN_VEHICLE_SEAT */ CHECK(nArgs == 3 && !num(2)); return ret(std::max(0,hv.passenger));
     case 0xE83D4F9BA2A38914ULL: /* GET_ENTITY_HEADING */ return ret(hv.heading);
     case 0x8E2530AA8ADA980EULL: /* SET_ENTITY_HEADING */ hv.heading = f(1); break;
+    case 0x14D6F5678D8F1B37ULL: /* GET_GAMEPLAY_CAM_COORD */
     case 0xA200EB1EE790F448ULL: /* _GET_GAMEPLAY_CAM_COORDS */
         return ret(xyz(sim.position.x,sim.position.y-2,sim.position.z+.755f));
     case 0x5B4E4C817FCC2DFBULL: /* _GET_GAMEPLAY_CAM_ROT */ CHECK(num(0) == 2); ++hv.cameraReads; return ret(sim.cameraRot);
@@ -271,19 +272,20 @@ PUINT64 nativeCall() {
         if (num(1) == 0x796E) return ret(hv.headless ? -1 : 7);
         CHECK(num(1) == 0x62AC || num(1) == 0x6B52);
         return ret(hv.eyeless ? -1 : num(1) == 0x62AC ? 8 : 9);
-    case 0x44A8FCB8ED227738ULL: /* GET_WORLD_POSITION_OF_ENTITY_BONE */ {
-        CHECK(num(1) >= 7 && num(1) <= 9);
-        const int bone = num(1);
-        return ret(xyz(sim.position.x + (bone == 7 ? 0 : bone == 8 ? -.032f : .032f),
-            sim.position.y + (bone == 7 ? 0 : .095f),sim.position.z + (bone == 7 ? .7f : .755f)));
-    }
+    case 0x44A8FCB8ED227738ULL: CHECK(false); break;
     case 0x17C07FC640E86B4EULL: /* GET_PED_BONE_COORDS */
+        CHECK(nArgs == 5);
+        if (num(1) == 0x62AC || num(1) == 0x6B52) {
+            CHECK(!hv.eyeless);
+            return ret(xyz(sim.position.x+(num(1) == 0x62AC ? -.032f : .032f),
+                sim.position.y+.095f,sim.position.z+.755f));
+        }
         CHECK(num(1) == 0x796E);
         return ret(xyz(sim.position.x+f(2),sim.position.y+f(3),sim.position.z+.7f+f(4)));
     case 0x1899F328B0E12848ULL: /* GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS */
         return ret(xyz(sim.position.x+f(1),sim.position.y+f(2),sim.position.z+f(3)));
     case 0x0A794A5A57F8DF91ULL: /* GET_ENTITY_FORWARD_VECTOR */ return ret(xyz(0,1,0));
-    case 0x697157CED63F18D4ULL: /* APPLY_DAMAGE_TO_PED */ CHECK(nArgs == 3 && num(0) != sim.player); hv.damage[num(0)] += num(1); break;
+    case 0x697157CED63F18D4ULL: /* APPLY_DAMAGE_TO_PED */ CHECK(nArgs == 5 && !num(3) && !num(4) && num(0) != sim.player); hv.damage[num(0)] += num(1); break;
     case 0xC45D23BAF168AAB8ULL: /* GET_VEHICLE_ENGINE_HEALTH */ return ret(1000.f-hv.engine[num(0)]);
     case 0x45F6D8EEF34ABEF1ULL: /* SET_VEHICLE_ENGINE_HEALTH */ hv.engine[num(0)] = 1000.f-f(1); break;
     case 0xF6A9D9708F6F23DFULL: /* START_ENTITY_FIRE */ ++hv.ignitions; break;

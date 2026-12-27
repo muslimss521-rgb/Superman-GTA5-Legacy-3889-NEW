@@ -1,5 +1,5 @@
 #include "lasers/heat_hits.h"
-#include "natives.h"
+#include "lasers/heat_natives.h"
 
 namespace superman::heat {
 namespace {
@@ -16,8 +16,8 @@ bool allowed(const Config& cfg, Target t, Ped owner) {
     if (t.type != 2) return false;
     const int seats = std::clamp(VEHICLE::GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS(t.id), 0, 64);
     for (int seat = -1; seat < seats; ++seat) {
-        if (VEHICLE::IS_VEHICLE_SEAT_FREE(t.id, seat)) continue;
-        const Ped passenger = VEHICLE::GET_PED_IN_VEHICLE_SEAT(t.id, seat);
+        if (invoke<BOOL>(0x22AC59A870E6A669ULL,t.id,seat,FALSE)) continue;
+        const Ped passenger = invoke<Ped>(0xBB40DD2270B65366ULL,t.id,seat,FALSE);
         if (passenger && (passenger == owner || PED::IS_PED_GROUP_MEMBER(passenger, group))) return false;
     }
     return true;
@@ -27,7 +27,9 @@ void damage(Target t, float amount) {
     if (amount <= 0) return;
     if (t.type == 1) {
         const int n = static_cast<int>(std::lround(amount));
-        if (n > 0) PED::APPLY_DAMAGE_TO_PED(t.id, n, FALSE);
+        // Обёртка SDK 2016 года передаёт лишь три аргумента. Задаём
+        // дополнительные слоты явно, включая нулевой хеш оружия.
+        if (n > 0) invoke<Void>(0x697157CED63F18D4ULL,t.id,n,FALSE,0,Hash{0});
     } else if (t.type == 2) {
         const float health = VEHICLE::GET_VEHICLE_ENGINE_HEALTH(t.id);
         if (std::isfinite(health))

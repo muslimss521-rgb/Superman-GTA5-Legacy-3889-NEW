@@ -1,6 +1,6 @@
 #include "core/runtime.h"
 #include "config/ini.h"
-#include "natives.h"
+#include "lasers/heat_natives.h"
 #include <utility>
 
 namespace superman {
@@ -11,6 +11,10 @@ void Runtime::initialize(HMODULE module) {
     const auto config = FlightConfig::load(module);
     auto vision = heat::Config::load(path, config);
     if (!config.enabled && !vision.enabled) return;
+#ifdef SUPERMAN_HEAT_TRACE
+    if (vision.enabled && ini::Section(path,L"HeatVision").flag(L"TraceNatives",true))
+        heat::trace::openLog(path);
+#endif
     flight_.initialize(config);
     animation_.initialize(config);
     effects_.initialize(config);
@@ -34,6 +38,9 @@ void Runtime::shutdown() noexcept {
     effects_.shutdown();
     animation_.shutdown();
     flight_.shutdown();
+#ifdef SUPERMAN_HEAT_TRACE
+    heat::trace::closeLog();
+#endif
     initialized_ = false;
 }
 } // namespace superman

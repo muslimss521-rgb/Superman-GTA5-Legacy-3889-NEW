@@ -1,11 +1,13 @@
 #include "lasers/heat_probes.h"
 #include "enums.h"
-#include "natives.h"
+#include "lasers/heat_natives.h"
 
 namespace superman::heat {
 namespace {
-Vec3 bone(Ped ped, int index) {
-    return vec(ENTITY::GET_WORLD_POSITION_OF_ENTITY_BONE(ped, index));
+Vec3 bone(Ped ped, int id) {
+    // Индексы проверяем при привязке, но не передаём кэшированные индексы
+    // в текущий скелет. При смене LOD кость разрешается заново по ID.
+    return vec(PED::GET_PED_BONE_COORDS(ped,id,0.f,0.f,0.f));
 }
 bool sensible(Vec3 p) { return finite(p) && p.dot(p) > .00001f; }
 
@@ -45,8 +47,9 @@ Target identify(Entity id) {
 }
 
 bool cameraPose(Camera& camera) {
-    auto p = vec(CAM::_GET_GAMEPLAY_CAM_COORDS());
-    auto r = vec(CAM::_GET_GAMEPLAY_CAM_ROT(2));
+    const bool gameplay = CAM::IS_GAMEPLAY_CAM_RENDERING() != FALSE;
+    auto p = vec(gameplay ? CAM::GET_GAMEPLAY_CAM_COORD() : CAM::_GET_GAMEPLAY_CAM_COORDS());
+    auto r = vec(gameplay ? CAM::GET_GAMEPLAY_CAM_ROT(2) : CAM::_GET_GAMEPLAY_CAM_ROT(2));
     if (!sensible(p) || !finite(r)) {
         p = vec(CAM::GET_GAMEPLAY_CAM_COORD());
         r = vec(CAM::GET_GAMEPLAY_CAM_ROT(2));
@@ -66,13 +69,13 @@ void Skeleton::bind(Ped ped, Hash model, const Config& cfg) {
 
 bool Skeleton::read(Ped ped, Face& out) const {
     if (head < 0) return false;
-    const Vec3 h = bone(ped, head), body = vec(ENTITY::GET_ENTITY_COORDS(ped, TRUE));
+    const Vec3 h = bone(ped, SKEL_Head), body = vec(ENTITY::GET_ENTITY_COORDS(ped, TRUE));
     const auto height = (h-body).length();
     if (!sensible(h) || !finite(body) || height < .22f || height > 1.65f) return false;
     Vec3 a{}, b{};
     if (left >= 0 && right >= 0 && left != right) {
-        a = bone(ped, left);
-        b = bone(ped, right);
+        a = bone(ped, FB_L_Eye_000);
+        b = bone(ped, FB_R_Eye_000);
     }
     const float gap = (b-a).length();
     const bool eyes = sensible(a) && sensible(b) && (a-h).length() < .32f &&
@@ -87,6 +90,11 @@ bool Skeleton::read(Ped ped, Face& out) const {
     // Мимические кости вращаются с головой, даже когда поза клипа
     // поворачивает позвоночник на 90 градусов относительно сущности.
     const Vec3 frontHint = eyes ? unit((a+b)*.5f-h,faceHint) : faceHint;
+    // Для штатной модели без поправок дополнительные запросы осей не нужны.
+    if (eyes && upHint.z > .85f && profile.left.dot(profile.left) == 0 && profile.right.dot(profile.right) == 0) {
+        out = {a,b,faceHint};
+        return faceHint.length() > .9f && ((a+b)*.5f-h).dot(faceHint) > -.02f;
+    }
     const Vec3 axes[] = {
         unit(vec(PED::GET_PED_BONE_COORDS(ped, SKEL_Head, .1f, 0, 0))-h),
         unit(vec(PED::GET_PED_BONE_COORDS(ped, SKEL_Head, 0, .1f, 0))-h),
