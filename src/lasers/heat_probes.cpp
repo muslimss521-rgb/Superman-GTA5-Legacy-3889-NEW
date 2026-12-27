@@ -36,14 +36,35 @@ void readRay(Ray& ray, Request& r) {
     if (!finite(ray.point) || (ray.point-ray.start).length() > (ray.end-ray.start).length()+.10f ||
         id == r.owner) { r.failed = true; return; }
     ray.normal = unit(vec(normal), unit(ray.start-ray.end));
+    // Камера выбирает направление, этот handle нужен только для сравнения.
+    // Считать модель сырого результата WORLDPROBE здесь нельзя.
+    if (r.stage == Stage::Camera) {
+        ray.target.id = id;
+        return;
+    }
+    if (id && !ENTITY::DOES_ENTITY_EXIST(id)) { r.failed = true; return; }
+    // Неизвестный тип и статическая геометрия остаются препятствием.
+    // Нельзя превращать их в промах, иначе волна пройдёт сквозь стену.
     ray.target = identify(id);
-    if (id && !ray.target.id) r.failed = true;
 }
 } // namespace
 
 Target identify(Entity id) {
     if (!id || !ENTITY::DOES_ENTITY_EXIST(id)) return {};
-    return {id, ENTITY::GET_ENTITY_TYPE(id), ENTITY::GET_ENTITY_MODEL(id)};
+    const int type = ENTITY::GET_ENTITY_TYPE(id);
+    if (type == 3) {
+        // У объектов карты может отсутствовать модель, доступная через
+        // GET_ENTITY_MODEL. Для импульса достаточно проверенного handle.
+        if (!ENTITY::IS_ENTITY_AN_OBJECT(id) || ENTITY::IS_ENTITY_STATIC(id)) return {};
+        return {id,3,0};
+    }
+    if (type == 1) {
+        if (!ENTITY::IS_ENTITY_A_PED(id)) return {};
+    } else if (type == 2) {
+        if (!ENTITY::IS_ENTITY_A_VEHICLE(id)) return {};
+    } else return {};
+    const Hash model = type == 1 ? checkedModel(id,"ped     ") : checkedModel(id,"vehicle ");
+    return model ? Target{id,type,model} : Target{};
 }
 
 bool cameraPose(Camera& camera) {
@@ -133,8 +154,8 @@ bool Skeleton::read(Ped ped, Face& out) const {
 const Ray* Request::primary() const {
     if (!a.hit) return b.hit ? &b : nullptr;
     if (!b.hit) return &a;
-    if (intended.id && (a.target == intended) != (b.target == intended))
-        return a.target == intended ? &a : &b;
+    if (intended.id && (a.target.id == intended.id) != (b.target.id == intended.id))
+        return a.target.id == intended.id ? &a : &b;
     return (a.point-a.start).length() <= (b.point-b.start).length() ? &a : &b;
 }
 

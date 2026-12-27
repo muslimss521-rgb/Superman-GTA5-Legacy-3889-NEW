@@ -55,6 +55,7 @@ struct Fake {
 struct LaserSim {
     bool active = false, armed = false, paused = false, swimming = false;
     bool eyeless = false, headless = false, sweep = false, sky = false, blockedWave = false;
+    int unsafeModelReads = 0, targetModelReads = 0;
     int target = 3, blocked = 0, menu = 0, delay = 0, status = 2, model = 42;
     int mission = -1, member = -1, passenger = -1, bones = 0, cameraReads = 0;
     int shots = 0, rays = 0, areas = 0, triangles = 0, lights = 0, enumeration = 0;
@@ -111,7 +112,12 @@ PUINT64 nativeCall() {
     std::memset(answer, 0, sizeof(answer));
     switch (hash) {
     case 0xD80958FC74E988A6ULL: /* PLAYER_PED_ID */ return ret(sim.player);
-    case 0x9F47B058362C84B5ULL: /* GET_ENTITY_MODEL */ return ret(hv.model);
+    case 0x9F47B058362C84B5ULL: /* GET_ENTITY_MODEL */
+        if (hv.active && num(0) != sim.player) {
+            ++hv.targetModelReads;
+            if (num(0) == 4 || num(0) >= 70) ++hv.unsafeModelReads;
+        }
+        return ret(hv.model);
     case 0x7239B21A38F536BAULL: /* DOES_ENTITY_EXIST */ return ret(int(num(0) > 0));
     case 0x49C32D60007AFA47ULL: /* IS_PLAYER_CONTROL_ON */ return ret(int(sim.control));
     case 0x997ABD671D25CA0BULL: /* IS_PED_IN_ANY_VEHICLE */ return ret(int(sim.vehicle || num(0) == hv.passenger));
@@ -254,7 +260,16 @@ PUINT64 nativeCall() {
         sim.rays.push_back(p);
         return ret(++sim.starts);
     }
-    case 0x8ACD366038D14505ULL: /* GET_ENTITY_TYPE */ return ret(num(0) == 2 || num(0) == 20 ? 2 : num(0) == 4 ? 3 : 1);
+    case 0x8ACD366038D14505ULL: /* GET_ENTITY_TYPE */
+        if (num(0) == 70) return ret(0);
+        if (num(0) == 71) return ret(3);
+        if (num(0) == 72) return ret(7);
+        if (num(0) == 73) return ret(2);
+        return ret(num(0) == 2 || num(0) == 20 ? 2 : num(0) == 4 ? 3 : 1);
+    case 0x524AC5ECEA15343EULL: return ret(int(num(0) < 70 && num(0) != 4 && num(0) != 2 && num(0) != 20));
+    case 0x6AC7003FA6E5575EULL: return ret(int(num(0) == 2 || num(0) == 20));
+    case 0x8D68C8FD0FACA94EULL: return ret(int(num(0) == 4 || num(0) == 71));
+    case 0x1218E6886D3D8327ULL: return ret(int(num(0) == 71));
     case 0xB0034A223497FFCBULL: /* IS_PAUSE_MENU_ACTIVE */ return ret(int(hv.paused));
     case 0x9DE327631295B4C2ULL: /* IS_PED_SWIMMING */ return ret(int(hv.swimming));
     case 0x0A6DB4965674D243ULL: /* GET_SELECTED_PED_WEAPON */ return ret(hv.armed ? 1u : 0xA2719263u);

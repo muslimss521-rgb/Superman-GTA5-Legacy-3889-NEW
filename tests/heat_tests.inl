@@ -423,7 +423,37 @@ void flightLaserTest() {
     CHECK(!hv.shots && sim.velocity.z < 0);
     runtime.shutdown();
 }
+void probeModelTest() {
+    // Ненулевой handle с DOES_ENTITY_EXIST=true не гарантирует, что
+    // за ним стоит пед или машина с доступной моделью.
+    {
+        EyeTest t;
+        t.press();
+        t.tick(); // Есть ответ камеры, но ещё нет подтверждения от глаз.
+        CHECK(hv.shots == 2 && hv.rays == 2 && hv.targetModelReads == 0);
+        t.tick();
+        CHECK(hv.targetModelReads > 0);
+    }
+    for (int object : {70,71,72,73,74,4}) {
+        EyeTest t;
+        hv.target = object;
+        t.press();
+        t.run(30);
+        CHECK(!hv.unsafeModelReads);
+        CHECK(hv.damage.empty() && hv.triangles && sim.pushed.empty());
+        hv.target = 3;
+        t.run(40);
+        CHECK(hv.damage[3] > 0 && !hv.unsafeModelReads);
+    }
+    EyeTest t(Mode::Blast);
+    hv.target = 71;
+    hv.blockedWave = true;
+    t.blast(850);
+    CHECK(!hv.unsafeModelReads && hv.enumeration == 3 && sim.pushed.empty());
+}
+
 void heatTests() {
+    std::puts("probeModelTest"); probeModelTest();
     std::puts("heatConfigTest"); heatConfigTest();
     std::puts("heatTimingTest"); heatTimingTest();
     std::puts("coverTest"); coverTest();

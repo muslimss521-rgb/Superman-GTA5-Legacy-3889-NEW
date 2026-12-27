@@ -330,7 +330,7 @@ void HeatVisionController::update(const FlightFrame& frame) {
     last_ = input; // Запоминаем и на паузе, чтобы удержание не стало новым нажатием.
     const auto ped = PLAYER::PLAYER_PED_ID();
     const bool allowed = available(ped,frame);
-    const Hash model = allowed ? ENTITY::GET_ENTITY_MODEL(ped) : 0;
+    const Hash model = allowed && ENTITY::IS_ENTITY_A_PED(ped) ? checkedModel(ped,"player  ") : 0;
     const bool changed = owner_ && (owner_ != ped || model != model_);
     if (!allowed || !model || changed) {
         // Во время Alt+Tab Windows может вернуть нулевое состояние клавиш.
