@@ -85,6 +85,7 @@ private:
     bool releaseBrake_ = false, blocked_ = false, sweptBrake_ = false;
     DWORD tapTime_ = 0, flightTapTime_ = 0;
     Ped firstTapPed_ = 0;
+    bool firstTapGrounded_ = false;
     float timer_ = 0.0f, bob_ = 0.0f, drag_ = 0.0f;
     float pitch_ = 0.0f, roll_ = 0.0f, yaw_ = 0.0f, previousYaw_ = 0.0f;
     float currentSpeed_ = 0.0f;
@@ -105,7 +106,7 @@ private:
     bool manualDescent_ = false, suspended_ = false;
 
     Input sample();
-    void enable(Ped ped, float cameraYaw);
+    void enable(Ped ped, float cameraYaw, bool groundJump);
     void disable(FlightState next = FlightState::Grounded) noexcept;
     void stopAtObstacle(const char* reason = "stop");
     void descendToLand(float dt);

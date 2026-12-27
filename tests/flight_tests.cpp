@@ -200,7 +200,7 @@ PUINT64 nativeCall() {
     case 0x239A3351AC1DA385ULL: /* SET_ENTITY_COORDS_NO_OFFSET */ ++sim.moves; sim.position = triple(1); break;
     case 0xE9676F61BC0B3321ULL: /* HAS_COLLISION_LOADED_AROUND_ENTITY */ return ret(int(sim.collision));
     case 0x28579D1B8F8AAC80ULL:
-        CHECK(nArgs == 10 && near(f(6), 0.65f) && num(8) == sim.player);
+        CHECK(nArgs == 10 && (near(f(6), 0.65f) || near(f(6), .35f)) && num(8) == sim.player);
         CHECK(num(7) == (511 & ~128));
         if (sim.invalid) return ret(0);
         sim.heights.push_back(f(2));
@@ -667,6 +667,16 @@ void stickTest() {
     CHECK(custom.tick().state == S::Hover && sim.velocity.y > 0);
 }
 void jumpEntryTest() {
+    // Если земля ушла из-под ног между нажатиями, гасим падение.
+    Scenario cliff;
+    sim.air = false;
+    sim.keys[VK_SPACE] = true;
+    cliff.tick();
+    sim.keys[VK_SPACE] = false;
+    cliff.tick();
+    sim.air = sim.keys[VK_SPACE] = true;
+    CHECK(cliff.tick().state == S::Hover && sim.velocity.z == 0.f);
+    cliff.flight.shutdown();
     for (bool jump : {false,true}) for (bool hold : {false,true})
         for (int key : {'W','A','S','D'}) {
             sim = Fake{};
@@ -680,6 +690,7 @@ void jumpEntryTest() {
             sim.keys[VK_SPACE] = sim.keys[key] = true;
             r.update();
             CHECK(sim.playing && !sim.gravity && sim.clears == int(jump));
+            CHECK(near(sim.velocity.z,11.f));
             sim.keys[VK_SPACE] = hold;
             // Имитируем подавление обычной скорости игрой после старта.
             // Координаты меняются только проверенными капсулами шагами.
@@ -687,7 +698,7 @@ void jumpEntryTest() {
                 r.update();
                 CHECK(!sim.gravity && sim.playing && sim.clears == int(jump));
             }
-            CHECK(sim.moves > 0 && sim.heights.front()-.65f > sim.position.z-sim.height);
+            CHECK(sim.moves > 0 && near(sim.heights.front(),49.6f) && sim.position.z > 50.f);
             const float dx = float(key=='D')-float(key=='A');
             const float dy = float(key=='W')-float(key=='S');
             CHECK(sim.position.x*dx+sim.position.y*dy > .25f);
@@ -1068,11 +1079,11 @@ void animationTest() {
     frame.state = S::Superboost;
     sim.superReady = false;
     anim.update(frame);
-    CHECK(sim.clip == "boost_anim" && sim.plays == 2 && sim.flags == (2048 | 9));
+    CHECK(sim.clip == "boost_anim" && sim.plays == 2 && sim.flags == 9);
     sim.superReady = true;
     sim.duration = 0;
     anim.update(frame);
-    CHECK(sim.flags == (2048 | 10) && sim.playback == 0 && sim.phase == 0);
+    CHECK(sim.flags == 10 && sim.playback == 0 && sim.phase == 0);
     sim.duration = 2;
     anim.update(frame);
     CHECK(near(sim.phase, 0.5f));

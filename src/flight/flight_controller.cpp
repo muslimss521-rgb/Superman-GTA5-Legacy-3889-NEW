@@ -85,6 +85,12 @@ bool atWater(Ped ped) {
 }
 void velocity(Ped ped, Vec3 v) { ENTITY::SET_ENTITY_VELOCITY(ped, v.x, v.y, v.z); }
 
+void maintainClearance(Ped ped, Vec3& motion) {
+    const float h = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(ped);
+    if (h >= 0.f && h < 1.65f && ENTITY::HAS_COLLISION_LOADED_AROUND_ENTITY(ped))
+        motion.z = std::max(motion.z, std::clamp((1.45f-h)*6.f,-1.f,2.5f));
+}
+
 int poll(int handle, BOOL& hit, Vector3& point, Vector3& normal) {
     // BOOL занимает 4 байта. Указатель на C++ bool здесь повредил бы стек.
     Entity entity = 0;
@@ -137,7 +143,7 @@ FlightController::Input FlightController::sample() {
     return input;
 }
 
-void FlightController::enable(Ped ped, float cameraYaw) {
+void FlightController::enable(Ped ped, float cameraYaw, bool groundJump) {
     owner_ = ped;
     inhibitBoost_ = trackingMotion_ = false;
     recovery_ = false;
@@ -145,7 +151,13 @@ void FlightController::enable(Ped ped, float cameraYaw) {
     hadContact_ = false;
     model_ = ENTITY::GET_ENTITY_MODEL(ped);
     ragdoll_ = PED::CAN_PED_RAGDOLL(ped);
-    state_ = (wet_ || ENTITY::IS_ENTITY_IN_AIR(ped)) ? State::Hover : State::Takeoff;
+    // Первое нажатие могло запустить прыжок GTA. Сохраняем исходный
+    // взлёт с земли, но не подбрасываем игрока после схода с обрыва.
+    const bool airborne = ENTITY::IS_ENTITY_IN_AIR(ped) != FALSE;
+    const float h = groundJump && airborne ? ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(ped) : -1.f;
+    state_ = !wet_ && (!airborne || (h >= 0.f && h <= 2.5f &&
+        ENTITY::HAS_COLLISION_LOADED_AROUND_ENTITY(ped) &&
+        !ENTITY::IS_ENTITY_WAITING_FOR_WORLD_COLLISION(ped))) ? State::Takeoff : State::Hover;
     trackingView_ = false;
     previousYaw_ = cameraYaw;
     yaw_ = ENTITY::GET_ENTITY_ROTATION(ped, 2).z;
@@ -407,26 +419,31 @@ void FlightController::beginSweep(float dt) {
         return;
     }
     sweep_.start = position(owner_);
-    sweep_.direction = currentVelocity_ * (1.0f / currentSpeed_);
-    sweep_.speed = currentSpeed_;
-    sweep_.distance = std::min(kMaxStep, currentSpeed_ * dt);
+    // При восстановлении тяги зазор до земли нужен и для проверяемого
+    // шага. Иначе при взгляде вниз капсула снова упиралась в асфальт.
+    const bool hover = recovery_ && state_ == State::Hover && !wet_;
+    Vec3 motion = currentVelocity_;
+    if (hover) maintainClearance(owner_, motion);
+    sweep_.speed = motion.length();
+    sweep_.direction = motion * (1.0f / sweep_.speed);
+    sweep_.distance = std::min(kMaxStep, sweep_.speed * dt);
     sweep_.pending = true;
     const Vec3 end = sweep_.start + sweep_.direction * sweep_.distance;
     STREAMING::REQUEST_COLLISION_AT_COORD(end.x, end.y, end.z);
     // Проходим через поверхность воды, но сохраняем проверку дна, стен и лодок.
     constexpr int solidMask = 511 & ~128; // исключаем IntersectRiver
     for (std::size_t i = 0; i < sweep_.probes.size(); ++i) {
-        // При низком старте нижняя точка обычной капсулы лежит в 1,35 м
-        // ниже корня. В парении после прыжка она могла уже пересекать пол
-        // в начале горизонтального шага. Ограничиваем низ уровнем стоп.
-        float offset = kLevels[i] - kRootHeight;
-        if (recovery_ && state_ == State::Hover && i == 0)
-            offset = std::max(offset, config_.superboostCollisionRadius - kRootHeight);
+        // В медленном Hover три перекрывающиеся сферы охватывают корпус.
+        // Низ на 0,75 м ниже корня оставляет 15 см над уровнем стоп.
+        constexpr float hoverOffsets[] = {-.40f, 0.f, .55f};
+        const bool compact = hover && currentSpeed_ <= 10.01f;
+        const float radius = compact ? .35f : config_.superboostCollisionRadius;
+        const float offset = compact ? hoverOffsets[i] : kLevels[i] - kRootHeight;
         sweep_.probes[i].offset = offset;
         const Vec3 a = sweep_.start;
         const int h = invoke<int>(0x28579D1B8F8AAC80ULL,
             a.x, a.y, a.z + offset, end.x, end.y, end.z + offset,
-            config_.superboostCollisionRadius, solidMask, owner_, 7);
+            radius, solidMask, owner_, 7);
         if (h <= 0) { stopAtObstacle("probe-start"); return; }
         sweep_.probes[i].handle = h;
     }
@@ -645,9 +662,7 @@ void FlightController::move(float dt) {
         }
         hadContact_ = contact;
         // Поддерживаем зазор под стопами, не перехватывая ручную посадку.
-        const float h = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(owner_);
-        if (h >= 0.f && h < 1.65f && ENTITY::HAS_COLLISION_LOADED_AROUND_ENTITY(owner_))
-            applied.z = std::max(applied.z, std::clamp((1.45f-h)*6.f,-1.f,2.5f));
+        maintainClearance(owner_, applied);
     } else hadContact_ = false;
     applied_ = applied;
     velocity(owner_, applied);
@@ -729,12 +744,16 @@ FlightFrame FlightController::update(float dt, bool aiming) {
     }
     // Одно нажатие остаётся штатным прыжком. Считаем только два фронта
     // с отпусканием между ними. Таймер Shift и таймер полёта независимы.
+    bool groundJump = false;
     if (config_.toggleKey == VK_SPACE && (input.toggleEdge || firstTapPed_)) {
         const DWORD now = GAMEPLAY::GET_GAME_TIMER();
         if (firstTapPed_ != ped || now - flightTapTime_ > config_.flightTapMs)
             firstTapPed_ = 0;
         if (input.toggleEdge) {
             input.toggleEdge = firstTapPed_ != 0;
+            if (input.toggleEdge) groundJump = firstTapGrounded_;
+            else firstTapGrounded_ = !owner_ && !wet_ && !ENTITY::IS_ENTITY_IN_AIR(ped) &&
+                PED::IS_PED_ON_FOOT(ped) && !PED::IS_PED_RAGDOLL(ped);
             firstTapPed_ = input.toggleEdge ? 0 : ped;
             flightTapTime_ = now;
         }
@@ -757,7 +776,7 @@ FlightFrame FlightController::update(float dt, bool aiming) {
     if (started) {
         if (!wet_ && !ENTITY::IS_ENTITY_IN_AIR(ped) &&
             (!PED::IS_PED_ON_FOOT(ped) || PED::IS_PED_RAGDOLL(ped))) return frame;
-        enable(ped, camera.z);
+        enable(ped, camera.z, groundJump);
         frame.tookOff = state_ == State::Takeoff;
         frame.enteredHover = !wet_ && state_ == State::Hover;
     }
@@ -778,7 +797,7 @@ FlightFrame FlightController::update(float dt, bool aiming) {
     trackingView_ = false;
     bool correctHeading = false;
     if (started) {
-        // Включение в прыжке даёт ровно нулевую Vz до начала следующего тика.
+        // С земли даём импульс взлёта, при входе с высоты гасим скорость.
         velocity(ped, currentVelocity_);
     } else if (cancelDescent) {
         stopAtObstacle();

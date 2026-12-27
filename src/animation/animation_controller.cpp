@@ -104,13 +104,13 @@ void AnimationController::play(int index) {
     if (changed || lost) {
         // Новая полнотелая задача сама заменяет старую. STOP до PLAY оставлял
         // окно для штатного падения. Останавливаем клип только при выходе.
-        constexpr int ignoreGravity = 2048;
+        // Как в первой версии, гравитацией управляет FlightController.
         // 9 = LOOPING | NOT_INTERRUPTABLE. 10 = HOLD_LAST_FRAME | NOT_INTERRUPTABLE.
         // Время -1 означает отсутствие тайм-аута. Корневое перемещение задаёт физика.
         // Если задача пропала, не смешиваем её замену с позой падения.
         const float blendIn = (lost || current_ < 0) ? 1000.f : 6.f;
         AI::TASK_PLAY_ANIM(owner_, const_cast<char*>(clip.dict), const_cast<char*>(clip.name),
-            blendIn, -6.0f, -1, (frozen ? 10 : 9) | ignoreGravity, frozen ? 0.0f : 1.0f, FALSE, FALSE, FALSE);
+            blendIn, -6.0f, -1, frozen ? 10 : 9, frozen ? 0.0f : 1.0f, FALSE, FALSE, FALSE);
         current_ = index;
     }
     if (frozen) {
