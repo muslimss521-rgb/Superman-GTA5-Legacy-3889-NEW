@@ -1,10 +1,12 @@
-"""Stage the user's intact powers module and the project's animation plug-in."""
+"""Stage the user's intact powers module with static Superboost pose."""
 import argparse
 import configparser
 import hashlib
 from pathlib import Path
 import re
 import shutil
+import struct
+import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
 ENGINE = '0c8ffd1c4703fa40594573a1db23f7e38c28ae9382d760cee6812339ef5b4928'
@@ -42,11 +44,29 @@ def adapt(text, clips):
     return result
 
 
-def stage(engine, pose, output):
+def fixed_superboost(asset):
+    # This layout applies only to the project clip at this exact revision.
+    if hashlib.sha256(asset).hexdigest() != '332c8db68279849b0e2b942d5924148515989c9c2100c54ff74d3826141e733d':
+        raise ValueError('Unknown Superboost YCD revision')
+    data = bytearray(zlib.decompress(asset[16:], -15))
+    sequence = 0x1438
+    offset = struct.unpack_from('<I', data, sequence + 12)[0]
+    count, stride = struct.unpack_from('<HH', data, sequence + 22)
+    begin = sequence + 32 + offset
+    end = begin + count * stride
+    channels = struct.unpack_from('<9H', data, end)
+    if (count, stride, channels) != (30, 30, (74, 103, 0, 0, 15, 0, 0, 5, 0)):
+        raise ValueError('Unexpected animation channels')
+    # This sequence stores independent quantized values per frame.
+    # Preserve the original dictionary, skeleton, duration and channel metadata.
+    data[begin:end] = data[end-stride:end] * count
+    compressor = zlib.compressobj(9, zlib.DEFLATED, -15)
+    return asset[:16] + compressor.compress(data) + compressor.flush()
+
+
+def stage(engine, output):
     if hashlib.sha256(engine.read_bytes()).hexdigest() != ENGINE:
         raise ValueError('Unexpected Superman.asi build')
-    if pose.read_bytes()[:2] != b'MZ':
-        raise ValueError('Missing Windows pose plug-in')
     clips = re.findall(r'\{"(gtaxdev@\w+)", "(\w+)"\}',
                        (ROOT/'src/animation/flight_clips.h').read_text())
     if len(clips) != 3:
@@ -56,14 +76,15 @@ def stage(engine, pose, output):
     for asset in assets:
         if asset.read_bytes()[:4] != b'RSC7':
             raise ValueError('Invalid YCD: ' + asset.name)
+    frozen = fixed_superboost(assets[2].read_bytes())
     output.mkdir(parents=True, exist_ok=False)
     game = output/'GTA5'
     game.mkdir()
     shutil.copyfile(engine, game/'Superman.asi')
-    shutil.copyfile(pose, game/'SkywardPose.asi')
     (game/'Superman.ini').write_bytes(ini.encode('utf-8'))
     (output/'anims').mkdir()
-    for asset in assets:
+    (output/'anims'/assets[2].name).write_bytes(frozen)
+    for asset in assets[:2]:
         shutil.copyfile(asset, output/'anims'/asset.name)
     sfx = engine.parent/'Superman_SFX'
     if sfx.is_dir():
@@ -75,7 +96,7 @@ def stage(engine, pose, output):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    for name in ('engine', 'pose', 'output'):
+    for name in ('engine', 'output'):
         parser.add_argument(name, type=Path)
     args = parser.parse_args()
-    stage(args.engine, args.pose, args.output)
+    stage(args.engine, args.output)
