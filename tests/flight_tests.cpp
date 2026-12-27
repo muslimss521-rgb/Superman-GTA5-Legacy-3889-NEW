@@ -587,7 +587,7 @@ void inputTest() {
             sim.keys[key] = true;
             for (int i=0;i<50;++i) {
                 s.tick();
-                CHECK(near(sim.rotation.z,0.f));
+                CHECK(near(sim.rotation.z,140.f));
             }
             sim.keys[key] = false;
         }
@@ -954,16 +954,16 @@ void hoverViewTest() {
             sim.keys[key] = true;
             sim.cameraRot.z = 90;
             for (int i=0; i<fps*2; ++i) {
-                if (i) sim.cameraRot.z = 92; // имитация автоповорота
+                sim.cameraRot.z = i < fps ? 90.f : 92.f;
                 CHECK(s.tick(1.f/fps).state == S::Hover);
-                CHECK(near(sim.cameraRot.z,90.f));
-                if (!i) CHECK(sim.rotation.z > 0 && sim.rotation.z < 45);
-                if (i > fps) CHECK(near(sim.rotation.z,90.f,.01f));
+                CHECK(near(sim.rotation.z,sim.cameraRot.z));
+                CHECK(near(sim.cameraRot.z,i < fps ? 90.f : 92.f));
+                if (!i) CHECK(std::hypot(sim.rotation.x,sim.rotation.y) < 8.f);
             }
-            if (key == 'S') CHECK(near(sim.rotation.x,16.f,.01f) && sim.velocity.x > 9.9f);
+            if (key == 'S') CHECK(near(sim.rotation.x,18.f,.03f) && sim.velocity.x > 9.9f);
             else {
                 const float sign = key == 'A' ? -1.f : 1.f;
-                CHECK(near(sim.rotation.y,18.f*sign,.01f) && sim.velocity.y*sign > 9.9f);
+                CHECK(near(sim.rotation.y,22.f*sign,.03f) && sim.velocity.y*sign > 9.9f);
             }
             const int writes = sim.headingWrites;
             sim.lookX = .2f;
@@ -974,15 +974,34 @@ void hoverViewTest() {
             }
             for (int i=0;i<fps;++i) s.tick(1.f/fps);
             CHECK(near(sim.rotation.z,53.f,.01f));
-            const float finalYaw = sim.rotation.z;
+            CHECK(sim.headingWrites == 0);
             sim.lookX = 0;
             sim.keys[key] = false;
             sim.cameraRot.z = -20;
             for (int i=0; i<fps*2; ++i) s.tick(1.f/fps);
             CHECK(near(sim.rotation.x,0.f,.01f) && near(sim.rotation.y,0.f,.01f));
-            CHECK(near(sim.rotation.z,finalYaw) && sim.headingWrites == writes);
+            CHECK(near(sim.rotation.z,-20.f) && sim.headingWrites == writes);
         }
     }
+    Scenario turn;
+    sim.air = false;
+    sim.cameraRot.z = 75.f;
+    CHECK(turn.start().state == S::Takeoff && near(sim.rotation.z,75.f));
+    for (int i=0;i<16;++i) turn.tick();
+    sim.keys['W'] = sim.keys['D'] = sim.keys[VK_SHIFT] = true;
+    sim.cameraRot.z = -150.f;
+    CHECK(turn.tick().state == S::Boost && near(sim.rotation.z,-150.f));
+    sim.keys[VK_SHIFT] = false;
+    turn.tick();
+    sim.keys[VK_SHIFT] = true;
+    sim.cameraRot.z = 179.f;
+    CHECK(turn.tick().state == S::Superboost && near(sim.rotation.z,179.f));
+    sim.keys[VK_SHIFT] = sim.keys['W'] = sim.keys['D'] = false;
+    sim.cameraRot.z = -179.f;
+    CHECK(turn.tick().state == S::Braking && near(sim.rotation.z,-179.f));
+    sim.duckEdge = true;
+    sim.cameraRot.z = 41.f;
+    CHECK(turn.tick().landingRequested && near(sim.rotation.z,41.f));
     Scenario diagonal;
     diagonal.start();
     sim.viewMode = 4;
@@ -990,7 +1009,7 @@ void hoverViewTest() {
     sim.cameraRot.z = -45;
     for (int i=0; i<100; ++i) diagonal.tick();
     CHECK(sim.headingWrites == 0 && near(sim.rotation.z,-45.f));
-    CHECK(sim.rotation.x > 11 && sim.rotation.y < -12 && std::hypot(sim.rotation.x,sim.rotation.y) <= 18.f);
+    CHECK(sim.rotation.x > 11 && sim.rotation.y < -12 && std::hypot(sim.rotation.x,sim.rotation.y) <= 22.f);
 }
 void waterTest() {
     for (int mode = 0; mode < 3; ++mode) {

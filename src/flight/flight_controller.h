@@ -60,7 +60,6 @@ private:
     struct Input {
         float forward = 0.0f, side = 0.0f;
         bool boost = false, boostEdge = false, toggleEdge = false;
-        bool strafeOrBack() const { return side != 0.f || forward < 0.f; }
         bool moving() const { return forward != 0.0f || side != 0.0f; }
     };
     struct Probe {
@@ -79,7 +78,7 @@ private:
     FlightState state_ = FlightState::Grounded;
     Ped owner_ = 0;
     Hash model_ = 0;
-    bool wet_ = false, trackingView_ = false, hadContact_ = false;
+    bool wet_ = false, hadContact_ = false;
     BOOL ragdoll_ = TRUE;
     bool lastToggle_ = false, lastBoost_ = false, primed_ = false;
     bool releaseBrake_ = false, blocked_ = false, sweptBrake_ = false;
