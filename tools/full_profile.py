@@ -29,6 +29,8 @@ def adapt(text, clips):
         edits['Flight', state + 'Dict'] = dictionary
         edits['Flight', state + 'Anim'] = name
     edits['Animations', 'Takeoff'] = '|'.join((*clips[0], '0'))
+    # Keep both animation fields empty while supplying the impact time.
+    edits['Animations', 'Landing'] = '||0'
     lines = text.splitlines()
     section = ''
     for i, line in enumerate(lines):
