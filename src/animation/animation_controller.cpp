@@ -48,13 +48,16 @@ void AnimationController::acquire(Ped ped) {
 void AnimationController::suppressFall(float dt) {
     // Значение -1 соответствует отсутствию парашютной задачи, 0 уже означает свободное падение.
     const int chute = PED::GET_PED_PARACHUTE_STATE(owner_);
-    const bool falling = chute >= 0 || PED::IS_PED_IN_PARACHUTE_FREE_FALL(owner_) ||
-        PED::IS_PED_FALLING(owner_) || PED::IS_PED_RAGDOLL(owner_);
+    // Задача свободного падения может перекрывать верх тела даже когда
+    // основной клип ещё числится активным, а состояние парашюта равно -1.
+    const bool forced = chute >= 0 || PED::IS_PED_IN_PARACHUTE_FREE_FALL(owner_) ||
+        PED::IS_PED_RAGDOLL(owner_);
+    const bool falling = forced || PED::IS_PED_FALLING(owner_);
     conflictRetry_ = std::max(0.f, conflictRetry_-dt);
     const bool escalation = chute >= 0 && chute != lastChute_;
     const bool lostPose = falling && (current_ < 0 || !ENTITY::IS_ENTITY_PLAYING_ANIM(owner_,
         const_cast<char*>(kClips[current_].dict), const_cast<char*>(kClips[current_].name), 3));
-    if (falling && (!conflict_ || escalation || (conflictRetry_ <= 0 && (lostPose || chute >= 0)))) {
+    if (falling && (!conflict_ || escalation || (conflictRetry_ <= 0 && (lostPose || forced)))) {
         conflictRetry_ = .30f;
         // Очистка каждый кадр сбивала бы собственный TASK_PLAY_ANIM. Защищаем
         // физику текущего тика, поскольку CLEAR может обнулить скорость и поворот.

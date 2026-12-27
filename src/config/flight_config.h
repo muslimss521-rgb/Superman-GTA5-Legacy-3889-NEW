@@ -12,7 +12,6 @@ struct FlightConfig {
     bool safeToggleLanding = true;
     bool superboostDoubleTap = true;
     DWORD doubleTapWindowMs = 800;
-    bool superboostExitOnRelease = false;
     float superboostFreezeSeconds = 1.0f;
 
     // Скорости в м/с, коэффициенты экспоненты в 1/с, расстояния в метрах.

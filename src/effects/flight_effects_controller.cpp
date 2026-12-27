@@ -4,6 +4,9 @@
 #include <cmath>
 #include "main.h"
 #include "natives.h"
+#ifdef SUPERMAN_LANDING_AUDIO
+#include <mmsystem.h>
+#endif
 
 // В поставляемой версии SDK от 25.02.2016 этот же натив (0x6C38AF3693A69A91)
 // называется _SET_PTFX_ASSET_NEXT_CALL. Заголовки SDK оставляем неизменными.
@@ -41,7 +44,8 @@ void push(Entity entity, const Vector3& center, float power, bool pedestrian) {
 }
 } // namespace
 
-void FlightEffectsController::initialize(const FlightConfig& config) {
+void FlightEffectsController::initialize(const FlightConfig& config, HMODULE module) {
+    module_ = module;
     config_ = config;
     windDelay_ = kWindStartDelay;
     if (config.enabled) {
@@ -234,6 +238,12 @@ void FlightEffectsController::update(const FlightFrame& frame) {
             bursts_[1] = {kFlash, center, 1.2f, 0.5f};
         }
         if (landing) {
+#ifdef SUPERMAN_LANDING_AUDIO
+            // PCM встроен в ASI. Вызов не блокирует игровой тик и при ошибке
+            // не подменяет удар стандартным звуком уведомления Windows.
+            if (module_) PlaySoundW(MAKEINTRESOURCEW(101), module_,
+                SND_RESOURCE | SND_ASYNC | SND_NODEFAULT | SND_NOSTOP);
+#endif
             bursts_[2] = {kLandingDust, feet, 1.8f, 0.5f};
             impactTime_ = 0.20f;
             shockwave(frame.player, center);

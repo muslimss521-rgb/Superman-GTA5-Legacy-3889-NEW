@@ -77,6 +77,7 @@ void heatTimingTest() {
         resetHeat();
         heat::Ray r;
         r.hit = true;
+        r.point = {0,20,0};
         r.target = {3,1,42};
         for (int n = 0; n <= fps; ++n) h.continuous(cfg,r,1,n*double(dt));
         CHECK(std::abs(hv.damage[3]-292.5) <= 1);
@@ -471,7 +472,38 @@ void probeModelTest() {
     CHECK(!hv.unsafeModelReads && hv.enumeration == 3 && sim.pushed.empty());
 }
 
+void shortcutTest() {
+    EyeTest t;
+    hv.rifleReady = true;
+    CHECK(hv.requests == 1);
+    sim.keys['3'] = true;
+    t.tick();
+    CHECK(t.c.mode()==Mode::Blast && hv.actions[160]);
+    t.press();
+    t.run(25);
+    sim.keys['2'] = true;
+    t.release();
+    CHECK(t.c.mode()==Mode::Slice && hv.actions[158] && !hv.shots);
+    t.press();
+    t.run(50);
+    CHECK(hv.bullets==1 && hv.power==450 && hv.damage.empty());
+    sim.keys['1'] = true;
+    t.tick();
+    t.run(100);
+    CHECK(t.c.mode()==Mode::Laser && hv.actions[157] && hv.bullets==1);
+    t.release();
+    t.press();
+    t.run(80);
+    CHECK(hv.bullets>5 && hv.damage.empty());
+    t.c.shutdown();
+    CHECK(hv.requests==0);
+    EyeTest blast(Mode::Blast);
+    hv.rifleReady = true;
+    blast.blast(850);
+    CHECK(hv.bullets==1 && hv.power==1100 && !hv.damage[3]);
+}
 void heatTests() {
+    std::puts("shortcutTest"); shortcutTest();
     std::puts("probeModelTest"); probeModelTest();
     std::puts("heatConfigTest"); heatConfigTest();
     std::puts("heatTimingTest"); heatTimingTest();

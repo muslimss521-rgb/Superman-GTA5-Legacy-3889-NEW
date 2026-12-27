@@ -2,6 +2,7 @@
 #include "lasers/heat_probes.h"
 
 namespace superman::heat {
+constexpr Hash kCarbine = 0x83BF0278u;
 class Hits {
 public:
     void reset();

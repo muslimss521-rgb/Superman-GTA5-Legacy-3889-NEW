@@ -17,7 +17,7 @@ void Runtime::initialize(HMODULE module) {
 #endif
     flight_.initialize(config);
     animation_.initialize(config);
-    effects_.initialize(config);
+    effects_.initialize(config,module);
     initialized_ = true;
     heat_.initialize(std::move(vision), config.enabled);
 }

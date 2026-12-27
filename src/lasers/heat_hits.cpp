@@ -36,6 +36,29 @@ void damage(Target t, float amount) {
             VEHICLE::SET_VEHICLE_ENGINE_HEALTH(t.id, std::max(-4000.f, health - amount));
     }
 }
+// Короткий отрезок пересекает подтверждённую поверхность. Не стреляем
+// повторно от камеры сквозь персонажа или через препятствие перед глазами.
+void direct(const Ray& hit, Ped owner, float amount) {
+    if (amount <= 0 || !std::isfinite(amount) || !hit.hit ||
+        (hit.target.type != 1 && hit.target.type != 2)) return;
+    const auto delta = hit.point-hit.start;
+    const float distance = delta.length();
+    if (!finite(hit.point) || !std::isfinite(distance) || distance < .001f) return;
+    if (!WEAPON::HAS_WEAPON_ASSET_LOADED(kCarbine)) {
+        // Пока стриминг не завершён, не теряем первый контакт Slice.
+        damage(hit.target,amount);
+        return;
+    }
+    const int power = static_cast<int>(std::lround(amount));
+    if (power <= 0) return;
+    const auto direction = delta*(1.f/distance);
+    const auto start = hit.point-direction*std::min(.35f,distance);
+    const auto end = hit.point+direction*.30f;
+    // В старом SDK предпоследний параметр ошибочно подписан isVisible.
+    // Реальные флаги RAGE: isAudible=false, isInvisible=true.
+    GAMEPLAY::SHOOT_SINGLE_BULLET_BETWEEN_COORDS(start.x,start.y,start.z,end.x,end.y,end.z,
+        power,TRUE,kCarbine,owner,FALSE,TRUE,1000.f);
+}
 void push(Target t, Vec3 dir, float strength) {
     if (strength <= 0) return;
     if (t.type == 1) {
@@ -83,8 +106,8 @@ void Hits::continuous(const Config& cfg, const Ray& hit, Ped owner, double times
         c.pending += cfg.scale * (t.type == 2 ? l.engine*(through-c.tick) :
             integral(through,l)-integral(c.tick,l));
         c.tick = through;
-        const double amount = t.type == 1 ? std::floor(c.pending+1.e-7) : c.pending;
-        damage(t, static_cast<float>(amount));
+        const double amount = std::floor(c.pending+1.e-7);
+        direct(hit,owner,static_cast<float>(amount));
         c.pending -= amount;
     }
     if (t.type == 1 && l.ignite && !c.ignited && c.time+1.e-6 >= l.fireAfter) {
@@ -101,7 +124,7 @@ void Hits::slice(const Config& cfg, const Ray& hit, Ped owner) {
     const auto t = hit.target;
     if (cfg.scale <= 0 || !allowed(cfg,t,owner) || !affected_.insert(t)) return;
     if (t.type == 1) push(t, unit(hit.point-hit.start), cfg.slice.impulse);
-    damage(t, (t.type == 1 ? cfg.slice.damage : cfg.slice.engine) * cfg.scale);
+    direct(hit,owner, (t.type == 1 ? cfg.slice.damage : cfg.slice.engine) * cfg.scale);
 }
 
 void Hits::collect(const Config& cfg, Ped owner, Entity skip, int count) {
@@ -145,7 +168,7 @@ void Hits::blast(const Config& cfg, const Ray& hit, Ped owner, float q) {
             VEHICLE::EXPLODE_VEHICLE(t.id, TRUE, FALSE);
             return; // Область реального взрыва уже рассчитывает RAGE.
         }
-        damage(t, cfg.scale*(t.type == 1 ? mix(b.damageMin,b.damageMax,q) : mix(b.engineMin,b.engineMax,q)));
+        direct(hit,owner, cfg.scale*(t.type == 1 ? mix(b.damageMin,b.damageMax,q) : mix(b.engineMin,b.engineMax,q)));
     }
     if (!b.targets) return;
     const int size = static_cast<int>(pool_.size());

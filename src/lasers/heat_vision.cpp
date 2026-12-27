@@ -33,6 +33,11 @@ void HeatVisionController::initialize(Config config, bool sharedCore) {
     last_ = {};
     lookAt_ = 0;
     waitRelease_ = false;
+    if (cfg_.scale > 0) {
+        // Загружаем ресурс заранее. Оружие в инвентарь игрока не добавляется.
+        WEAPON::REQUEST_WEAPON_ASSET(kCarbine,31,FALSE);
+        rifleRequested_ = true;
+    }
     render_.initialize(cfg_,sharedCore);
 }
 
@@ -40,6 +45,8 @@ void HeatVisionController::shutdown() noexcept {
     if (!enabled_) return;
     cancel();
     render_.shutdown(cfg_);
+    if (rifleRequested_) WEAPON::REMOVE_WEAPON_ASSET(kCarbine);
+    rifleRequested_ = false;
     enabled_ = false;
     owner_ = 0;
     model_ = 0;
@@ -337,7 +344,9 @@ void HeatVisionController::draw(bool valid) {
 
 void HeatVisionController::update(const FlightFrame& frame) {
     if (!enabled_) return;
-    const Input input{down(cfg_.fire),down(cfg_.select),down(cfg_.glow)};
+    Input input{down(cfg_.fire),down(cfg_.select),down(cfg_.glow)};
+    for (int i=0; i<3; ++i)
+        if (down(cfg_.shortcuts[i])) input.digits |= 1 << i;
     const Input previous = last_;
     last_ = input; // Запоминаем и на паузе, чтобы удержание не стало новым нажатием.
     const auto ped = PLAYER::PLAYER_PED_ID();
@@ -367,10 +376,28 @@ void HeatVisionController::update(const FlightFrame& frame) {
         const double elapsed = std::clamp(now_-spent_-cfg_.energy.delay,0.,double(dt));
         energy_ = std::min<double>(cfg_.energy.capacity,energy_+elapsed*cfg_.energy.regen);
     }
+    if (input.digits) {
+        block(ControlSelectWeapon);
+        if (input.digits & 1) block(ControlSelectWeaponUnarmed);
+        if (input.digits & 2) block(ControlSelectWeaponMelee);
+        if (input.digits & 4) block(ControlSelectWeaponShotgun);
+    }
+    const int pressed = input.digits & ~previous.digits;
+    if (pressed) {
+        // Смену режима обрабатываем до отпускания R, чтобы накопленный
+        // заряд Blast не выстрелил при переходе к другому режиму.
+        const Mode selected = (pressed & 1) ? Mode::Laser : (pressed & 2) ? Mode::Slice : Mode::Blast;
+        if (selected != mode_ || phase_ == Phase::Selecting) {
+            cancel();
+            waitRelease_ = input.fire && previous.fire;
+        }
+        mode_ = preview_ = selected;
+        labelUntil_ = now_ + .85;
+    }
     if (input.fire) capture(cfg_.fire);
     if (input.glow) capture(cfg_.glow);
     if (input.menu) capture(cfg_.select);
-    if (input.menu && !previous.menu) {
+    if (!pressed && input.menu && !previous.menu) {
         cancel();
         preview_ = mode_;
         previousLeft_ = previousRight_ = false;

@@ -32,6 +32,7 @@ struct Fake {
     bool keys[256]{};
     bool air = true, gravity = true, ragdoll = true, focus = true, dead = false;
     bool vehicle = false, control = true, collision = true, invalid = false;
+    bool freeFall = false;
     bool duckEdge = false, duckBlocked = false;
     bool superReady = true, core = true, activated = false, playing = false, shaking = false;
     int player = 1, chute = -1, clears = 0, moves = 0, starts = 0, plays = 0, stops = 0;
@@ -58,6 +59,8 @@ struct Fake {
 struct LaserSim {
     bool active = false, armed = false, paused = false, swimming = false;
     bool eyeless = false, headless = false, sweep = false, sky = false, blockedWave = false;
+    bool rifleReady = false;
+    int bullets = 0, power = 0, requests = 0;
     int unsafeModelReads = 0, targetModelReads = 0;
     int target = 3, blocked = 0, menu = 0, delay = 0, status = 2, model = 42;
     int mission = -1, member = -1, passenger = -1, bones = 0, cameraReads = 0;
@@ -167,6 +170,7 @@ PUINT64 nativeCall() {
         *arg<Vector3*>(3) = p.normal;
         return ret(p.status);
     }
+    case 0x7DCE8BDA0F1C1200ULL: return ret(int(sim.freeFall));
     case 0x79CFD9827CC979B6ULL: /* GET_PED_PARACHUTE_STATE */ return ret(sim.chute);
     case 0xAAA34F8A7CB32098ULL: /* CLEAR_PED_TASKS_IMMEDIATELY */
         ++sim.clears; sim.playing = false; sim.velocity = {}; break;
@@ -304,6 +308,14 @@ PUINT64 nativeCall() {
     case 0x1899F328B0E12848ULL: /* GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS */
         return ret(xyz(sim.position.x+f(1),sim.position.y+f(2),sim.position.z+f(3)));
     case 0x0A794A5A57F8DF91ULL: /* GET_ENTITY_FORWARD_VECTOR */ return ret(xyz(0,1,0));
+    case 0x5443438F033E29C3ULL: CHECK(arg<Hash>(0) == heat::kCarbine); ++hv.requests; break;
+    case 0xAA08EF13F341C8FCULL: CHECK(arg<Hash>(0) == heat::kCarbine); --hv.requests; break;
+    case 0x36E353271F0E90EEULL: return ret(int(hv.rifleReady));
+    case 0x867654CBC7606F2CULL:
+        CHECK(nArgs == 13 && num(6)>0 && num(7) && arg<Hash>(8)==heat::kCarbine);
+        CHECK(num(9)==sim.player && !num(10) && num(11) && f(12)>0);
+        CHECK((heat::vec(triple(0))-heat::vec(triple(3))).length()<.66f);
+        ++hv.bullets; hv.power += num(6); break;
     case 0x697157CED63F18D4ULL: /* APPLY_DAMAGE_TO_PED */ CHECK(nArgs == 5 && !num(3) && !num(4) && num(0) != sim.player); hv.damage[num(0)] += num(1); break;
     case 0xC45D23BAF168AAB8ULL: /* GET_VEHICLE_ENGINE_HEALTH */ return ret(1000.f-hv.engine[num(0)]);
     case 0x45F6D8EEF34ABEF1ULL: /* SET_VEHICLE_ENGINE_HEALTH */ hv.engine[num(0)] = 1000.f-f(1); break;
@@ -372,14 +384,14 @@ void configTest() {
                   {L"Flight.DoubleTapWindowMs", L"12000"}, {L"Effects.WindEnabled", L"no"}};
     const auto c = FlightConfig::load(&sim);
     CHECK(c.hoverSpeed == 10 && c.boostSpeed == 100 && c.superboostSpeed == 100);
-    CHECK(c.doubleTapWindowMs == 2000 && !c.superboostExitOnRelease && !c.windEnabled);
+    CHECK(c.doubleTapWindowMs == 2000 && !c.windEnabled);
     CHECK(c.toggleKey == VK_F1 + 11 && c.boostKey == VK_RSHIFT && c.superboostFreezeSeconds == 0);
     sim.values.clear();
-    CHECK(!FlightConfig::load(&sim).superboostExitOnRelease);
-    sim.values[L"Flight.ExitFlightOnSuperboostRelease"] = L"bad";
-    CHECK(!FlightConfig::load(&sim).superboostExitOnRelease);
     sim.values[L"Flight.ExitFlightOnSuperboostRelease"] = L"true";
-    CHECK(FlightConfig::load(&sim).superboostExitOnRelease);
+    Scenario legacy(FlightConfig::load(&sim));
+    legacy.super();
+    sim.keys[VK_SHIFT] = false;
+    CHECK(legacy.tick().active() && !sim.gravity);
 }
 
 void movementTest() {
@@ -483,14 +495,26 @@ void inputTest() {
     noTap.tick();
     sim.keys[VK_SHIFT] = true;
     CHECK(noTap.tick().state == S::Boost);
-    c.superboostDoubleTap = true;
-    c.superboostExitOnRelease = true;
-    for (int key : {int('W'), int(VK_SHIFT)}) {
-        Scenario s(c);
-        s.super();
-        sim.keys[key] = false;
-        CHECK(s.tick().state == S::Grounded && sim.moves == 0 && sim.gravity);
-        CHECK(sim.rotation.x == 0 && sim.rotation.y == 0 && sim.velocity.y == 0);
+    for (int fps : {30,60,120}) {
+        Scenario s;
+        s.boost();
+        sim.keys[VK_SHIFT] = false;
+        for (int i=0; i<fps*4; ++i)
+            CHECK(s.tick(1.f/fps).state == S::Hover && !sim.gravity && !sim.ragdoll);
+        CHECK(near(s.frame.speed,10.f,.05f));
+    }
+    {
+        Scenario s;
+        s.start();
+        sim.cameraRot.z = 140;
+        for (int key : {0, int('D'), int('S'), int('W')}) {
+            sim.keys[key] = true;
+            for (int i=0;i<50;++i) {
+                s.tick();
+                CHECK(near(sim.rotation.z,0.f));
+            }
+            sim.keys[key] = false;
+        }
     }
     // По умолчанию остаёмся в воздухе при любом порядке отпускания клавиш.
     // Проверяем быстрый второй тап и отпускание после разгона на полной скорости.
@@ -509,7 +533,11 @@ void inputTest() {
                 CHECK(b.tick().active() && !sim.gravity && !sim.ragdoll && !b.frame.sonicBoom);
                 if (b.frame.state == S::Hover) break;
             }
-            CHECK(b.frame.state == S::Hover && near(b.frame.speed, 0.0f));
+            CHECK(b.frame.state == S::Hover);
+            if (released == 2) {
+                for (int i=0;i<90;++i) b.tick();
+                CHECK(near(b.frame.speed,10.f,.05f));
+            } else CHECK(near(b.frame.speed,0.f));
             sim.keys['W'] = sim.keys[VK_SHIFT] = false;
             sim.duckEdge = true;
             CHECK(b.tick().state == S::Braking && sim.velocity.z < 0);
@@ -702,6 +730,11 @@ void animationTest() {
     sim.chute = 2;
     anim.update(frame);
     CHECK(sim.clears == 4);
+    sim.chute = -1;
+    sim.freeFall = true;
+    for (int i=0; i<16; ++i) anim.update(frame);
+    CHECK(sim.clears == 5 && sim.playing && !sim.gravity);
+    sim.freeFall = false;
     anim.update({});
     CHECK(!sim.playing);
     FlightConfig c;

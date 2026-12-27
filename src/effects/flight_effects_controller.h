@@ -6,7 +6,7 @@
 namespace superman {
 class FlightEffectsController {
 public:
-    void initialize(const FlightConfig& config);
+    void initialize(const FlightConfig& config, HMODULE module = nullptr);
     void update(const FlightFrame& frame);
     void shutdown() noexcept;
 private:
@@ -16,6 +16,7 @@ private:
         Vector3 position{};
         float scale = 0.0f, ttl = 0.0f;
     };
+    HMODULE module_ = nullptr;
     FlightConfig config_{};
     std::array<Burst, 3> bursts_{};
     std::array<Entity, 4096> entities_{};

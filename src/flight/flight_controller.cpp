@@ -157,10 +157,6 @@ void FlightController::selectState(const Input& input, FlightFrame& frame) {
         if (boost) return;
         // Отмена шага до опроса: отпускание клавиши не допускает последнего телепорта.
         cancelSweep();
-        if (config_.superboostExitOnRelease) {
-            disable();
-            return;
-        }
         releaseBrake_ = true;
         sweptBrake_ = true;
         drag_ = config_.boostDragRate;
@@ -168,8 +164,10 @@ void FlightController::selectState(const Input& input, FlightFrame& frame) {
     }
     if (releaseBrake_) {
         // После снижения до скорости Boost снова разрешаем управление.
+        // При удержании W продолжаем движение уже на скорости парения.
+        const bool cruise = input.forward > 0 && !input.boost && currentSpeed_ <= config_.hoverSpeed;
         if (currentSpeed_ > config_.boostSpeed ||
-            (!input.boostEdge && input.side == 0 && input.forward >= 0)) return;
+            (!cruise && !input.boostEdge && input.side == 0 && input.forward >= 0)) return;
         releaseBrake_ = false;
         sweptBrake_ = false;
         cancelSweep();
@@ -259,12 +257,17 @@ void FlightController::orient(const Input& input, const Vector3& camera, float d
     const float pitchGoal = high ? std::clamp(camera.x, -80.0f, 80.0f) :
                             neutral ? 0.0f : -14.0f * input.forward;
     const float maxRoll = high ? 45.0f : 22.0f;
-    const float bank = -yawVelocity * 0.055f + input.side * (high ? 28.0f : 12.0f);
+    const float bank = high ? -yawVelocity * 0.055f + input.side * 28.f : input.side * 8.f;
     const float rollGoal = neutral ? 0.0f : std::clamp(bank, -maxRoll, maxRoll);
     const float horizontal = std::hypot(currentVelocity_.x, currentVelocity_.y);
     const bool faceCamera = aiming && state_ == State::Hover;
-    const float yawGoal = !faceCamera && horizontal > 0.1f ?
-        std::atan2(-currentVelocity_.x, currentVelocity_.y) * kDeg : camera.z;
+    // В парении камера свободно обходит персонажа. Боковое движение и
+    // задний ход не разворачивают скелет. При атаке оставляем наведение.
+    float yawGoal = yaw_;
+    if (high && horizontal > 0.1f)
+        yawGoal = std::atan2(-currentVelocity_.x, currentVelocity_.y) * kDeg;
+    else if (faceCamera)
+        yawGoal = camera.z;
     pitch_ += (pitchGoal - pitch_) * response(6.0f, dt);
     roll_ += (rollGoal - roll_) * response(5.5f, dt);
     yaw_ = wrap(yaw_ + wrap(yawGoal - yaw_) * response(faceCamera ? 9.f : config_.turnRate, dt));

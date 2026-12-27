@@ -66,6 +66,10 @@ void bindings(Config& c, const FlightConfig& f) {
         for (int vk : {f.forwardKey, f.backwardKey, f.leftKey, f.rightKey, f.boostKey, f.toggleKey, int(VK_CONTROL)})
             used[family(vk)] = true;
     }
+    for (auto& digit : c.shortcuts) {
+        if (used[digit]) digit = 0;
+        else used[digit] = true;
+    }
     for (auto key : {&c.fire, &c.select, &c.glow}) {
         if (used[family(*key)]) {
             OutputDebugStringW(key == &c.fire ? L"Superman HeatVision: FireKey conflict, disabled\n" :

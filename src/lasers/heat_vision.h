@@ -15,7 +15,7 @@ public:
     float energy() const { return static_cast<float>(energy_); }
     size_t pending() const { return probes_.active(); }
 private:
-    struct Input { bool fire = false, menu = false, glow = false; };
+    struct Input { bool fire = false, menu = false, glow = false; int digits = 0; };
     Config cfg_{};
     Probes probes_;
     Hits hits_;
@@ -39,6 +39,7 @@ private:
     float speed_ = 0, q_ = 0, sign_ = 1, nextSign_ = 1, offset_ = 0;
 
     bool available(Ped ped, const FlightFrame& frame) const;
+    bool rifleRequested_ = false;
     void cancel();
     bool canStart() const;
     float limit() const;
