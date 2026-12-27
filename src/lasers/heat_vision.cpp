@@ -7,6 +7,12 @@
 namespace superman::heat {
 namespace {
 bool down(int key) { return key && (GetAsyncKeyState(key) & 0x8000) != 0; }
+bool fireDown(int key) {
+    // Читаем очередь даже при активном GetAsyncKeyState, чтобы один тап
+    // экранной клавиатуры не превратился в два выстрела.
+    const bool message = key == 'R' && FlightController::sampleR();
+    return message || down(key);
+}
 void block(int id) { CONTROLS::DISABLE_CONTROL_ACTION(0,id,TRUE); }
 void capture(int vk) {
     // Здесь только штатные соответствия VK и действий GTA. Чужие клавиши,
@@ -33,7 +39,11 @@ void HeatVisionController::initialize(Config config, bool sharedCore) {
     last_ = {};
     lookAt_ = 0;
     // Удержание R до F10 не считается командой атаки.
-    waitRelease_ = down(cfg_.fire);
+    waitRelease_ = fireDown(cfg_.fire);
+    if (cfg_.scale > 0) {
+        WEAPON::REQUEST_WEAPON_ASSET(kCarbine,31,FALSE);
+        WEAPON::REQUEST_WEAPON_ASSET(kSniper,31,FALSE);
+    }
     render_.initialize(cfg_,sharedCore);
 }
 
@@ -41,6 +51,10 @@ void HeatVisionController::shutdown() noexcept {
     if (!enabled_) return;
     cancel();
     hits_.split.clear();
+    if (cfg_.scale > 0) {
+        WEAPON::REMOVE_WEAPON_ASSET(kCarbine);
+        WEAPON::REMOVE_WEAPON_ASSET(kSniper);
+    }
     render_.shutdown(cfg_);
     enabled_ = false;
     owner_ = 0;
@@ -54,8 +68,8 @@ void HeatVisionController::cancel() {
     pair_ = aim_ = {};
     phase_ = Phase::Idle;
     q_ = 0;
-    fadeUntil_ = pulseUntil_ = labelUntil_ = waveUntil_ = 0;
-    full_ = sampled_ = false;
+    fadeUntil_ = labelUntil_ = waveUntil_ = 0;
+    sampled_ = false;
     // readyAt_ сохраняется и при открытии меню, и при потере фокуса.
 }
 
@@ -72,10 +86,9 @@ bool HeatVisionController::available(Ped ped, const FlightFrame& frame) const {
         PED::IS_PED_IN_ANY_VEHICLE(ped,TRUE) || PED::IS_PED_GETTING_INTO_A_VEHICLE(ped) ||
         PED::IS_PED_SWIMMING(ped)) return false;
     if (frame.active()) return frame.player == ped;
-    return PED::IS_PED_ON_FOOT(ped) && !ENTITY::IS_ENTITY_IN_AIR(ped) &&
-        !PED::IS_PED_RAGDOLL(ped) && !PED::IS_PED_CLIMBING(ped) &&
-        !PED::IS_PED_IN_COVER(ped,FALSE) && !PED::IS_PED_IN_MELEE_COMBAT(ped) &&
-        (!cfg_.unarmed || WEAPON::GET_SELECTED_PED_WEAPON(ped) == 0xA2719263u);
+    // R может уже запустить штатную перезарядку или атаку ближнего боя.
+    // Проверки машины и плавания выше общие для пешего режима и полёта.
+    return !PED::IS_PED_RAGDOLL(ped) && !PED::IS_PED_CLIMBING(ped);
 }
 
 bool HeatVisionController::canStart() const {
@@ -149,7 +162,7 @@ void HeatVisionController::trace(const Face& face, Vec3 point, float range) {
     const auto path = [&](Vec3 eye) {
         const Vec3 offset = separate ? (eye-r.origin)*.7f : Vec3{};
         const auto delta = (point-eye)+offset;
-        const float distance = mode_ == Mode::Slice ? range : std::min(range,delta.length()+.045f);
+        const float distance = mode_ == Mode::Slice ? range : std::min(range,delta.length()+.35f);
         return Ray{0,eye,eye+unit(delta,r.direction)*distance};
     };
     r.a = path(face.left);
@@ -179,8 +192,7 @@ void HeatVisionController::begin() {
     locked_ = camera_;
     render_.play(cfg_,Cue::Start,owner_);
     if (mode_ == Mode::Blast) {
-        phase_ = Phase::Charging;
-        render_.play(cfg_,Cue::Charge,owner_);
+        fireBlast();
     } else {
         phase_ = Phase::Warmup;
         if (mode_ == Mode::Slice) {
@@ -192,11 +204,9 @@ void HeatVisionController::begin() {
         }
     }
 }
-void HeatVisionController::releaseBlast() {
+void HeatVisionController::fireBlast() {
     const auto& b = cfg_.blast;
-    const float chargeLevel = charge(now_-began_, b);
-    if (chargeLevel < 0 || !facing_) { cancel(); return; }
-    q_ = std::min(limit(),chargeLevel);
+    q_ = limit();
     spend(mix(cfg_.energy.minimum,cfg_.energy.maximum,q_));
     fired_ = now_;
     locked_ = camera_;
@@ -282,12 +292,6 @@ void HeatVisionController::advance(bool held, float dt) {
         labelUntil_ = now_+.45;
         return;
     }
-    if (phase_ == Phase::Charging) {
-        q_ = std::min(limit(),std::max(0.f,charge(elapsed,cfg_.blast)));
-        if (q_ >= 1 && !full_) { full_ = true; pulseUntil_ = now_+.13; }
-        if (!held) releaseBlast();
-        return;
-    }
     if (mode_ == Mode::Laser) {
         const auto& l = cfg_.laser;
         if (!held) {
@@ -332,12 +336,8 @@ void HeatVisionController::draw(bool valid) {
     v.showName = now_ < labelUntil_;
     v.heat = hits_.heat(cfg_);
     v.energy = energy()/cfg_.energy.capacity;
-    v.charge = q_;
-    v.limit = phase_ == Phase::Burst ? 1 : limit();
-    v.pulse = clamp01(static_cast<float>((pulseUntil_-now_)/.13));
     v.glow = glow_ ? .26f : 0;
-    if (phase_ == Phase::Charging) v.glow = .45f+q_*1.55f+v.pulse;
-    else if (attacking(phase_)) v.glow = phase_ == Phase::Burst ? 2.6f : 1;
+    if (attacking(phase_)) v.glow = phase_ == Phase::Burst ? 2.6f : 1;
     else if (now_ < fadeUntil_) v.glow = mix(v.glow,1,clamp01(static_cast<float>((fadeUntil_-now_)/cfg_.laser.fade)));
     if (pair_.serial && (phase_ == Phase::Firing || phase_ == Phase::Sweeping || phase_ == Phase::Burst))
         v.pair = &pair_;
@@ -346,7 +346,7 @@ void HeatVisionController::draw(bool valid) {
 
 void HeatVisionController::update(const FlightFrame& frame) {
     if (!enabled_) return;
-    Input input{down(cfg_.fire),down(cfg_.select),down(cfg_.glow)};
+    Input input{fireDown(cfg_.fire),down(cfg_.select),down(cfg_.glow)};
     for (int i=0; i<3; ++i)
         if (down(cfg_.shortcuts[i])) input.digits |= 1 << i;
     const Input previous = last_;
@@ -365,8 +365,7 @@ void HeatVisionController::update(const FlightFrame& frame) {
         if (changed && allowed) owner_ = 0;
         return;
     }
-    // После первого прыжка режим недоступен. Разрешаем новое нажатие
-    // ровно на втором пробеле, но не переносим удерживаемый огонь из прыжка.
+    // После блокировки удержание R не запускает повторную атаку.
     if (!input.fire || (frame.enteredHover && !previous.fire)) waitRelease_ = false;
     if (!owner_) {
         owner_ = ped;
@@ -390,8 +389,6 @@ void HeatVisionController::update(const FlightFrame& frame) {
     }
     const int pressed = input.digits & ~previous.digits;
     if (pressed) {
-        // Смену режима обрабатываем до отпускания R, чтобы накопленный
-        // заряд Blast не выстрелил при переходе к другому режиму.
         const Mode selected = (pressed & 1) ? Mode::Laser : (pressed & 2) ? Mode::Slice : Mode::Blast;
         if (selected != mode_ || phase_ == Phase::Selecting) {
             cancel();
@@ -437,7 +434,7 @@ void HeatVisionController::update(const FlightFrame& frame) {
         const float goal = mode_ == Mode::Slice && !start ? locked_.yaw : camera_.yaw;
         const float delta = std::remainder(goal-heading,360.f);
         if (std::isfinite(delta) && std::abs(delta) > .05f)
-            ENTITY::SET_ENTITY_HEADING(ped,heading+delta*(1-std::exp(-13.f*dt)));
+            ENTITY::SET_ENTITY_HEADING(ped,start ? goal : heading+delta*(1-std::exp(-13.f*dt)));
     }
     if (!skeleton_.read(ped,face_)) { cancel(); return; }
     speed_ = frame.active() ? frame.speed : ENTITY::GET_ENTITY_SPEED(ped);
@@ -446,7 +443,7 @@ void HeatVisionController::update(const FlightFrame& frame) {
     // Ограничиваем боковую стрельбу только при достаточной проекции на XY.
     const float plane = std::hypot(camera_.forward.x,camera_.forward.y);
     const float threshold = frame.fast() ? -.045f : mix(-.045f,.25f,clamp01(plane));
-    facing_ = face_.forward.dot(camera_.forward) >= threshold;
+    facing_ = !frame.active() || face_.forward.dot(camera_.forward) >= threshold;
     // Короткое задание взгляда без сброса основного клипа. Не выкручиваем
     // шею при взгляде назад, а в быстром полёте оставляем позу YCD.
     if ((start || attacking(phase_)) && !frame.fast() && phase_ != Phase::Burst &&

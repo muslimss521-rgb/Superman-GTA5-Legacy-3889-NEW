@@ -35,11 +35,6 @@ inline float sweepOffset(float elapsed, float half, float sign, const Config::Sl
     const float u = clamp01(elapsed/s.duration);
     return sign * (2*u*u*(3-2*u)-1) * half;
 }
-inline float charge(double elapsed, const Config::Blast& b) {
-    if (elapsed + 1.e-6 < b.minimum) return -1;
-    if (elapsed + 1.e-6 >= b.full) return 1;
-    return clamp01(static_cast<float>((elapsed-b.minimum)/(b.full-b.minimum)));
-}
 inline float falloff(float distance, float radius) {
     const float f = clamp01(1-distance/radius);
     return f*f;

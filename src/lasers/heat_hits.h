@@ -2,7 +2,7 @@
 #include "slice/DismembermentController.h"
 
 namespace superman::heat {
-constexpr Hash kCarbine = 0x83BF0278u, kMachete = 0xDD5DF8D9u;
+constexpr Hash kCarbine = 0x83BF0278u;
 constexpr Hash kSniper = 0x05FC3C11u, kFire = 0xDF8E89EBu;
 class Hits {
 public:

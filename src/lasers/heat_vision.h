@@ -32,10 +32,10 @@ private:
     bool previousLeft_ = false, previousRight_ = false;
     double lookAt_ = 0;
     bool enabled_ = false, glow_ = false, facing_ = false, sampled_ = false;
-    bool full_ = false, waitRelease_ = false;
+    bool waitRelease_ = false;
     std::uint64_t attack_ = 0;
     double now_ = 0, began_ = 0, fired_ = 0, readyAt_ = 0, fadeUntil_ = 0, labelUntil_ = 0;
-    double energy_ = 0, spent_ = 0, pulseUntil_ = 0, waveUntil_ = 0;
+    double energy_ = 0, spent_ = 0, waveUntil_ = 0;
     float speed_ = 0, q_ = 0, sign_ = 1, nextSign_ = 1, offset_ = 0;
 
     bool available(Ped ped, const FlightFrame& frame) const;
@@ -45,7 +45,7 @@ private:
     void spend(double cost);
     void select();
     void begin();
-    void releaseBlast();
+    void fireBlast();
     void sweep();
     void draw(bool valid);
     Request tag(Stage stage) const;

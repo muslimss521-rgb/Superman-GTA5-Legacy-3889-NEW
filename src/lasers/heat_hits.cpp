@@ -36,6 +36,24 @@ void damage(Target t, float amount, Hash weapon) {
             VEHICLE::SET_VEHICLE_ENGINE_HEALTH(t.id, std::max(-4000.f, health - amount));
     }
 }
+// Короткий выстрел пересекает область подтверждённого контакта.
+// В SDK 2016 флаг назван isVisible, в игре TRUE скрывает снаряд.
+void direct(const Ray& hit, Ped owner, float amount, Hash weapon) {
+    if (!hit.hit || !hit.target.id || hit.target.id == owner || hit.target.type == 3 ||
+        !finite(hit.point) || !finite(hit.start) || !std::isfinite(amount) || amount < .5f) return;
+    const Vec3 delta = hit.point-hit.start;
+    const float distance = delta.length();
+    if (distance < .001f || !WEAPON::HAS_WEAPON_ASSET_LOADED(weapon)) {
+        // Пока оружие загружается, сохраняем урон без второго попадания.
+        damage(hit.target,amount,weapon);
+        return;
+    }
+    const auto dir = unit(delta);
+    const auto a = hit.point-dir*std::min(.28f,distance);
+    const auto b = hit.point+dir*.34f;
+    GAMEPLAY::SHOOT_SINGLE_BULLET_BETWEEN_COORDS(a.x,a.y,a.z,b.x,b.y,b.z,
+        static_cast<int>(std::lround(amount)),TRUE,weapon,owner,FALSE,TRUE,1000.f);
+}
 // После прогрева кузов теряет прочность и деформируется в точке контакта.
 // Локальное смещение пересчитываем каждый раз, так как машина движется.
 void melt(const Ray& hit, float amount) {
@@ -97,7 +115,7 @@ void Hits::continuous(const Config& cfg, const Ray& hit, Ped owner, double times
         c.tick = through;
         const double amount = std::floor(c.pending+1.e-7);
         const float points = static_cast<float>(amount);
-        damage(t,points,kCarbine);
+        direct(hit,owner,points,kCarbine);
         if (t.type == 2 && c.time >= l.heat && !ENTITY::IS_ENTITY_DEAD(t.id))
             melt(hit,points);
         c.pending -= amount;
@@ -117,9 +135,10 @@ void Hits::slice(const Config& cfg, const Ray& hit, Ped owner) {
     if (cfg.scale <= 0 || !allowed(cfg,t,owner) || !affected_.insert(t)) return;
     if (t.type == 1) {
         split.prepare(cfg,hit,owner);
-        push(t,unit(hit.point-hit.start),cfg.slice.impulse);
     }
-    damage(t,(t.type == 1 ? cfg.slice.damage : cfg.slice.engine) * cfg.scale,kMachete);
+    direct(hit,owner,(t.type == 1 ? cfg.slice.damage : cfg.slice.engine) * cfg.scale,kCarbine);
+    if (t.type == 1 && ENTITY::DOES_ENTITY_EXIST(t.id))
+        push(t,unit(hit.point-hit.start),cfg.slice.impulse);
 }
 
 void Hits::collect(const Config& cfg, Ped owner, Entity skip, int count) {
@@ -158,7 +177,6 @@ void Hits::blast(const Config& cfg, const Ray& hit, Ped owner, float q) {
     if (allowed(cfg,t,owner) && affected_.insert(t)) {
         if (t.type == 1 && PED::IS_PED_IN_ANY_VEHICLE(t.id, TRUE))
             skip = PED::GET_VEHICLE_PED_IS_IN(t.id, FALSE);
-        push(t, unit(position(t.id)-center_, direction_), impulse_);
         if (t.type == 2 && b.explode && q >= 1) {
             VEHICLE::EXPLODE_VEHICLE(t.id, TRUE, FALSE);
             return; // Область реального взрыва уже рассчитывает RAGE.
@@ -167,7 +185,8 @@ void Hits::blast(const Config& cfg, const Ray& hit, Ped owner, float q) {
         // Один пункт общего урона — ожог без распространения огня и таймера горения.
         const bool burn = t.type == 1 && total >= 2.f;
         if (burn) damage(t,1.f,kFire);
-        if (!burn || !ENTITY::IS_ENTITY_DEAD(t.id)) damage(t,total-(burn ? 1.f : 0.f),kSniper);
+        if (!burn || !ENTITY::IS_ENTITY_DEAD(t.id)) direct(hit,owner,total-(burn ? 1.f : 0.f),kSniper);
+        if (ENTITY::DOES_ENTITY_EXIST(t.id)) push(t, unit(position(t.id)-center_, direction_), impulse_);
     }
     if (!b.targets) return;
     const int size = static_cast<int>(pool_.size());

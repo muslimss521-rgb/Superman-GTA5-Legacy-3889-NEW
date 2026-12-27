@@ -29,6 +29,8 @@ float wrap(float angle) { return std::remainder(angle, 360.0f); }
 // В обработчике окна нельзя вызывать нативы. Храним только удержание
 // направлений. У экранной клавиатуры сообщения и AsyncKeyState могут расходиться.
 std::atomic<unsigned> held{0};
+// Бит 0 — удержание R, бит 1 — нажатие между двумя тиками.
+std::atomic<unsigned> rState{0};
 std::atomic<bool> powerHeld{false}, spaceHeld{false};
 unsigned directionBit(int code) {
     switch (code) {
@@ -103,7 +105,16 @@ bool FlightController::powerDown() {
     return powerHeld.load() || key(VK_F1 + 9);
 }
 
+bool FlightController::sampleR() {
+    return rState.fetch_and(1u) != 0;
+}
+
 void FlightController::keyboard(DWORD code, WORD, BYTE, BOOL, BOOL, BOOL, BOOL up) {
+    if (code == 'R') {
+        if (up) rState.fetch_and(2u);
+        else rState.store(3u);
+        return;
+    }
     if (code == VK_F1 + 9) { powerHeld.store(!up); return; }
     if (code == VK_SPACE) { spaceHeld.store(!up); return; }
     if (code > 255) return;

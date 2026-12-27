@@ -8,8 +8,8 @@
 namespace superman::heat {
 using flight_detail::Vec3;
 enum class Mode { Laser, Slice, Blast };
-enum class Phase { Idle, Selecting, Warmup, Firing, Sweeping, Charging, Burst, Recovery };
-enum class Cue { Start, Laser, Slice, Charge, Blast };
+enum class Phase { Idle, Selecting, Warmup, Firing, Sweeping, Burst, Recovery };
+enum class Cue { Start, Laser, Slice, Blast };
 
 struct Eyes {
     Vec3 left{}, right{};
@@ -22,7 +22,7 @@ struct Sound { std::string name, set; };
 // Внутри контроллера все интервалы в секундах, включая значения из полей *Ms.
 struct Config {
     bool enabled = true, unlimited = true, visuals = true, audio = false, hud = true;
-    bool unarmed = false, boost = true, superboost = true, group = true, mission = true, debug = false;
+    bool boost = true, superboost = true, group = true, mission = true, debug = false;
     std::array<int,3> shortcuts{'1','2','3'};
     int fire = 'R', select = 'E', glow = 'G';
     float scale = 1, age = .12f;
@@ -44,7 +44,7 @@ struct Config {
         float width = .015f, damage = 450, engine = 350, impulse = 6;
     } slice;
     struct Blast {
-        float range = 220, minimum = .18f, full = .85f, burst = .16f, recovery = .9f;
+        float range = 220, burst = .16f, recovery = .9f;
         float width = .045f, damageMin = 300, damageMax = 1100, engineMin = 350, engineMax = 1400;
         float radiusMin = 2, radiusMax = 6, areaMin = 100, areaMax = 450, impulseMin = 8, impulseMax = 28;
         int targets = 12;
@@ -64,8 +64,7 @@ struct Config {
     } energy;
     Eyes eyes;
     std::unordered_map<Hash, Eyes> overrides;
-    std::array<Sound, 5> sounds;
-    std::string variable;
+    std::array<Sound, 4> sounds;
     static Config load(const std::wstring& path, const FlightConfig& flight);
 };
 } // namespace superman::heat

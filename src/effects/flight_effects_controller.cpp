@@ -89,7 +89,7 @@ void FlightEffectsController::updateFov(const FlightFrame& frame, float ratio) {
     float target = frame.fast() ? config_.fovGain * ratio : 0.0f;
     // Когда штатная камера упирается в склон, расширяем угол обзора.
     // Сохраняем её безопасную позицию, чтобы не заглядывать через стены.
-    const bool slow = frame.state == FlightState::Hover || frame.state == FlightState::Braking;
+    const bool slow = frame.state == FlightState::Hover && !tracking_;
     if (slow && frame.player && CAM::GET_FOLLOW_PED_CAM_VIEW_MODE() != 4 &&
         (camera_ || CAM::IS_FOLLOW_PED_CAM_ACTIVE())) {
         const auto pos = ENTITY::GET_ENTITY_COORDS(frame.player,TRUE);
@@ -99,7 +99,7 @@ void FlightEffectsController::updateFov(const FlightFrame& frame, float ratio) {
             target = std::min(config_.fovGain,12.f)*std::clamp((1.85f-gap)/.85f,0.f,1.f);
     }
     fovOffset_ += (target - fovOffset_) * (1.0f - std::exp(-6.0f * frame.dt));
-    if (target == 0.0f && fovOffset_ < 0.05f) {
+    if (!tracking_ && target == 0.0f && fovOffset_ < 0.05f) {
         releaseCamera();
         return;
     }
@@ -136,11 +136,14 @@ void FlightEffectsController::updateFov(const FlightFrame& frame, float ratio) {
     // сразу повторяет весь шаг полёта, включая перемещение на сверхскорости.
     const Vec3 right{std::cos(yaw),std::sin(yaw),0.f};
     const Vec3 up{std::sin(yaw)*std::sin(pitch),-std::cos(yaw)*std::sin(pitch),std::cos(pitch)};
-    const bool fastView = frame.fast();
+    // При торможении штатная камера ещё может отставать на десятки метров.
+    // Держим ограничение до её возврата, независимо от затухания FOV.
+    const bool fastView = frame.fast() || (tracking_ &&
+        (frame.state == FlightState::Braking || depth > 5.25f || delta.length() > 6.f));
     if ((fastView || tracking_) && delta.length() > 1.5f && CAM::GET_FOLLOW_PED_CAM_VIEW_MODE() != 4) {
         const float blend = tracking_ ? 1.f - std::exp(-(fastView ? 9.f : 14.f)*frame.dt) : 1.f;
         const float side = delta.dot(right), height = delta.dot(up);
-        const float goal = fastView ? std::clamp(depth,1.5f,5.25f) : depth;
+        const float goal = fastView ? std::clamp(depth,1.5f,frame.fast() ? 5.25f : std::max(1.5f,depth_)) : depth;
         depth_ += (goal-depth_)*blend;
         // При приближении стены не оставляем камеру за штатной точкой обзора.
         if (depth > 0.f && depth < 2.f) depth_ = std::min(depth_,depth);

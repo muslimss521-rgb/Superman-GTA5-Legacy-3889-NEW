@@ -8,7 +8,7 @@ struct View {
     Mode mode = Mode::Laser;
     Phase phase = Phase::Idle;
     bool valid = false, ready = true, showName = false;
-    float glow = 0, heat = 0, charge = 0, limit = 1, pulse = 0, energy = 1;
+    float glow = 0, heat = 0, energy = 1;
     double now = 0;
     const Request* pair = nullptr;
 };

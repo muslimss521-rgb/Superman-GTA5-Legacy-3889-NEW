@@ -100,7 +100,6 @@ Config Config::load(const std::wstring& path, const FlightConfig& flight) {
     c.visuals = h.flag(L"Visuals", true);
     c.audio = h.flag(L"Audio", false);
     c.hud = h.flag(L"ShowHud", true);
-    c.unarmed = h.flag(L"UnarmedOnlyOnGround", false);
     c.boost = h.flag(L"AllowBoost", true);
     c.superboost = h.flag(L"AllowSuperboost", true);
     c.group = h.flag(L"ProtectPlayerGroup", true);
@@ -156,8 +155,6 @@ Config Config::load(const std::wstring& path, const FlightConfig& flight) {
     Section blast(path, L"HeatVision.Blast");
     auto& b = c.blast;
     b.range = blast.number(L"RangeM", b.range, 1, 1000);
-    b.minimum = ms(blast, L"MinChargeMs", b.minimum);
-    b.full = std::max(b.minimum + .001f, ms(blast, L"FullChargeMs", b.full, 30000));
     b.burst = ms(blast, L"BurstMs", b.burst);
     b.recovery = ms(blast, L"RecoveryMs", b.recovery);
     b.width = blast.number(L"CoreWidthM", b.width, .001f, .2f);
@@ -207,10 +204,9 @@ Config Config::load(const std::wstring& path, const FlightConfig& flight) {
 
     Section audio(path, L"HeatVision.Audio");
     size_t i = 0;
-    for (std::wstring cue : {L"Start", L"Laser", L"Slice", L"Charge", L"Blast"}) {
+    for (std::wstring cue : {L"Start", L"Laser", L"Slice", L"Blast"}) {
         c.sounds[i++] = {audio.read((cue + L"Name").c_str(), false), audio.read((cue + L"Set").c_str(), false)};
     }
-    c.variable = audio.read(L"ChargeVariable", false);
     return c;
 }
 } // namespace superman::heat

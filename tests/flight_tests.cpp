@@ -73,6 +73,7 @@ struct LaserSim {
     bool rifleReady = false;
     std::map<Hash,int> typed;
     int dents = 0;
+    Hash weapon = 0;
     int bullets = 0, power = 0, requests = 0;
     int unsafeModelReads = 0, targetModelReads = 0;
     int target = 3, blocked = 0, menu = 0, delay = 0, status = 2, model = 42;
@@ -370,14 +371,14 @@ PUINT64 nativeCall() {
     case 0x1899F328B0E12848ULL: /* GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS */
         return ret(xyz(sim.position.x+f(1),sim.position.y+f(2),sim.position.z+f(3)));
     case 0x0A794A5A57F8DF91ULL: /* GET_ENTITY_FORWARD_VECTOR */ return ret(xyz(0,1,0));
-    case 0x5443438F033E29C3ULL: CHECK(arg<Hash>(0) == heat::kCarbine); ++hv.requests; break;
-    case 0xAA08EF13F341C8FCULL: CHECK(arg<Hash>(0) == heat::kCarbine); --hv.requests; break;
+    case 0x5443438F033E29C3ULL: CHECK(arg<Hash>(0) == heat::kCarbine || arg<Hash>(0) == heat::kSniper); ++hv.requests; break;
+    case 0xAA08EF13F341C8FCULL: CHECK(arg<Hash>(0) == heat::kCarbine || arg<Hash>(0) == heat::kSniper); --hv.requests; break;
     case 0x36E353271F0E90EEULL: return ret(int(hv.rifleReady));
     case 0x867654CBC7606F2CULL:
-        CHECK(nArgs == 13 && num(6)>0 && num(7) && arg<Hash>(8)==heat::kCarbine);
+        CHECK(nArgs == 13 && num(6)>0 && num(7) && (arg<Hash>(8)==heat::kCarbine || arg<Hash>(8)==heat::kSniper));
         CHECK(num(9)==sim.player && !num(10) && num(11) && f(12)>0);
         CHECK((heat::vec(triple(0))-heat::vec(triple(3))).length()<.66f);
-        ++hv.bullets; hv.power += num(6); break;
+        hv.weapon = arg<Hash>(8); ++hv.bullets; hv.power += num(6); break;
     case 0x697157CED63F18D4ULL: /* APPLY_DAMAGE_TO_PED */ CHECK(nArgs == 5 && !num(3) && num(0) != sim.player);
         hv.typed[arg<Hash>(4)] += num(1);
         hv.damage[num(0)] += num(1); break;
@@ -1254,6 +1255,25 @@ void silentStartTest() {
 }
 
 void effectsTest() {
+    {
+        sim = Fake{};
+        FlightEffectsController camera;
+        camera.initialize({});
+        FlightFrame f{1,S::Superboost,333.f,.02f};
+        for (int i=0;i<30;++i) camera.update(f);
+        f.state = S::Braking;
+        sim.camLag = 33.f;
+        for (int i=0;i<80;++i) {
+            const float previous = sim.fov;
+            camera.update(f);
+            CHECK(sim.camera && sim.fov <= previous && sim.position.y-sim.scripted.y <= 2.01f);
+        }
+        f.state = S::Hover;
+        sim.camLag = f.speed = 0;
+        for (int i=0;i<45;++i) camera.update(f);
+        CHECK(!sim.camera);
+        camera.shutdown();
+    }
     sim = Fake{};
     FlightEffectsController fx;
     fx.initialize({});

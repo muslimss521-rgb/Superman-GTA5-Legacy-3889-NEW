@@ -26,8 +26,9 @@ struct EyeTest {
     void release() { sim.keys['R'] = false; tick(); }
     void blast(int ms) {
         press();
+        CHECK(hv.shots == 1);
         while (ms > 50) { tick(.05f); ms -= 50; }
-        CHECK(hv.damage.empty() && !hv.shots);
+        CHECK(hv.shots == 1);
         sim.keys['R'] = false;
         tick(ms*.001f);
         run(15);
@@ -44,7 +45,7 @@ void heatConfigTest() {
         {L"HeatVision.FX.SparksEffect",L"AaaBb"}, {L"HeatVision.Slice.MaxSamplesPerFrame",L"99"}};
     const auto cfg = Config::load(L"C:\\Игры\\GTA V\\Superman.ini",{});
     CHECK(!cfg.fire && hv.warnings == 1 && near(cfg.age,.12f) && cfg.laser.range == 180);
-    CHECK(cfg.blast.full > cfg.blast.minimum && cfg.fx.core.r == 255 && cfg.fx.shell.b == 33);
+    CHECK(cfg.fx.core.r == 255 && cfg.fx.shell.b == 33);
     CHECK(cfg.fx.sparks == "AaaBb" && cfg.slice.samples == 6);
     CHECK(near(cfg.overrides.at(42).left.x,.014f));
     resetHeat();
@@ -193,17 +194,12 @@ void sweepTest() {
     CHECK(near(heat::sweepOffset(.14f,2.2f,1,cfg.slice),0));
 }
 void blastTest() {
-    for (auto ms : {179,180,515,850,2000}) {
+    for (auto ms : {1,179,180,515,850,2000}) {
         EyeTest t(Mode::Blast);
         t.blast(ms);
-        if (ms == 179) { CHECK(!hv.shots && !hv.enumeration && t.c.phase() == Phase::Idle); continue; }
         CHECK(hv.shots == 1 && hv.rays == 2 && hv.enumeration == 3);
-        CHECK(hv.damage[3] == (ms == 180 ? 300 : ms == 515 ? 700 : 1100));
+        CHECK(hv.damage[3] == 1100);
         CHECK(std::count(sim.pushed.begin(),sim.pushed.end(),3) == 1);
-        if (ms == 515) {
-            CHECK(hv.damage[5] == 69 && !hv.damage[6]);
-            CHECK(near(heat::mix(2,6,heat::charge(.515,Config{}.blast)),4));
-        }
         t.run(120);
         CHECK(hv.shots == 1 && hv.enumeration == 3);
     }
@@ -274,7 +270,6 @@ void interruptionTest() {
     for (int i = 0; i < 8; ++i) {
         EyeTest t(Mode::Blast);
         t.press();
-        t.run(70);
         if (i == 0) hv.paused = true;
         if (i == 1) sim.focus = false;
         if (i == 2) sim.dead = true;
@@ -290,16 +285,9 @@ void interruptionTest() {
         t.tick();
         t.release();
         t.run(10);
-        CHECK(!hv.shots);
+        CHECK(hv.shots == 1 && hv.damage.empty());
     }
-    Config restricted;
-    restricted.unarmed = true;
-    EyeTest t(Mode::Laser,restricted);
-    hv.armed = true;
-    t.press();
-    CHECK(!sim.disabled && !hv.shots);
-    hv.armed = false;
-    t.release();
+    EyeTest t;
     sim.keys['G'] = true;
     t.run(15);
     CHECK(hv.lights && !hv.shots);
@@ -340,7 +328,7 @@ void energyTest() {
     cfg.energy.capacity = 32.5f;
     {
         EyeTest t(Mode::Blast,cfg);
-        t.blast(850);
+        t.blast(1);
         CHECK(hv.damage[3] == 700 && near(t.c.energy(),0));
     }
     cfg.energy.capacity = 12;
@@ -448,7 +436,7 @@ void flightLaserTest() {
     sim.duckEdge = true;
     sim.keys['R'] = false;
     runtime.update();
-    CHECK(!hv.shots && sim.velocity.z < 0);
+    CHECK(hv.shots == 1 && sim.velocity.z < 0);
     runtime.shutdown();
 }
 void probeModelTest() {
@@ -501,35 +489,33 @@ void shortcutTest() {
     for (int i=0; i<15; ++i) rt.update();
     CHECK(hv.damage[3] == after);
     rt.shutdown();
-    EyeTest t;
-    hv.rifleReady = true;
     CHECK(hv.requests == 0);
-    sim.keys['3'] = true;
-    t.tick();
-    CHECK(t.c.mode()==Mode::Blast && hv.actions[160]);
-    t.press();
-    t.run(25);
-    sim.keys['2'] = true;
-    t.release();
-    CHECK(t.c.mode()==Mode::Slice && hv.actions[158] && !hv.shots);
-    t.press();
-    t.run(50);
-    CHECK(!hv.bullets && hv.typed[heat::kMachete]==450 && hv.damage[3]==450);
-    sim.keys['1'] = true;
-    t.tick();
-    t.run(100);
-    CHECK(t.c.mode()==Mode::Laser && hv.actions[157] && !hv.bullets && hv.damage[3]==450);
-    t.release();
-    t.press();
-    t.run(80);
-    CHECK(!hv.bullets && hv.typed[heat::kCarbine]>0 && hv.damage[3]>450);
-    t.c.shutdown();
-    CHECK(hv.requests==0);
-    EyeTest blast(Mode::Blast);
-    hv.rifleReady = true;
-    blast.blast(850);
-    CHECK(!hv.bullets && hv.damage[3]==1100 && hv.typed[heat::kFire]==1 &&
-          hv.typed[heat::kSniper]>=1099 && !hv.ignitions);
+    {
+        EyeTest t(Mode::Blast);
+        hv.rifleReady = true;
+        FlightController::keyboard('R',0,0,FALSE,FALSE,FALSE,FALSE);
+        FlightController::keyboard('R',0,0,FALSE,FALSE,FALSE,TRUE);
+        t.run(120);
+        CHECK(hv.bullets == 1 && hv.shots == 1 && sim.gravity);
+    }
+    for (int i=0; i<3; ++i) {
+        EyeTest t;
+        hv.rifleReady = hv.armed = true;
+        CHECK(hv.requests == 2);
+        sim.keys['1'+i] = true;
+        t.tick();
+        CHECK(hv.actions[i == 0 ? 157 : i == 1 ? 158 : 160]);
+        t.press();
+        if (i==2) t.release();
+        t.run(55);
+        CHECK(sim.gravity && hv.bullets > 0);
+        if (i==0) CHECK(hv.weapon == heat::kCarbine && !hv.damage[3]);
+        if (i==1) CHECK(hv.weapon == heat::kCarbine && hv.power >= 450 && !hv.damage[3]);
+        if (i==2) CHECK(hv.weapon == heat::kSniper && hv.bullets==1 && hv.power==1099 &&
+                        hv.typed[heat::kFire]==1 && hv.damage[3]==1 && !hv.ignitions);
+        t.c.shutdown();
+        CHECK(hv.requests == 0);
+    }
 }
 void motionIntegrationTest() {
     // Один и тот же старт из прыжка. Поочерёдно включаем защиту,

@@ -136,16 +136,6 @@ void hud(const Config& cfg, const View& v) {
             else rect(.5f+sign*.032f/ratio,.5f,.002f/ratio,.009f,white);
         }
     }
-    if (v.mode == Mode::Blast) {
-        for (int i = 0; i < 36; ++i) {
-            const float u = (i+.5f)/36, a = u*360*rad;
-            const float r = .023f+v.pulse*.006f;
-            const bool limit = v.limit < 1 && std::abs(u-v.limit) <= 1.f/72;
-            const auto c = limit || v.pulse > 0 ? white : u <= v.charge ? red : dim;
-            rect(.5f+r*std::sin(a)/ratio,.5f-r*std::cos(a),.0025f/ratio,limit?.007f:.0025f,c,
-                 u > v.limit && !limit ? 55 : 225);
-        }
-    }
     if (!cfg.unlimited) {
         rect(.5f,.543f,.065f,.003f,dim);
         rect(.4675f+.0325f*v.energy,.543f,.065f*v.energy,.003f,red);
@@ -215,11 +205,6 @@ void Renderer::impact(Config& cfg, Mode mode, const Ray& hit, double now) {
 }
 void Renderer::draw(Config& cfg, const View& v) {
     if (cfg.hud || v.phase == Phase::Selecting) hud(cfg,v);
-    if (v.phase == Phase::Charging && sound_ >= 0 && !cfg.variable.empty()) {
-        // У старой обёртки второй аргумент имеет тип Any*. Передаём имя
-        // параметра через тот же хеш в изменяемом буфере, без приведения к Any*.
-        invoke<Void>(0xAD6B3148A78AE9B6ULL,sound_,cfg.variable.data(),v.charge);
-    }
     if (!cfg.visuals || !v.valid) return;
     const auto& fx = cfg.fx;
     const float pulse = 1 + fx.pulse*static_cast<float>(std::sin(6.28318530718*fx.hz*v.now));

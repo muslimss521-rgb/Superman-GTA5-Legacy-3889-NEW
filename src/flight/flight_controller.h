@@ -48,6 +48,7 @@ struct Vec3 {
 class FlightController {
 public:
     static bool powerDown();
+    static bool sampleR();
     static void keyboard(DWORD key, WORD, BYTE, BOOL, BOOL, BOOL, BOOL up);
     void initialize(const FlightConfig& config);
     FlightFrame update(float dt, bool aiming = false);

@@ -113,8 +113,10 @@ bool Skeleton::read(Ped ped, Face& out) const {
     const Vec3 frontHint = eyes ? unit((a+b)*.5f-h,faceHint) : faceHint;
     // Для штатной модели без поправок дополнительные запросы осей не нужны.
     if (eyes && upHint.z > .85f && profile.left.dot(profile.left) == 0 && profile.right.dot(profile.right) == 0) {
-        out = {a,b,faceHint};
-        return faceHint.length() > .9f && ((a+b)*.5f-h).dot(faceHint) > -.02f;
+        // На зеркальном скелете порядок глаз меняет знак векторного произведения.
+        const bool reversed = ((a+b)*.5f-h).dot(faceHint) < -.02f;
+        out = {a,b,reversed ? faceHint*(-1.f) : faceHint};
+        return faceHint.length() > .9f;
     }
     const Vec3 axes[] = {
         unit(vec(PED::GET_PED_BONE_COORDS(ped, SKEL_Head, .1f, 0, 0))-h),
