@@ -44,7 +44,7 @@ struct Fake {
     bool blastGuard = false, proofRead = true, legIK = true, contact = false;
     int proofWrites = 0;
     float camLag = 0, lookX = 0, stickX = 0, stickY = 0;
-    bool rawOnly = true, sprint = false, up = false;
+    bool rawOnly = true, sprint = false, up = false, up268 = false, stuck = false;
     int headingWrites = 0, viewMode = 1;
     int bag = 0;
     int camera = 0, released = 0, stoppedTrail = 0;
@@ -175,7 +175,7 @@ PUINT64 nativeCall() {
         if (sim.rawOnly) return ret(0);
         [[fallthrough]];
     case 0xE2587F8CBBD87B1DULL:
-        return ret(int((num(1)==21 && sim.sprint) || (num(1)==32 && sim.up)));
+        return ret(int((num(1)==21 && sim.sprint) || (num(1)==32 && sim.up) || (num(1)==268 && sim.up268)));
     case 0xB4EC2312F4E5B1F1ULL:
         CHECK(std::isfinite(f(0)));
         sim.cameraRot.z = std::remainder(sim.rotation.z+f(0),360.f);
@@ -396,6 +396,11 @@ struct Scenario {
     FlightFrame tick(float dt = 0.02f) {
         sim.ms += static_cast<DWORD>(std::lround(1000 * dt));
         sim.duckBlocked = false;
+        // Моделируем горизонтальный шаг физики, отдельно от SET_ENTITY_COORDS.
+        if (!sim.stuck && std::hypot(sim.velocity.x,sim.velocity.y) > .11f) {
+            sim.position.x += sim.velocity.x * dt;
+            sim.position.y += sim.velocity.y * dt;
+        }
         frame = flight.update(dt);
         sim.duckEdge = false;
         return frame;
@@ -635,6 +640,43 @@ void stickTest() {
     CHECK(custom.tick().speed == 0.f);
     sim.keys['I'] = true;
     CHECK(custom.tick().state == S::Hover && sim.velocity.y > 0);
+}
+void forwardTest() {
+    for (int fps : {30,60,120}) {
+        const float dt = 1.f/fps;
+        for (int mode=0; mode<3; ++mode) {
+            Scenario s;
+            sim.air = false;
+            s.start();
+            sim.keys['W'] = mode == 0;
+            sim.up268 = mode == 1;
+            sim.stickY = mode == 2 ? -1.f : 0.f;
+            for (int i=0;i<2*fps;++i) s.tick(dt);
+            CHECK(sim.position.y > 12.f && sim.moves == 0 && sim.starts == 0);
+        }
+        Scenario stalled;
+        stalled.start();
+        sim.stuck = sim.keys['W'] = true;
+        for (int i=0;i<fps/2;++i) stalled.tick(dt);
+        CHECK(sim.position.y > .5f && sim.moves > 0 && sim.starts >= 3);
+        const float stopped = sim.position.y;
+        sim.keys['W'] = false;
+        stalled.tick(dt);
+        CHECK(sim.position.y == stopped);
+    }
+    Scenario wall;
+    wall.start();
+    sim.stuck = sim.keys['W'] = true;
+    for (int i=0; i<30 && !sim.starts; ++i) wall.tick();
+    CHECK(sim.starts == 3);
+    sim.rays[0] = {2,true,xyz(0,.15f,49.3f),xyz(0,-1,0)};
+    wall.tick();
+    CHECK(sim.position.y == 0 && sim.velocity.y == 0);
+    Scenario stopped;
+    stopped.super();
+    sim.rays[0].status = 0;
+    for (int i=0;i<50;++i) stopped.tick();
+    CHECK(stopped.frame.state == S::Hover && sim.velocity.y > 5 && sim.starts == 3);
 }
 void collisionTest() {
     Scenario s;
@@ -1122,6 +1164,7 @@ int main(int argc, char** argv) {
     ratesTest();
     inputTest();
     stickTest();
+    forwardTest();
     collisionTest();
     manualLandingTest();
     hoverViewTest();
@@ -1132,5 +1175,5 @@ int main(int argc, char** argv) {
     effectsTest();
     protectionTest();
     runtimeTest();
-    std::printf("PASS: 15 groups, %d checks\n", checks);
+    std::printf("PASS: 16 groups, %d checks\n", checks);
 }

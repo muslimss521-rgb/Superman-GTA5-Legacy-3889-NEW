@@ -77,6 +77,10 @@ private:
     float currentSpeed_ = 0.0f;
     Vec3 currentVelocity_{}, targetVelocity_{};
     Sweep sweep_{};
+    Vec3 lastPosition_{};
+    float stalled_ = 0.f, recovery_ = 0.f, blockTime_ = 0.f;
+    bool trackingMotion_ = false, inhibitBoost_ = false;
+    void monitorMotion(float dt, const Input& input);
     // Отменённые запросы дочитываются, но не могут изменить положение нового педа.
     std::array<int, 12> retired_{};
     float floorTime_ = 0.0f;

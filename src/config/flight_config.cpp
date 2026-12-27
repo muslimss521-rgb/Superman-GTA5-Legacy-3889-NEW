@@ -8,6 +8,7 @@ FlightConfig FlightConfig::load(HMODULE module) {
     const auto path = ini::iniPath(module);
     if (path.empty()) return c;
     const Section f(path, L"Flight"), e(path, L"Effects");
+    c.debugFlight = ini::Section(path, L"General").flag(L"Debug", false);
     c.enabled = f.flag(L"Enabled", true);
     c.safeToggleLanding = f.flag(L"SafeToggleLanding", true);
     c.toggleKey = f.binding(L"ToggleKey", c.toggleKey);

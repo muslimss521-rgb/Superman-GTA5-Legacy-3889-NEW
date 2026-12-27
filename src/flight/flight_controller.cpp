@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include "enums.h"
 #include "natives.h"
 
@@ -41,8 +42,11 @@ float movementAxis(int positive, int negative, int axis, int plus, int minus, bo
     const float value = std::abs(live) > std::abs(raw) ? live : raw;
     // Вверх по оси 31 соответствует отрицательному значению.
     if (std::abs(value) > .12f) return axis == ControlMoveUpDown ? -value : value;
-    if (value != 0.f) return 0.f;
-    return float(pressed(plus)) - float(pressed(minus));
+    if (value != 0.f) return 0.f; // дрейф стика не превращаем в нажатие
+    // Некоторые раскладки выдают только направленные действия 266–269.
+    const bool vertical = axis == ControlMoveUpDown;
+    return float(pressed(plus) || pressed(vertical ? ControlMoveUp : ControlMoveRight)) -
+           float(pressed(minus) || pressed(vertical ? ControlMoveDown : ControlMoveLeft));
 }
 bool exists(Ped ped) { return ped != 0 && ENTITY::DOES_ENTITY_EXIST(ped); }
 bool fast(State s) { return s == State::Boost || s == State::Superboost; }
@@ -99,6 +103,8 @@ FlightController::Input FlightController::sample() {
 
 void FlightController::enable(Ped ped, float cameraYaw) {
     owner_ = ped;
+    inhibitBoost_ = trackingMotion_ = false;
+    stalled_ = recovery_ = blockTime_ = 0.f;
     hadContact_ = false;
     model_ = ENTITY::GET_ENTITY_MODEL(ped);
     ragdoll_ = PED::CAN_PED_RAGDOLL(ped);
@@ -149,6 +155,8 @@ void FlightController::stopAtObstacle() {
     manualDescent_ = false;
     // Без блокировки удерживаемые W+Shift немедленно вернули бы Boost в стену.
     blocked_ = true;
+    trackingMotion_ = false;
+    recovery_ = stalled_ = blockTime_ = 0.f;
     state_ = State::Hover;
 }
 
@@ -159,6 +167,8 @@ void FlightController::descendToLand(float dt) {
         cancelSweep();
         primed_ = blocked_ = releaseBrake_ = sweptBrake_ = floorApproach_ = false;
         manualDescent_ = true;
+        trackingMotion_ = inhibitBoost_ = false;
+        recovery_ = stalled_ = 0.f;
         state_ = State::Braking; // Вертикальная поза, гравитация пока выключена.
         targetVelocity_ = {};
     }
@@ -184,10 +194,18 @@ void FlightController::descendToLand(float dt) {
 
 void FlightController::selectState(const Input& input, FlightFrame& frame) {
     if (blocked_) {
-        if (input.forward > 0.0f && input.boost) return;
+        // Даже при зажатом спринте возвращаем обычную тягу после паузы.
+        // До отпускания комбинации не даём снова разогнаться в препятствие.
+        if (input.forward > 0.f && input.boost) {
+            blockTime_ += frame.dt;
+            if (blockTime_ < .4f || !ENTITY::HAS_COLLISION_LOADED_AROUND_ENTITY(owner_) ||
+                ENTITY::IS_ENTITY_WAITING_FOR_WORLD_COLLISION(owner_)) return;
+            inhibitBoost_ = true;
+        }
         blocked_ = false;
     }
-    const bool boost = input.forward > 0.0f && input.boost;
+    if (!input.boost || input.forward <= 0.f) inhibitBoost_ = false;
+    const bool boost = input.forward > 0.0f && input.boost && !inhibitBoost_;
     if (state_ == State::Superboost) {
         if (boost) return;
         // Отмена шага до опроса: отпускание клавиши не допускает последнего телепорта.
@@ -457,6 +475,47 @@ void FlightController::stepSweep(float dt) {
     beginSweep(elapsed);
 }
 
+void FlightController::monitorMotion(float dt, const Input& input) {
+    // Скорость, переданная RAGE, не доказывает, что персонаж сдвинулся.
+    // Сравниваем координаты соседних кадров, исключая покачивание по Z.
+    const bool drive = !wet_ && !blocked_ && !floorApproach_ && !sweptBrake_ &&
+        (state_ == State::Hover || state_ == State::Boost) && input.moving() &&
+        std::hypot(currentVelocity_.x, currentVelocity_.y) > 1.f && dt > 0.f;
+    const Vec3 p = drive ? position(owner_) : Vec3{};
+    const bool valid = drive && finite(p);
+    const float distance = std::hypot(p.x-lastPosition_.x, p.y-lastPosition_.y);
+    if (config_.debugFlight) {
+        char line[96], format[] = "STRING";
+        std::snprintf(line, sizeof(line), "F %.2f  Side %.2f  XY %.1f m/s  %s",
+            input.forward, input.side, valid && trackingMotion_ ? distance/dt : 0.f,
+            blocked_ ? "STOP" : recovery_ > 0.f ? "SWEEP" : "RAGE");
+        UI::SET_TEXT_CENTRE(TRUE);
+        UI::SET_TEXT_SCALE(0.f,.34f);
+        UI::SET_TEXT_OUTLINE();
+        UI::_SET_TEXT_ENTRY(format);
+        UI::_ADD_TEXT_COMPONENT_STRING(line);
+        UI::_DRAW_TEXT(.5f,.12f);
+    }
+    if (recovery_ > 0.f) {
+        recovery_ = valid ? std::max(0.f,recovery_-dt) : 0.f;
+        // Не применяем устаревший шаг после отпускания кнопки или смены режима.
+        if (recovery_ == 0.f) cancelSweep();
+        trackingMotion_ = false;
+        return;
+    }
+    stalled_ = valid && trackingMotion_ && distance < .2f*dt ? stalled_+dt : 0.f;
+    lastPosition_ = p;
+    trackingMotion_ = valid;
+    if (stalled_ >= .25f && ENTITY::HAS_COLLISION_LOADED_AROUND_ENTITY(owner_) &&
+        !ENTITY::IS_ENTITY_WAITING_FOR_WORLD_COLLISION(owner_)) {
+        // Только проверенные капсулами шаги. Через полсекунды снова пробуем
+        // физику игры. Задолженность по пройденному пути не накапливаем.
+        recovery_ = .5f;
+        stalled_ = 0.f;
+        trackingMotion_ = false;
+    }
+}
+
 void FlightController::move(float dt) {
     // Вода может возвращать нулевую высоту даже вдали от дна. Перемещаемся
     // проверенными отрезками, чтобы сопротивление воды не гасило тягу.
@@ -466,7 +525,7 @@ void FlightController::move(float dt) {
         else { cancelSweep(); velocity(owner_, {}); }
         return;
     }
-    if (!sweptBrake_ && state_ != State::Superboost && sweep_.pending) cancelSweep();
+    if (recovery_ <= 0.f && !sweptBrake_ && state_ != State::Superboost && sweep_.pending) cancelSweep();
     if (floorApproach_) {
         floorTime_ += dt;
         const float h = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(owner_);
@@ -484,7 +543,7 @@ void FlightController::move(float dt) {
         disable(State::Landing);
         return;
     }
-    if (state_ == State::Superboost || sweptBrake_) {
+    if (state_ == State::Superboost || sweptBrake_ || recovery_ > 0.f) {
         stepSweep(dt);
         return;
     }
@@ -640,6 +699,7 @@ FlightFrame FlightController::update(float dt, bool aiming) {
             }
         }
         steer(input, camera, frame.dt);
+        monitorMotion(frame.dt, input);
         move(frame.dt);
     }
     if (owner_) {
