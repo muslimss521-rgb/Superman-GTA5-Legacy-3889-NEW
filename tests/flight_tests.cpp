@@ -31,6 +31,7 @@ struct Probe {
 struct Fake {
     bool keys[256]{};
     bool jumping = false;
+    bool resetOnTurn = false, resetOnPose = false;
     bool air = true, gravity = true, ragdoll = true, focus = true, dead = false;
     bool vehicle = false, control = true, collision = true, invalid = false;
     bool freeFall = false, falling = false, wet = false, submerged = false, surface = false;
@@ -153,7 +154,7 @@ PUINT64 nativeCall() {
     case 0x1913FE4CBF41C463ULL:
         if (num(1)==108) sim.blastGuard = num(2) != 0;
         break;
-    case 0x73518ECE2485412BULL: sim.legIK = num(1) != 0; break;
+    case 0x73518ECE2485412BULL: sim.legIK = num(1) != 0; if (sim.resetOnPose) sim.velocity = {}; break;
     case 0x8BAD02F0368D9E14ULL: return ret(int(sim.contact));
     case 0xE465D4AB7CA6AE72ULL: return ret(xyz(-1,0,0));
     case 0xBE8CD9BE829BBEBFULL:
@@ -185,7 +186,7 @@ PUINT64 nativeCall() {
         break;
     case 0x837765A25378F0BBULL: /* GET_GAMEPLAY_CAM_ROT */ CHECK(num(0) == 2); return ret(sim.cameraRot);
     case 0xAFBD61CC738D9EB9ULL: /* GET_ENTITY_ROTATION */ return ret(sim.rotation);
-    case 0x8524A8B0171D5E07ULL: /* SET_ENTITY_ROTATION */ CHECK(num(4) == 2 && num(5)); sim.rotation = triple(1); break;
+    case 0x8524A8B0171D5E07ULL: /* SET_ENTITY_ROTATION */ CHECK(num(4) == 2 && num(5)); sim.rotation = triple(1); if (sim.resetOnTurn) sim.velocity = {}; break;
     case 0x4A4722448F18EEF5ULL: /* SET_ENTITY_HAS_GRAVITY */ sim.gravity = num(1); break;
     case 0x4805D2B1D8CF94A9ULL: /* GET_ENTITY_VELOCITY */ return ret(sim.velocity);
     case 0x1C99BB7B6E96D16FULL: /* SET_ENTITY_VELOCITY */ sim.velocity = triple(1); sim.order += 'V'; break;
@@ -283,7 +284,7 @@ PUINT64 nativeCall() {
         p.wait = hv.delay;
         p.status = hv.status;
         const auto actor = sim.position;
-        const bool camera = near(start.y,actor.y-2);
+        const bool camera = near(start.y,actor.y-2-sim.camLag);
         const bool area = start.y > actor.y+1;
         p.hit = !hv.sky;
         p.target = hv.target;
@@ -692,6 +693,33 @@ void jumpEntryTest() {
             CHECK(sim.position.x*dx+sim.position.y*dy > .25f);
             r.shutdown();
         }
+}
+void motionAuditTest() {
+    // Малые боковые смещения камеры/корня не дают продвижения вдоль Y.
+    Scenario drift;
+    drift.start();
+    sim.stuck = sim.keys['W'] = true;
+    for (int i=0; i<20; ++i) {
+        sim.position.x = i%2 ? .01f : 0.f;
+        drift.tick(.02f);
+    }
+    CHECK(sim.position.y > .5f && sim.moves > 0);
+    // Воспроизводим возможную потерю скорости после команды движения.
+    for (int reset : {0,1,2}) {
+        sim = Fake{};
+        Runtime r;
+        prepareFlight(r);
+        firstSpace(r);
+        sim.keys['W'] = true;
+        sim.resetOnTurn = reset == 1;
+        sim.resetOnPose = reset == 2;
+        for (int i=0; i<60; ++i) {
+            r.update();
+            sim.position.y += sim.velocity.y * .016f;
+        }
+        CHECK(sim.position.y > 6.f && !sim.moves && sim.playing);
+        r.shutdown();
+    }
 }
 void shortMovementTest() {
     // Семь кадров при dt=0.0321 дают 5.45 м/с при разгоне с места.
@@ -1289,6 +1317,7 @@ int main(int argc, char** argv) {
     inputTest();
     stickTest();
     jumpEntryTest();
+    motionAuditTest();
     shortMovementTest();
     forwardTest();
     collisionTest();
@@ -1301,5 +1330,5 @@ int main(int argc, char** argv) {
     effectsTest();
     protectionTest();
     runtimeTest();
-    std::printf("PASS: 18 groups, %d checks\n", checks);
+    std::printf("PASS: 19 groups, %d checks\n", checks);
 }

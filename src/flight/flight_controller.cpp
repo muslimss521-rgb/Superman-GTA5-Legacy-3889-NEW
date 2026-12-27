@@ -185,7 +185,8 @@ void FlightController::shutdown() noexcept {
     drainRetired();
 }
 
-void FlightController::stopAtObstacle() {
+void FlightController::stopAtObstacle(const char* reason) {
+    stopReason_ = reason;
     cancelSweep();
     currentVelocity_ = targetVelocity_ = {};
     currentSpeed_ = 0.0f;
@@ -426,7 +427,7 @@ void FlightController::beginSweep(float dt) {
         const int h = invoke<int>(0x28579D1B8F8AAC80ULL,
             a.x, a.y, a.z + offset, end.x, end.y, end.z + offset,
             config_.superboostCollisionRadius, solidMask, owner_, 7);
-        if (h <= 0) { stopAtObstacle(); return; }
+        if (h <= 0) { stopAtObstacle("probe-start"); return; }
         sweep_.probes[i].handle = h;
     }
     velocity(owner_, sweep_.direction * kSupportSpeed);
@@ -435,7 +436,7 @@ void FlightController::beginSweep(float dt) {
 void FlightController::stepSweep(float dt) {
     if (ENTITY::IS_ENTITY_WAITING_FOR_WORLD_COLLISION(owner_) ||
         !ENTITY::HAS_COLLISION_LOADED_AROUND_ENTITY(owner_)) {
-        stopAtObstacle();
+        stopAtObstacle("streaming");
         return;
     }
     if (!sweep_.pending) { beginSweep(dt); return; }
@@ -443,7 +444,7 @@ void FlightController::stepSweep(float dt) {
     // Поза могла немного сместиться от опорной скорости 0.1 м/с. При внешнем
     // телепорте прежняя трасса недействительна, возвращаться к её началу нельзя.
     if (sweep_.age > kMaxWait || (position(owner_) - sweep_.start).length() > 0.25f) {
-        stopAtObstacle();
+        stopAtObstacle(sweep_.age > kMaxWait ? "probe-timeout" : "displaced");
         return;
     }
     bool waiting = false;
@@ -454,7 +455,7 @@ void FlightController::stepSweep(float dt) {
         if (status == 1) { waiting = true; continue; }
         probe.handle = 0;
         if (status != 2 || (hit && (!finite(vec(probe.point)) || !finite(vec(probe.normal))))) {
-            stopAtObstacle();
+            stopAtObstacle("probe-invalid");
             return;
         }
         probe.hit = hit != FALSE;
@@ -506,7 +507,7 @@ void FlightController::stepSweep(float dt) {
             currentVelocity_ = {};
             velocity(owner_, {});
         } else {
-            stopAtObstacle();
+            stopAtObstacle(best->normal.z > .55f ? "floor-hit" : "obstacle");
         }
         return;
     }
@@ -531,7 +532,8 @@ void FlightController::monitorMotion(FlightFrame& frame, const Input& input) {
         std::hypot(currentVelocity_.x, currentVelocity_.y) > 1.f && dt > 0.f;
     const Vec3 p = drive ? position(owner_) : Vec3{};
     const bool valid = drive && finite(p);
-    const float distance = std::hypot(p.x-lastPosition_.x, p.y-lastPosition_.y);
+    const Vec3 delta = p - lastPosition_;
+    const float distance = std::hypot(delta.x,delta.y);
     frame.measured = valid && trackingMotion_;
     frame.horizontal = frame.measured ? distance/dt : 0.f;
     // Отслеживаем два последовательных интервала без продвижения.
@@ -540,19 +542,26 @@ void FlightController::monitorMotion(FlightFrame& frame, const Input& input) {
         if (recovery_) cancelSweep();
         recovery_ = false;
     }
-    if (!recovery_ && frame.measured && distance < .2f*dt) {
+    // Текущее смещение вызвано командой ПРОШЛОГО кадра. Поперечные
+    // колебания и откат назад не являются продвижением в заданную сторону.
+    frame.progress = frame.measured ? delta.dot(lastDirection_)/dt : 0.f;
+    if (valid) {
+        const float xy = std::hypot(currentVelocity_.x,currentVelocity_.y);
+        lastDirection_ = {currentVelocity_.x/xy,currentVelocity_.y/xy,0.f};
+    }
+    if (!recovery_ && frame.measured && distance < kMaxStep) {
         stalled_ += dt;
+        advance_ += frame.progress*dt;
         ++stationaryFrames_;
-        if (stationaryFrames_ >= 2 && stalled_ >= .05f &&
-            ENTITY::HAS_COLLISION_LOADED_AROUND_ENTITY(owner_) &&
-            !ENTITY::IS_ENTITY_WAITING_FOR_WORLD_COLLISION(owner_)) {
-            // До отпускания управления продолжаем только по проверенным
-            // отрезкам. Возврат на таймере вызывал повторную остановку.
+    }
+    if (!frame.measured || recovery_ || distance >= kMaxStep ||
+        (stationaryFrames_ >= 2 && stalled_ >= .05f)) {
+        if (frame.measured && !recovery_ && distance < kMaxStep &&
+            advance_ < .2f*stalled_ && ENTITY::HAS_COLLISION_LOADED_AROUND_ENTITY(owner_) &&
+            !ENTITY::IS_ENTITY_WAITING_FOR_WORLD_COLLISION(owner_))
             recovery_ = true;
-        }
-    } else {
         stationaryFrames_ = 0;
-        stalled_ = 0.f;
+        advance_ = stalled_ = 0.f;
     }
     lastPosition_ = p;
     trackingMotion_ = valid;
@@ -640,11 +649,33 @@ void FlightController::move(float dt) {
         if (h >= 0.f && h < 1.65f && ENTITY::HAS_COLLISION_LOADED_AROUND_ENTITY(owner_))
             applied.z = std::max(applied.z, std::clamp((1.45f-h)*6.f,-1.f,2.5f));
     } else hadContact_ = false;
+    applied_ = applied;
     velocity(owner_, applied);
+}
+
+float FlightController::readHorizontal() const {
+    const auto v = ENTITY::GET_ENTITY_VELOCITY(owner_);
+    return std::hypot(v.x,v.y);
+}
+
+void FlightController::finishMotion(FlightFrame& frame) {
+    // Только обычная тяга. Не повторяем смещения капсулами, посадку или
+    // команду остановки. Не усиливаем скорость при частичной потере тяги.
+    if (frame.command <= .5f || !owner_ || frame.player != owner_ || !frame.active()) return;
+    frame.endSpeed = readHorizontal();
+    if (frame.endSpeed < .05f && frame.measured && !hadContact_ &&
+        !ENTITY::HAS_ENTITY_COLLIDED_WITH_ANYTHING(owner_) &&
+        ENTITY::HAS_COLLISION_LOADED_AROUND_ENTITY(owner_) &&
+        !ENTITY::IS_ENTITY_WAITING_FOR_WORLD_COLLISION(owner_)) {
+        // Сохраняем ограничение высоты и нормаль, рассчитанные в move().
+        velocity(owner_, applied_);
+        frame.retried = true;
+    }
 }
 
 FlightFrame FlightController::update(float dt, bool aiming) {
     FlightFrame frame;
+    applied_ = {};
     frame.dt = std::isfinite(dt) ? std::clamp(dt, 0.0f, 0.1f) : 0.0f;
     if (!config_.enabled) return frame;
     drainRetired();
@@ -783,11 +814,13 @@ FlightFrame FlightController::update(float dt, bool aiming) {
         steer(input, camera, frame.dt);
         monitorMotion(frame, input);
         move(frame.dt);
-        if (blocked_) frame.motion = "stop";
+        if (blocked_) frame.motion = stopReason_;
         else if (sweep_.pending) frame.motion = "sweep";
     }
     if (owner_) {
         orient(input, camera, frame.dt, aiming);
+        frame.command = std::hypot(applied_.x,applied_.y);
+        if (frame.command > .5f) frame.afterTurn = readHorizontal();
         // Компенсируем только самопроизвольное смещение, сохраняя разницу
         // между мировым курсом камеры и ещё доворачивающимся корпусом.
         if (correctHeading && state_ == State::Hover && !blocked_)

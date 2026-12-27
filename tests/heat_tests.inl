@@ -508,7 +508,39 @@ void shortcutTest() {
     blast.blast(850);
     CHECK(hv.bullets==1 && hv.power==1100 && !hv.damage[3]);
 }
+void motionIntegrationTest() {
+    // Один и тот же старт из прыжка. Поочерёдно включаем защиту,
+    // камеру вблизи препятствия и лучи, затем сравниваем смещение.
+    for (int mask=0; mask<8; ++mask) for (int key : {'W','A','S','D'}) {
+        resetHeat();
+        Runtime rt;
+        sim.values[L"Protection.Enabled"] = mask&1 ? L"true" : L"false";
+        sim.values[L"Effects.DynamicFovEnabled"] = mask&2 ? L"true" : L"false";
+        sim.values[L"HeatVision.Enabled"] = mask&4 ? L"true" : L"false";
+        sim.camLag = -1.f;
+        prepareFlight(rt);
+        sim.air = sim.jumping = true;
+        firstSpace(rt);
+        sim.jumping = false;
+        sim.keys[key] = true;
+        sim.keys['R'] = (mask&4) != 0;
+        for (int i=0; i<60; ++i) {
+            rt.update();
+            sim.position.x += sim.velocity.x*.016f;
+            sim.position.y += sim.velocity.y*.016f;
+        }
+        const float dx = float(key=='D')-float(key=='A');
+        const float dy = float(key=='W')-float(key=='S');
+        CHECK(sim.position.x*dx+sim.position.y*dy > 6.f && !sim.moves);
+        CHECK(sim.playing && !sim.gravity && sim.blastGuard == bool(mask&1));
+        CHECK(bool(sim.camera) == bool(mask&2));
+        CHECK(bool(hv.shots) == bool(mask&4));
+        rt.shutdown();
+        CHECK(sim.gravity && !sim.camera && !sim.blastGuard && !sim.playing);
+    }
+}
 void heatTests() {
+    motionIntegrationTest();
     std::puts("shortcutTest"); shortcutTest();
     std::puts("probeModelTest"); probeModelTest();
     std::puts("heatConfigTest"); heatConfigTest();

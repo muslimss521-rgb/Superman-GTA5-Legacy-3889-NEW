@@ -14,7 +14,7 @@ namespace superman::heat::trace {
 inline char* record = nullptr;
 inline constexpr char header[] = "Heat Vision\r\nLast call 0x0000000000000000 pending\r\n"
                                  "Last model: -------- handle=0x00000000\r\n";
-inline constexpr size_t rowSize = 128;
+inline constexpr size_t rowSize = 256;
 inline constexpr size_t history = 8;
 inline constexpr size_t logSize = sizeof(header)-1 + (1+history)*rowSize;
 
@@ -27,8 +27,9 @@ inline void flight(const FlightFrame& f) {
     if (f.tookOff || f.enteredHover) std::memset(last, ' ', history*rowSize);
     auto write = [&](char* row, const char* title) {
         char buf[rowSize]{};
-        std::snprintf(buf,sizeof(buf),"%s mode=%s F=%.2f side=%.2f speed=%.2f xy=%.2f dt=%.4f measured=%d",
-            title, f.motion, f.forward, f.side, f.speed, f.horizontal, f.dt, int(f.measured));
+        std::snprintf(buf,sizeof(buf),"%s mode=%s F=%.2f side=%.2f speed=%.2f xy=%.2f dt=%.4f measured=%d along=%.2f cmd=%.2f turn=%.2f guard=%.2f pose=%.2f end=%.2f retry=%d",
+            title, f.motion, f.forward, f.side, f.speed, f.horizontal, f.dt, int(f.measured),
+            f.progress, f.command, f.afterTurn, f.afterProtection, f.afterPose, f.endSpeed, int(f.retried));
         std::memset(row,' ',rowSize);
         std::memcpy(row,buf,std::min<size_t>(rowSize-2,std::strlen(buf)));
         row[rowSize-2] = '\r';

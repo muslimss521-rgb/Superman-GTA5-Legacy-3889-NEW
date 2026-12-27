@@ -20,6 +20,9 @@ struct FlightFrame {
     float forward = 0.f, side = 0.f, horizontal = 0.f;
     const char* motion = "idle";
     bool measured = false;
+    float progress = 0.f, command = 0.f;
+    float afterTurn = -1.f, afterProtection = -1.f, afterPose = -1.f, endSpeed = -1.f;
+    bool retried = false;
 
     bool active() const noexcept {
         return state != FlightState::Grounded && state != FlightState::Landing;
@@ -49,6 +52,9 @@ public:
     void initialize(const FlightConfig& config);
     FlightFrame update(float dt, bool aiming = false);
     void shutdown() noexcept;
+    // Измеряем результат на границах модулей, не меняя порядок их обновления.
+    float readHorizontal() const;
+    void finishMotion(FlightFrame& frame);
 private:
     using Vec3 = flight_detail::Vec3;
     struct Input {
@@ -84,7 +90,9 @@ private:
     float currentSpeed_ = 0.0f;
     Vec3 currentVelocity_{}, targetVelocity_{};
     Sweep sweep_{};
-    Vec3 lastPosition_{};
+    Vec3 lastPosition_{}, lastDirection_{}, applied_{};
+    float advance_ = 0.f;
+    const char* stopReason_ = "stop";
     float stalled_ = 0.f, blockTime_ = 0.f;
     unsigned stationaryFrames_ = 0;
     bool recovery_ = false;
@@ -99,7 +107,7 @@ private:
     Input sample();
     void enable(Ped ped, float cameraYaw);
     void disable(FlightState next = FlightState::Grounded) noexcept;
-    void stopAtObstacle();
+    void stopAtObstacle(const char* reason = "stop");
     void descendToLand(float dt);
     void selectState(const Input& input, FlightFrame& frame);
     void steer(const Input& input, const Vector3& camera, float dt);
