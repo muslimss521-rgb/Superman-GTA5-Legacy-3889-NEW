@@ -5,6 +5,11 @@ option(FLIGHT_HOST_TESTS "Build native-call simulation tests" OFF)
 set(SCRIPHOOKV_SDK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/sdk/ScriptHookV" CACHE PATH "Classic ScriptHookV SDK")
 set(FLIGHT_SOURCES
     src/config/flight_config.cpp
+    src/config/heat_config.cpp
+    src/lasers/heat_vision.cpp
+    src/lasers/heat_hits.cpp
+    src/lasers/heat_render.cpp
+    src/lasers/heat_probes.cpp
     src/flight/flight_controller.cpp
     src/animation/animation_controller.cpp
     src/effects/flight_effects_controller.cpp
@@ -52,4 +57,5 @@ if(FLIGHT_HOST_TESTS)
     target_include_directories(flight_tests BEFORE PRIVATE tests/host)
     configure_flight(flight_tests)
     add_test(NAME flight COMMAND flight_tests)
+    add_test(NAME heat_vision COMMAND flight_tests heat)
 endif()

@@ -38,3 +38,4 @@ HWND GetForegroundWindow();
 DWORD GetWindowThreadProcessId(HWND, DWORD*);
 DWORD GetCurrentProcessId();
 void OutputDebugStringW(const wchar_t*);
+DWORD GetPrivateProfileSectionNamesW(wchar_t*, DWORD, const wchar_t*);

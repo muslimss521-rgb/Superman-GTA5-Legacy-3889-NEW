@@ -1,5 +1,6 @@
 #pragma once
 
+#include "lasers/heat_vision.h"
 #include "animation/animation_controller.h"
 #include "effects/flight_effects_controller.h"
 
@@ -11,6 +12,7 @@ public:
     void shutdown() noexcept;
 private:
     bool initialized_ = false;
+    HeatVisionController heat_;
     FlightController flight_;
     AnimationController animation_;
     FlightEffectsController effects_;

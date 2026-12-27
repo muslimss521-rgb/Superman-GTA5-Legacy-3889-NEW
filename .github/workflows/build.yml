@@ -9,28 +9,30 @@ permissions:
   contents: read
 
 jobs:
+  host:
+    name: Linux native simulation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build-host -DFLIGHT_HOST_TESTS=ON
+      - run: cmake --build build-host --parallel
+      - run: ctest --test-dir build-host --output-on-failure
+
   build:
     name: Build Windows x64 ASI
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
 
-      - name: Configure x64 build
-        run: >
-          cmake -S . -B build -A x64 -DFLIGHT_HOST_TESTS=ON
-          -DSCRIPHOOKV_SDK_DIR="${{ github.workspace }}/sdk/ScriptHookV"
-
-      - name: Compile Release ASI
-        run: cmake --build build --config Release --parallel
-
-      - name: Run flight simulation tests
-        run: ctest --test-dir build -C Release --verbose --output-on-failure
+      - name: Build and test Release x64 with VS 2022
+        shell: cmd
+        run: build-msvc.cmd
 
       - name: Verify ASI output
         shell: pwsh
         run: |
-          $asi = Get-ChildItem -Path build -Filter Superman.asi -Recurse -File | Select-Object -First 1
+          $asi = Get-Item build-msvc/Release/Superman.asi
           if (-not $asi -or $asi.Length -eq 0) { throw "Superman.asi was not produced." }
           Copy-Item $asi.FullName -Destination ./Superman.asi
           Write-Host "Built: $($asi.FullName)"

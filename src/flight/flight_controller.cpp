@@ -473,6 +473,7 @@ FlightFrame FlightController::update(float dt) {
         // Включение в прыжке даёт ровно нулевую Vz до начала следующего тика.
         velocity(ped, currentVelocity_);
     } else if (manualDescent_ || CONTROLS::IS_DISABLED_CONTROL_JUST_PRESSED(0, ControlDuck)) {
+        frame.landingRequested = true;
         descendToLand(frame.dt);
     } else if (state_ == State::Takeoff) {
         timer_ += frame.dt;
@@ -490,6 +491,7 @@ FlightFrame FlightController::update(float dt) {
         move(frame.dt);
     }
     if (owner_) orient(input, camera, frame.dt);
+    frame.landingRequested = frame.landingRequested || manualDescent_ || floorApproach_ || state_ == State::Landing;
     frame.state = state_;
     frame.speed = currentSpeed_;
     if (state_ != State::Superboost) frame.sonicBoom = false;

@@ -16,6 +16,8 @@ struct FlightFrame {
     float speed = 0.0f, dt = 0.0f;
     bool tookOff = false, sonicBoom = false;
 
+    bool landingRequested = false;
+
     bool active() const noexcept {
         return state != FlightState::Grounded && state != FlightState::Landing;
     }

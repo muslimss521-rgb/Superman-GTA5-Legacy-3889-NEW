@@ -1,0 +1,439 @@
+// Этот файл входит только в flight_tests. В ASI нет имитации нативов.
+namespace {
+using heat::Config;
+using heat::Phase;
+using heat::Mode;
+void resetHeat() {
+    hv = LaserSim{};
+    hv.active = true;
+    sim = Fake{};
+    sim.air = false;
+}
+struct EyeTest {
+    HeatVisionController c;
+    FlightFrame frame{};
+    explicit EyeTest(Mode mode = Mode::Laser, Config config = {}) {
+        resetHeat();
+        config.mode = mode;
+        c.initialize(config,false);
+    }
+    void tick(float dt = .01f) {
+        frame.dt = dt;
+        c.update(frame);
+    }
+    void run(int n, float dt = .01f) { while (n-- > 0) tick(dt); }
+    void press() { sim.keys['R'] = true; tick(); }
+    void release() { sim.keys['R'] = false; tick(); }
+    void blast(int ms) {
+        press();
+        while (ms > 50) { tick(.05f); ms -= 50; }
+        CHECK(hv.damage.empty() && !hv.shots);
+        sim.keys['R'] = false;
+        tick(ms*.001f);
+        run(15);
+    }
+    ~EyeTest() { c.shutdown(); }
+};
+
+void heatConfigTest() {
+    resetHeat();
+    sim.values = {{L"HeatVision.FireKey",L"SHIFT"}, {L"HeatVision.MaxProbeAgeMs",L"NaN"},
+        {L"HeatVision.Blast.MinChargeMs",L"850"}, {L"HeatVision.Blast.FullChargeMs",L"70"},
+        {L"HeatVision.FX.CoreRGB",L"-1,2,3"}, {L"HeatVision.FX.ShellRGB",L"8, 1, 33"},
+        {L"HeatVision.Eyes.0x0000002A.LeftOffsetX",L"0.014"}, {L"HeatVision.Laser.RangeM",L"Infinity"},
+        {L"HeatVision.FX.SparksEffect",L"AaaBb"}, {L"HeatVision.Slice.MaxSamplesPerFrame",L"99"}};
+    const auto cfg = Config::load(L"C:\\Игры\\GTA V\\Superman.ini",{});
+    CHECK(!cfg.fire && hv.warnings == 1 && near(cfg.age,.12f) && cfg.laser.range == 180);
+    CHECK(cfg.blast.full > cfg.blast.minimum && cfg.fx.core.r == 255 && cfg.fx.shell.b == 33);
+    CHECK(cfg.fx.sparks == "AaaBb" && cfg.slice.samples == 6);
+    CHECK(near(cfg.overrides.at(42).left.x,.014f));
+    resetHeat();
+    sim.values[L"General.Enabled"] = L"false";
+    Runtime rt;
+    rt.initialize(&sim);
+    sim.keys['H'] = sim.keys['R'] = true;
+    rt.update();
+    CHECK(!sim.disabled && !sim.starts && !hv.bones);
+    rt.shutdown();
+    resetHeat();
+    sim.values[L"Flight.Enabled"] = L"false";
+    sim.values[L"HeatVision.FireKey"] = L"J";
+    rt.initialize(&sim);
+    sim.keys['H'] = sim.keys['R'] = true;
+    rt.update();
+    CHECK(!sim.starts && !sim.disabled);
+    sim.keys['J'] = true;
+    for (int i = 0; i < 50; ++i) rt.update();
+    CHECK(hv.damage[3] > 0 && !hv.actions[45] && !hv.actions[140] && sim.gravity);
+    rt.shutdown();
+    rt.shutdown();
+}
+void heatTimingTest() {
+    Config cfg;
+    cfg.laser.ignite = false;
+    for (int fps : {30,60,144}) {
+        const float dt = 1.f/fps;
+        heat::Hits h;
+        resetHeat();
+        heat::Ray r;
+        r.hit = true;
+        r.target = {3,1,42};
+        for (int n = 0; n <= fps; ++n) h.continuous(cfg,r,1,n*double(dt));
+        CHECK(std::abs(hv.damage[3]-292.5) <= 1);
+        CHECK(std::abs(heat::integral(1,cfg.laser)-292.5) < 1.e-6);
+        EyeTest t(Mode::Laser,cfg);
+        t.press();
+        while (t.c.phase() != Phase::Firing) t.tick(dt);
+        t.run(fps+1,dt);
+        CHECK(hv.damage[3] == 292 && !hv.ignitions);
+        CHECK(hv.triangles && hv.lights && hv.bones == 3 && hv.rays == 2*(hv.shots-1));
+        const int before = hv.damage[3], polygons = hv.triangles;
+        t.release();
+        t.run(15);
+        CHECK(hv.damage[3] == before && hv.triangles == polygons && !t.c.pending());
+        std::printf("DPS %d fps: %.1f integrated, %d applied\n",fps,heat::integral(1,cfg.laser),before);
+    }
+    EyeTest t;
+    t.press();
+    CHECK(hv.lights == 2 && !hv.triangles && hv.actions[45] && hv.actions[140]);
+    t.run(130);
+    CHECK(hv.ignitions == 1 && !hv.enumeration);
+    hv.target = 2;
+    t.run(102);
+    CHECK(near(hv.engine[2],240,1));
+    hv.target = 20;
+    t.run(27);
+    CHECK(near(hv.engine[20],60,1) && !hv.explosions);
+    hv.target = 0;
+    t.run(30);
+    const auto sparks = sim.flashes;
+    CHECK(sparks > 0);
+    hv.sky = true;
+    t.run(60);
+    CHECK(sim.flashes <= sparks+1 && !hv.enumeration);
+}
+
+void coverTest() {
+    for (int mask : {0,1,2,3}) {
+        EyeTest t;
+        hv.blocked = mask;
+        t.press();
+        t.run(60);
+        CHECK((hv.damage[3] > 0) == (mask != 3));
+        if (mask != 3) CHECK(hv.damage[3] == 120);
+    }
+    for (int tilt : {-90,90}) {
+        EyeTest t;
+        sim.cameraRot.x = float(tilt);
+        hv.eyeless = true;
+        t.press();
+        t.run(50);
+        CHECK(hv.damage[3] && hv.triangles && near(hv.samples.front().x,-.032f));
+        CHECK(near(hv.samples.front().y,.095f) && near(hv.samples.front().z,50.755f));
+    }
+    {
+        EyeTest t;
+        hv.distance = .24f;
+        t.press();
+        t.run(30);
+        CHECK(hv.damage[3]);
+    }
+    {
+        EyeTest t;
+        hv.headless = true;
+        t.press();
+        t.run(40);
+        CHECK(!hv.shots && !hv.triangles && !hv.lights);
+    }
+    {
+        EyeTest t;
+        hv.mission = 3;
+        t.press();
+        t.run(40);
+        hv.member = 3;
+        hv.mission = -1;
+        t.run(40);
+        hv.target = 2;
+        hv.passenger = 3;
+        t.run(40);
+        CHECK(hv.damage.empty() && !hv.engine[2] && !hv.ignitions);
+    }
+}
+void sweepTest() {
+    EyeTest t(Mode::Slice);
+    hv.sweep = true;
+    t.press();
+    t.run(100);
+    CHECK(hv.shots == 1 && hv.damage[3] == 450 && hv.damage[5] == 450 && hv.damage[6] == 450);
+    CHECK(hv.damage.size() == 3 && sim.pushed.size() == 3 && hv.endpoints.front().x < 0);
+    CHECK(hv.rays >= 44 && !hv.enumeration);
+    t.release();
+    hv.endpoints.clear();
+    t.press();
+    t.release();
+    t.run(60);
+    CHECK(hv.endpoints.front().x > 0 && hv.damage[5] == 900);
+    t.run(10);
+    hv.blocked = 3;
+    t.press();
+    t.run(70);
+    CHECK(hv.damage[5] == 900 && hv.shots == 3);
+    Config cfg;
+    cfg.slice.vertical = true;
+    EyeTest vertical(Mode::Slice,cfg);
+    hv.target = 2;
+    vertical.press();
+    vertical.run(40);
+    CHECK(near(hv.engine[2],350) && hv.endpoints.front().z < 50 && hv.endpoints.back().z > 51);
+    CHECK(near(heat::sweepOffset(.14f,2.2f,1,cfg.slice),0));
+}
+void blastTest() {
+    for (auto ms : {179,180,515,850,2000}) {
+        EyeTest t(Mode::Blast);
+        t.blast(ms);
+        if (ms == 179) { CHECK(!hv.shots && !hv.enumeration && t.c.phase() == Phase::Idle); continue; }
+        CHECK(hv.shots == 1 && hv.rays == 2 && hv.enumeration == 3);
+        CHECK(hv.damage[3] == (ms == 180 ? 300 : ms == 515 ? 700 : 1100));
+        CHECK(std::count(sim.pushed.begin(),sim.pushed.end(),3) == 1);
+        if (ms == 515) {
+            CHECK(hv.damage[5] == 69 && !hv.damage[6]);
+            CHECK(near(heat::mix(2,6,heat::charge(.515,Config{}.blast)),4));
+        }
+        t.run(120);
+        CHECK(hv.shots == 1 && hv.enumeration == 3);
+    }
+    {
+        EyeTest t(Mode::Blast);
+        hv.blockedWave = true;
+        t.blast(850);
+        CHECK(hv.areas > 0 && !hv.damage[5] && sim.pushed.size() == 1);
+    }
+    {
+        EyeTest t(Mode::Blast);
+        hv.sky = true;
+        t.blast(850);
+        CHECK(hv.damage.empty() && !hv.enumeration && sim.pushed.empty() && !sim.flashes);
+    }
+    Config cfg;
+    cfg.blast.explode = true;
+    EyeTest t(Mode::Blast,cfg);
+    hv.target = 2;
+    t.blast(850);
+    CHECK(hv.explosions == 1 && !hv.engine[2] && !hv.enumeration);
+}
+void asynchronousTest() {
+    for (int delay : {2,20,-1}) {
+        EyeTest t;
+        hv.status = delay < 0 ? 0 : 2;
+        hv.delay = std::max(delay,0);
+        t.press();
+        t.run(80);
+        CHECK((hv.damage[3] > 0) == (delay == 2));
+        if (delay == 2) CHECK(sim.rays[0].reads == 3);
+        CHECK(t.c.pending() <= 48);
+        const auto count = hv.damage[3];
+        t.release();
+        t.run(40);
+        CHECK(!t.c.pending() && count == hv.damage[3]);
+    }
+    EyeTest t;
+    hv.delay = 3;
+    t.press();
+    t.run(7);
+    hv.target = 5;
+    t.release();
+    t.press();
+    t.run(50);
+    CHECK(!hv.damage[3] && hv.damage[5] > 0);
+}
+void interruptionTest() {
+    for (int i = 0; i < 8; ++i) {
+        EyeTest t(Mode::Blast);
+        t.press();
+        t.run(70);
+        if (i == 0) hv.paused = true;
+        if (i == 1) sim.focus = false;
+        if (i == 2) sim.dead = true;
+        if (i == 3) sim.vehicle = true;
+        if (i == 4) hv.swimming = true;
+        if (i == 5) ++sim.player;
+        if (i == 6) ++hv.model;
+        if (i == 7) t.frame.landingRequested = true;
+        t.tick();
+        CHECK(t.c.phase() == Phase::Idle);
+        hv.paused = hv.swimming = sim.dead = sim.vehicle = t.frame.landingRequested = false;
+        sim.focus = true;
+        t.tick();
+        t.release();
+        t.run(10);
+        CHECK(!hv.shots);
+    }
+    EyeTest t;
+    hv.armed = true;
+    t.press();
+    CHECK(!sim.disabled && !hv.shots);
+    hv.armed = false;
+    t.release();
+    sim.keys['G'] = true;
+    t.run(15);
+    CHECK(hv.lights && !hv.shots);
+    t.press();
+    t.run(10);
+    sim.keys['E'] = true;
+    hv.menu = 16;
+    t.tick();
+    hv.menu = 0;
+    t.tick();
+    sim.keys['E'] = false;
+    t.tick();
+    CHECK(t.c.mode() == Mode::Slice && t.c.phase() == Phase::Idle && hv.actions[14] && hv.actions[17]);
+    t.release();
+    t.press();
+    sim.keys['E'] = true;
+    hv.menu = 17;
+    t.tick();
+    hv.menu = 0;
+    sim.keys['E'] = false;
+    t.release();
+    t.press();
+    CHECK(t.c.mode() == Mode::Laser && t.c.phase() == Phase::Idle);
+    t.run(80);
+    CHECK(t.c.phase() == Phase::Idle);
+}
+void energyTest() {
+    Config cfg;
+    cfg.unlimited = false;
+    {
+        EyeTest t(Mode::Slice,cfg);
+        t.press();
+        CHECK(near(t.c.energy(),82));
+        t.release();
+        t.run(129);
+        CHECK(near(t.c.energy(),90));
+    }
+    cfg.energy.capacity = 32.5f;
+    {
+        EyeTest t(Mode::Blast,cfg);
+        t.blast(850);
+        CHECK(hv.damage[3] == 700 && near(t.c.energy(),0));
+    }
+    cfg.energy.capacity = 12;
+    EyeTest t(Mode::Laser,cfg);
+    t.press();
+    t.run(57);
+    CHECK(near(t.c.energy(),6));
+    t.run(60);
+    CHECK(t.c.phase() == Phase::Idle && near(t.c.energy(),0));
+    t.run(200);
+    CHECK(t.c.phase() == Phase::Idle && near(t.c.energy(),12));
+}
+void demoTest() {
+    Config cfg;
+    cfg.scale = 0;
+    cfg.laser.explode = cfg.blast.explode = true;
+    for (auto mode : {Mode::Laser,Mode::Slice,Mode::Blast}) {
+        EyeTest t(mode,cfg);
+        if (mode == Mode::Blast) t.blast(850);
+        else { t.press(); t.run(80); hv.target = 2; t.run(270); }
+        CHECK(!hv.ignitions && !hv.explosions && !hv.ragdolls && !hv.enumeration);
+        CHECK(hv.triangles && hv.damage.empty() && sim.pushed.empty() && !hv.engine[2]);
+    }
+    cfg = {};
+    cfg.hud = cfg.visuals = false;
+    cfg.audio = true;
+    cfg.sounds[1] = {"mock","mock"};
+    EyeTest t(Mode::Laser,cfg);
+    for (int i = 0; i < 100; ++i) {
+        t.press();
+        t.run(17);
+        t.release();
+        t.run(3);
+        CHECK(!t.c.pending() && hv.playing == i+1 && sim.released == hv.playing);
+    }
+    CHECK(hv.damage[3] && !hv.lights && !hv.triangles && !sim.flashes);
+    t.c.shutdown();
+    t.c.shutdown();
+    t.c.initialize({},false);
+    sim.core = false;
+    t.press();
+    t.run(60);
+    CHECK(hv.triangles && !sim.flashes);
+}
+void fastLaserTest() {
+    EyeTest t;
+    t.frame = {1,S::Superboost,333.3333f,1.f/30};
+    hv.distance = 100;
+    sim.air = true;
+    sim.keys['R'] = true;
+    for (int i = 0; i < 50; ++i) {
+        sim.position.y += t.frame.speed/30;
+        t.tick(1.f/30);
+        if (i) CHECK(near(hv.samples.back().y,sim.position.y+.095f));
+    }
+    CHECK(hv.damage[3] > 420 && hv.ignitions == 1 && hv.shots == 50);
+    sim.focus = false;
+    sim.keys['R'] = false;
+    t.tick();
+    sim.focus = sim.keys['R'] = true;
+    t.run(30);
+    CHECK(hv.shots == 50 && t.c.phase() == Phase::Idle);
+    t.release();
+    t.press();
+    CHECK(hv.shots == 51);
+    t.frame.landingRequested = true;
+    t.release();
+    CHECK(t.c.phase() == Phase::Idle);
+}
+
+void flightLaserTest() {
+    resetHeat();
+    sim.air = true;
+    Runtime runtime;
+    runtime.initialize(&sim);
+    sim.keys['H'] = sim.keys['R'] = true;
+    runtime.update();
+    sim.keys['H'] = false;
+    for (int i = 0; i < 20; ++i) runtime.update();
+    CHECK(hv.damage[3] > 0);
+    sim.keys['W'] = sim.keys[VK_SHIFT] = true;
+    for (int i = 0; i < 10; ++i) runtime.update();
+    sim.keys[VK_SHIFT] = false;
+    runtime.update();
+    sim.keys[VK_SHIFT] = true;
+    for (int i = 0; i < 100; ++i) runtime.update();
+    CHECK(sim.moves > 0 && sim.camera && sim.fov > 60 && hv.bones == 3 && !sim.gravity);
+    CHECK(near(hv.samples.back().y,sim.position.y+.095f) && hv.ignitions == 1);
+    sim.keys[VK_SHIFT] = false;
+    runtime.update();
+    CHECK(!sim.gravity && near(hv.samples.back().y,sim.position.y+.095f));
+    runtime.shutdown();
+    // Перезапуск скрипта в том же игровом мире. Оставляем старые
+    // дескрипторы для дочитывания, обнуляем лишь счётчики проверок.
+    hv.shots = 0;
+    sim.keys['R'] = sim.keys['W'] = false;
+    sim.values[L"HeatVision.DefaultMode"] = L"Blast";
+    runtime.initialize(&sim);
+    sim.keys['H'] = sim.keys['R'] = true;
+    runtime.update();
+    sim.keys['H'] = false;
+    for (int i = 0; i < 50; ++i) runtime.update();
+    sim.duckEdge = true;
+    sim.keys['R'] = false;
+    runtime.update();
+    CHECK(!hv.shots && sim.velocity.z < 0);
+    runtime.shutdown();
+}
+void heatTests() {
+    std::puts("heatConfigTest"); heatConfigTest();
+    std::puts("heatTimingTest"); heatTimingTest();
+    std::puts("coverTest"); coverTest();
+    std::puts("sweepTest"); sweepTest();
+    std::puts("blastTest"); blastTest();
+    std::puts("asynchronousTest"); asynchronousTest();
+    std::puts("interruptionTest"); interruptionTest();
+    std::puts("energyTest"); energyTest();
+    std::puts("demoTest"); demoTest();
+    std::puts("fastLaserTest"); fastLaserTest();
+    std::puts("flightLaserTest"); flightLaserTest();
+}
+} // namespace

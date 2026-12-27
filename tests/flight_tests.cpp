@@ -25,7 +25,8 @@ struct Probe {
     int status = 2;
     bool hit = false;
     Vector3 point{}, normal{};
-    int reads = 0;
+    int reads = 0, target = 0, wait = 0;
+    bool vision = false, consumed = false;
 };
 struct Fake {
     bool keys[256]{};
@@ -51,6 +52,18 @@ struct Fake {
     std::string order;
 } sim;
 
+struct LaserSim {
+    bool active = false, armed = false, paused = false, swimming = false;
+    bool eyeless = false, headless = false, sweep = false, sky = false, blockedWave = false;
+    int target = 3, blocked = 0, menu = 0, delay = 0, status = 2, model = 42;
+    int mission = -1, member = -1, passenger = -1, bones = 0, cameraReads = 0;
+    int shots = 0, rays = 0, areas = 0, triangles = 0, lights = 0, enumeration = 0;
+    int ignitions = 0, explosions = 0, ragdolls = 0, playing = 0, warnings = 0;
+    float distance = 20, heading = 0;
+    std::map<int,int> damage, actions;
+    std::map<int,float> engine;
+    std::vector<Vector3> samples, endpoints;
+} hv;
 UINT64 hash;
 std::array<UINT64, 32> args;
 std::size_t nArgs;
@@ -83,20 +96,25 @@ DWORD GetPrivateProfileStringW(const wchar_t* section, const wchar_t* key,
     const auto& value = sim.values[std::wstring(section) + L"." + key];
     return static_cast<DWORD>(value.copy(dst, size - 1));
 }
+void OutputDebugStringW(const wchar_t*) { ++hv.warnings; }
+DWORD GetPrivateProfileSectionNamesW(wchar_t* out, DWORD size, const wchar_t*) {
+    const std::wstring name = L"HeatVision.Eyes.0x0000002A";
+    return static_cast<DWORD>(name.copy(out,size-2)+1);
+}
 void scriptWait(DWORD) { std::abort(); }
-int worldGetAllVehicles(int* a, int) { a[0] = 2; a[1] = 20; return 2; }
-int worldGetAllPeds(int* a, int) { a[0] = 1; a[1] = 3; return 2; }
-int worldGetAllObjects(int* a, int) { a[0] = 4; return 1; }
+int worldGetAllVehicles(int* a, int) { ++hv.enumeration; a[0] = 2; a[1] = 20; return 2; }
+int worldGetAllPeds(int* a, int) { ++hv.enumeration; if (hv.active) { a[0]=1; a[1]=3; a[2]=5; a[3]=6; return 4; } a[0] = 1; a[1] = 3; return 2; }
+int worldGetAllObjects(int* a, int) { ++hv.enumeration; a[0] = 4; return 1; }
 void nativeInit(UINT64 h) { hash = h; nArgs = 0; }
 void nativePush64(UINT64 v) { args.at(nArgs++) = v; }
 PUINT64 nativeCall() {
     std::memset(answer, 0, sizeof(answer));
     switch (hash) {
     case 0xD80958FC74E988A6ULL: /* PLAYER_PED_ID */ return ret(sim.player);
-    case 0x9F47B058362C84B5ULL: /* GET_ENTITY_MODEL */ return ret(42);
+    case 0x9F47B058362C84B5ULL: /* GET_ENTITY_MODEL */ return ret(hv.model);
     case 0x7239B21A38F536BAULL: /* DOES_ENTITY_EXIST */ return ret(int(num(0) > 0));
     case 0x49C32D60007AFA47ULL: /* IS_PLAYER_CONTROL_ON */ return ret(int(sim.control));
-    case 0x997ABD671D25CA0BULL: /* IS_PED_IN_ANY_VEHICLE */ return ret(int(sim.vehicle));
+    case 0x997ABD671D25CA0BULL: /* IS_PED_IN_ANY_VEHICLE */ return ret(int(sim.vehicle || num(0) == hv.passenger));
     case 0x5F9532F3B5CC2551ULL: /* IS_ENTITY_DEAD */ return ret(int(sim.dead));
     case 0x01FEE67DB37F59B2ULL: /* IS_PED_ON_FOOT */ return ret(1);
     case 0x886E37EC497200B6ULL: /* IS_ENTITY_IN_AIR */ return ret(int(sim.air));
@@ -112,6 +130,11 @@ PUINT64 nativeCall() {
     case 0x4805D2B1D8CF94A9ULL: /* GET_ENTITY_VELOCITY */ return ret(sim.velocity);
     case 0x1C99BB7B6E96D16FULL: /* SET_ENTITY_VELOCITY */ sim.velocity = triple(1); sim.order += 'V'; break;
     case 0x3FEF770D40960D5AULL: /* GET_ENTITY_COORDS */
+        if (hv.active && num(0) != sim.player) {
+            const int id = num(0);
+            const float dx = id == 3 ? 0.f : id == 5 ? 2.f : id == 6 ? 4.5f : float(id);
+            return ret(xyz(dx,sim.position.y+hv.distance,sim.position.z+.75f));
+        }
         return ret(num(0) == 1 ? sim.position : xyz(static_cast<float>(num(0)), 0, sim.position.z));
     case 0x239A3351AC1DA385ULL: /* SET_ENTITY_COORDS_NO_OFFSET */ ++sim.moves; sim.position = triple(1); break;
     case 0xE9676F61BC0B3321ULL: /* HAS_COLLISION_LOADED_AROUND_ENTITY */ return ret(int(sim.collision));
@@ -123,7 +146,12 @@ PUINT64 nativeCall() {
         return ret(++sim.starts);
     case 0x3D87450E15D98694ULL: {
         auto& p = sim.rays.at(num(0) - 1);
-        ++p.reads;
+        if (p.vision) {
+            CHECK(!p.consumed);
+            if (p.reads++ < p.wait) return ret(1);
+            p.consumed = true;
+            *arg<Entity*>(4) = p.target;
+        } else ++p.reads;
         *arg<BOOL*>(1) = p.hit;
         *arg<Vector3*>(2) = p.point;
         *arg<Vector3*>(3) = p.normal;
@@ -134,9 +162,14 @@ PUINT64 nativeCall() {
         ++sim.clears; sim.playing = false; sim.velocity = {}; break;
     case 0xFE99B66D079CF6BCULL: /* DISABLE_CONTROL_ACTION */
         if (num(0) == 0 && num(1) == 36) sim.duckBlocked = num(2) != 0;
+        ++hv.actions[num(1)];
         ++sim.disabled;
         break;
     case 0x91AEF906BCA88877ULL: /* IS_DISABLED_CONTROL_JUST_PRESSED */
+        if (num(1) == 16 || num(1) == 17) {
+            CHECK(hv.actions[num(1)] > 0);
+            return ret(int(num(1) == hv.menu));
+        }
         CHECK(num(0) == 0 && num(1) == 36 && sim.duckBlocked);
         return ret(int(sim.duckEdge));
     case 0xD031A9162D01088CULL: /* HAS_ANIM_DICT_LOADED */ return ret(int(str(0) != "gtaxdev@superboost_anim" || sim.superReady));
@@ -180,6 +213,87 @@ PUINT64 nativeCall() {
     case 0xA87E00932DB4D85DULL: /* SET_GAMEPLAY_CAM_SHAKE_AMPLITUDE */ sim.shake = f(0); break;
     case 0x016C090630DF1F89ULL: /* IS_GAMEPLAY_CAM_SHAKING */ return ret(int(sim.shaking));
     case 0x0EF93E9F3D08C178ULL: /* STOP_GAMEPLAY_CAM_SHAKING */ sim.shaking = false; break;
+    case 0x7EE9F5D83DD4F90EULL: /* _0x7EE9F5D83DD4F90E */ {
+        CHECK(nArgs == 9 && num(6) == 95 && num(7) == sim.player && num(8) == 4);
+        const auto start = triple(0), end = triple(3);
+        Probe p;
+        p.vision = true;
+        p.wait = hv.delay;
+        p.status = hv.status;
+        const auto actor = sim.position;
+        const bool camera = near(start.y,actor.y-2);
+        const bool area = start.y > actor.y+1;
+        p.hit = !hv.sky;
+        p.target = hv.target;
+        p.normal = xyz(0,-1,0);
+        const auto delta = heat::vec(end)-heat::vec(start);
+        const auto distance = std::min(delta.length(),hv.distance + (camera ? 2.f : -.09f));
+        auto point = heat::vec(start)+heat::unit(delta)*distance;
+        if (camera) ++hv.shots;
+        else if (area) {
+            ++hv.areas;
+            p.hit = hv.blockedWave;
+            p.target = 0;
+            point = heat::vec(start)+delta*.5f;
+        } else {
+            hv.samples.push_back(start);
+            hv.endpoints.push_back(end);
+            ++hv.rays;
+            if (hv.sweep) {
+                if (std::abs(point.x) < .45f) p.target = 0;
+                else if (point.x < -.95f) p.target = 3;
+                else if (point.x > .95f) p.target = 6;
+                else p.target = 5;
+            }
+            if ((start.x < actor.x && (hv.blocked&1)) || (start.x >= actor.x && (hv.blocked&2))) {
+                p.target = 0;
+                point = heat::vec(start)+heat::unit(delta)*.15f;
+            }
+        }
+        p.point = xyz(point.x,point.y,point.z);
+        sim.rays.push_back(p);
+        return ret(++sim.starts);
+    }
+    case 0x8ACD366038D14505ULL: /* GET_ENTITY_TYPE */ return ret(num(0) == 2 || num(0) == 20 ? 2 : num(0) == 4 ? 3 : 1);
+    case 0xB0034A223497FFCBULL: /* IS_PAUSE_MENU_ACTIVE */ return ret(int(hv.paused));
+    case 0x9DE327631295B4C2ULL: /* IS_PED_SWIMMING */ return ret(int(hv.swimming));
+    case 0x0A6DB4965674D243ULL: /* GET_SELECTED_PED_WEAPON */ return ret(hv.armed ? 1u : 0xA2719263u);
+    case 0x0A7B270912999B3CULL: /* IS_ENTITY_A_MISSION_ENTITY */ return ret(int(num(0) == hv.mission));
+    case 0x9BB01E3834671191ULL: /* IS_PED_GROUP_MEMBER */ return ret(int(num(0) == hv.member));
+    case 0xBB40DD2270B65366ULL: /* GET_PED_IN_VEHICLE_SEAT */ return ret(std::max(0,hv.passenger));
+    case 0xE83D4F9BA2A38914ULL: /* GET_ENTITY_HEADING */ return ret(hv.heading);
+    case 0x8E2530AA8ADA980EULL: /* SET_ENTITY_HEADING */ hv.heading = f(1); break;
+    case 0xA200EB1EE790F448ULL: /* _GET_GAMEPLAY_CAM_COORDS */
+        return ret(xyz(sim.position.x,sim.position.y-2,sim.position.z+.755f));
+    case 0x5B4E4C817FCC2DFBULL: /* _GET_GAMEPLAY_CAM_ROT */ CHECK(num(0) == 2); ++hv.cameraReads; return ret(sim.cameraRot);
+    case 0x3F428D08BE5AAE31ULL: /* GET_PED_BONE_INDEX */
+        ++hv.bones;
+        if (num(1) == 0x796E) return ret(hv.headless ? -1 : 7);
+        CHECK(num(1) == 0x62AC || num(1) == 0x6B52);
+        return ret(hv.eyeless ? -1 : num(1) == 0x62AC ? 8 : 9);
+    case 0x44A8FCB8ED227738ULL: /* GET_WORLD_POSITION_OF_ENTITY_BONE */ {
+        CHECK(num(1) >= 7 && num(1) <= 9);
+        const int bone = num(1);
+        return ret(xyz(sim.position.x + (bone == 7 ? 0 : bone == 8 ? -.032f : .032f),
+            sim.position.y + (bone == 7 ? 0 : .095f),sim.position.z + (bone == 7 ? .7f : .755f)));
+    }
+    case 0x17C07FC640E86B4EULL: /* GET_PED_BONE_COORDS */
+        CHECK(num(1) == 0x796E);
+        return ret(xyz(sim.position.x+f(2),sim.position.y+f(3),sim.position.z+.7f+f(4)));
+    case 0x1899F328B0E12848ULL: /* GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS */
+        return ret(xyz(sim.position.x+f(1),sim.position.y+f(2),sim.position.z+f(3)));
+    case 0x0A794A5A57F8DF91ULL: /* GET_ENTITY_FORWARD_VECTOR */ return ret(xyz(0,1,0));
+    case 0x697157CED63F18D4ULL: /* APPLY_DAMAGE_TO_PED */ CHECK(nArgs == 3 && num(0) != sim.player); hv.damage[num(0)] += num(1); break;
+    case 0xC45D23BAF168AAB8ULL: /* GET_VEHICLE_ENGINE_HEALTH */ return ret(1000.f-hv.engine[num(0)]);
+    case 0x45F6D8EEF34ABEF1ULL: /* SET_VEHICLE_ENGINE_HEALTH */ hv.engine[num(0)] = 1000.f-f(1); break;
+    case 0xF6A9D9708F6F23DFULL: /* START_ENTITY_FIRE */ ++hv.ignitions; break;
+    case 0xBA71116ADF5B514CULL: /* EXPLODE_VEHICLE */ ++hv.explosions; break;
+    case 0xAE99FB955581844AULL: /* SET_PED_TO_RAGDOLL */ ++hv.ragdolls; break;
+    case 0xAC26716048436851ULL: /* DRAW_POLY */
+        CHECK(nArgs == 13 && std::isfinite(f(0)) && std::isfinite(f(8)));
+        ++hv.triangles; break;
+    case 0xF2A1B2771A01DBD4ULL: /* DRAW_LIGHT_WITH_RANGE */ ++hv.lights; break;
+    case 0xE65F427EB70AB1EDULL: /* PLAY_SOUND_FROM_ENTITY */ ++hv.playing; break;
     default: break;
     }
     return answer;
@@ -500,6 +614,7 @@ void manualLandingTest() {
     // Проверяем всю цепочку до эффектов. Волна должна сработать ровно один раз.
     sim = Fake{};
     Runtime runtime;
+    sim.values[L"HeatVision.Enabled"] = L"false";
     runtime.initialize(&sim);
     sim.keys['H'] = true;
     runtime.update();
@@ -564,6 +679,7 @@ void silentStartTest() {
         sim = Fake{};
         sim.air = air;
         Runtime runtime;
+        sim.values[L"HeatVision.Enabled"] = L"false";
         runtime.initialize(&sim);
         sim.keys['H'] = true;
         runtime.update();
@@ -629,6 +745,7 @@ void runtimeTest() {
     sim = Fake{};
     sim.air = false;
     Runtime runtime;
+    sim.values[L"HeatVision.Enabled"] = L"false";
     runtime.initialize(&sim);
     sim.keys['H'] = true;
     runtime.update();
@@ -648,7 +765,14 @@ void runtimeTest() {
 }
 } // namespace
 
-int main() {
+#include "heat_tests.inl"
+
+int main(int argc, char** argv) {
+    if (argc == 2 && std::string(argv[1]) == "heat") {
+        heatTests();
+        std::printf("PASS: Heat Vision, %d checks\n", checks);
+        return 0;
+    }
     configTest();
     movementTest();
     ratesTest();
