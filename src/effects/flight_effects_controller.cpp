@@ -100,9 +100,32 @@ void FlightEffectsController::updateFov(const FlightFrame& frame, float ratio) {
         return;
     }
     CAM::_0x8BBACBF51DA047A8(frame.player); // SET_GAMEPLAY_CAM_FOLLOW_PED_THIS_UPDATE
-    const auto p = CAM::GET_GAMEPLAY_CAM_COORD();
+    auto p = CAM::GET_GAMEPLAY_CAM_COORD();
     const auto r = CAM::GET_GAMEPLAY_CAM_ROT(2);
     const float base = CAM::GET_GAMEPLAY_CAM_FOV();
+    // Корень уже перемещён текущим шагом Superboost. Не сглаживаем мировые
+    // координаты камеры: даже задержка 0,1 с даёт отставание на 33 метра.
+    using flight_detail::Vec3;
+    const auto pos = ENTITY::GET_ENTITY_COORDS(frame.player,TRUE);
+    const Vec3 anchor{pos.x,pos.y,pos.z+.45f};
+    const Vec3 delta = anchor - Vec3{p.x,p.y,p.z};
+    if (!std::isfinite(delta.length()) || !std::isfinite(r.x) || !std::isfinite(r.y) ||
+        !std::isfinite(r.z) || !std::isfinite(base)) { releaseCamera(); return; }
+    constexpr float rad = .01745329252f;
+    const float yaw = r.z*rad, pitch = r.x*rad;
+    const Vec3 axis{-std::sin(yaw)*std::cos(pitch),std::cos(yaw)*std::cos(pitch),std::sin(pitch)};
+    const float depth = delta.dot(axis);
+    const Vec3 side = delta-axis*depth;
+    const float distance = delta.length();
+    // При нормальном следовании оставляем штатные отступы камеры у стен.
+    // При отставании или обгоне ограничиваем продольную и поперечную ошибку.
+    if (distance > 5.5f || (distance > 1.5f && (depth < .5f || side.length() > 1.4f))) {
+        const Vec3 corrected = anchor-axis*std::clamp(depth,2.4f,5.25f) -
+            side*(.85f/std::max(.85f,side.length()));
+        p.x = corrected.x;
+        p.y = corrected.y;
+        p.z = corrected.z;
+    }
     CAM::SET_CAM_COORD(camera_, p.x, p.y, p.z);
     CAM::SET_CAM_ROT(camera_, r.x, r.y, r.z, 2);
     CAM::SET_CAM_FOV(camera_, std::clamp(base + fovOffset_, 10.0f, 110.0f));

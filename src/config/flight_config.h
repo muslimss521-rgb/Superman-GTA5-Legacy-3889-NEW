@@ -9,6 +9,7 @@ struct FlightConfig {
     bool enabled = true;
     int toggleKey = 'H', forwardKey = 'W', backwardKey = 'S';
     int leftKey = 'A', rightKey = 'D', boostKey = VK_SHIFT;
+    bool safeToggleLanding = true;
     bool superboostDoubleTap = true;
     DWORD doubleTapWindowMs = 800;
     bool superboostExitOnRelease = false;

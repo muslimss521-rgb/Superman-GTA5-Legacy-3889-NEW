@@ -9,6 +9,7 @@ public:
     void initialize(Config config, bool sharedCore);
     void update(const FlightFrame& frame);
     void shutdown() noexcept;
+    bool aiming() const;
     Phase phase() const { return phase_; }
     Mode mode() const { return mode_; }
     float energy() const { return static_cast<float>(energy_); }
@@ -28,6 +29,8 @@ private:
     Mode mode_ = Mode::Laser, preview_ = Mode::Laser;
     Phase phase_ = Phase::Idle;
     Input last_{};
+    bool previousLeft_ = false, previousRight_ = false;
+    double lookAt_ = 0;
     bool enabled_ = false, glow_ = false, facing_ = false, sampled_ = false;
     bool full_ = false, waitRelease_ = false;
     std::uint64_t attack_ = 0;

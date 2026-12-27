@@ -95,7 +95,7 @@ void heatTimingTest() {
     }
     EyeTest t;
     t.press();
-    CHECK(hv.lights == 2 && !hv.triangles && hv.actions[45] && hv.actions[140]);
+    CHECK(hv.eyes > 0 && hv.looks == 1 && hv.lights == 2 && !hv.triangles && hv.actions[45] && hv.actions[140]);
     t.run(130);
     CHECK(hv.ignitions == 1 && !hv.enumeration);
     hv.target = 2;
@@ -247,6 +247,25 @@ void asynchronousTest() {
     CHECK(!hv.damage[3] && hv.damage[5] > 0);
 }
 void interruptionTest() {
+    {
+        EyeTest arrows;
+        sim.keys['E'] = true;
+        arrows.tick();
+        sim.keys[VK_LEFT] = true;
+        arrows.run(5);
+        sim.keys['E'] = false;
+        arrows.tick();
+        CHECK(arrows.c.mode() == Mode::Blast && hv.actions[37] == 7);
+        sim.keys[VK_LEFT] = false;
+        sim.keys['E'] = true;
+        arrows.tick();
+        sim.keys[VK_RIGHT] = true;
+        hv.menu = 16;
+        arrows.tick();
+        sim.keys['E'] = false;
+        arrows.tick();
+        CHECK(arrows.c.mode() == Mode::Laser);
+    }
     for (int i = 0; i < 8; ++i) {
         EyeTest t(Mode::Blast);
         t.press();

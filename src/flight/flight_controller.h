@@ -42,7 +42,7 @@ struct Vec3 {
 class FlightController {
 public:
     void initialize(const FlightConfig& config);
-    FlightFrame update(float dt);
+    FlightFrame update(float dt, bool aiming = false);
     void shutdown() noexcept;
 private:
     using Vec3 = flight_detail::Vec3;
@@ -79,7 +79,7 @@ private:
     std::array<int, 12> retired_{};
     float floorTime_ = 0.0f;
     bool floorApproach_ = false;
-    bool manualDescent_ = false;
+    bool manualDescent_ = false, suspended_ = false;
 
     Input sample();
     void enable(Ped ped, float cameraYaw);
@@ -88,7 +88,7 @@ private:
     void descendToLand(float dt);
     void selectState(const Input& input, FlightFrame& frame);
     void steer(const Input& input, const Vector3& camera, float dt);
-    void orient(const Input& input, const Vector3& camera, float dt);
+    void orient(const Input& input, const Vector3& camera, float dt, bool aiming);
     void move(float dt);
     void stepSweep(float dt);
     void beginSweep(float dt);

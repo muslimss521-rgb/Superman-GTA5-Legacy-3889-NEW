@@ -50,12 +50,16 @@ void ribbon(Vec3 start, Vec3 end, const Camera& cam, float width, Color color,
     const float flare = std::min(length, expand > 1 ? 2.f : .55f);
     const auto mid = start + unit(end-start)*std::min(flare,(end-start).length());
     const auto small = side*std::min(.012f,width*.5f);
-    const auto wide = side*(width*.5f*mix(1,expand,clamp01(length/2)));
+    // Компенсируем субпиксельную толщину вдали от камеры без изменения
+    // ширины у лица. Геометрия проверки попадания от этого не зависит.
+    const float full = width*.5f*mix(1,expand,clamp01(length/2));
+    const auto wide = side*full;
+    const auto tip = wide*std::clamp(farDepth/9.f,1.f,4.f);
     triangle(start-small, start+small, mid+wide);
     triangle(start-small, mid+wide, mid-wide);
     if ((mid-end).length() > .001f) {
-        triangle(mid-wide,mid+wide,end+wide);
-        triangle(mid-wide,end+wide,end-wide);
+        triangle(mid-wide,mid+wide,end+tip);
+        triangle(mid-wide,end+tip,end-tip);
     }
 }
 void beam(const Config& cfg, const View& v, Vec3 start, const Ray& ray, float pulse) {
@@ -66,6 +70,9 @@ void beam(const Config& cfg, const View& v, Vec3 start, const Ray& ray, float pu
     ribbon(start,ray.point,v.camera,w*fx.haloWidth,fx.halo,fx.haloAlpha,pulse,wide);
     ribbon(start,ray.point,v.camera,w*fx.shellWidth,fx.shell,fx.shellAlpha,pulse,wide);
     ribbon(start,ray.point,v.camera,w,fx.core,fx.coreAlpha,pulse,1);
+    if (fx.coreAlpha > 0 && (start-v.camera.origin).dot(v.camera.forward) > .12f &&
+        (ray.point-v.camera.origin).dot(v.camera.forward) > .12f)
+        line(start,ray.point,fx.core,fx.coreAlpha/2);
     if (ray.hit) {
         const float amount = blast ? 1.45f : .45f+v.heat*.25f;
         light(ray.point+ray.normal*.035f, v.camera.origin, fx.core, fx.hitRange, fx.hitLight*amount);
@@ -90,6 +97,8 @@ void hud(const Config& cfg, const View& v) {
     const Color red{255,54,24}, white{255,243,216}, dim{118,116,112};
     if (v.phase == Phase::Selecting) {
         rect(.5f,.387f,.156f,.136f,{12,12,16},205);
+        char hint[] = "<   Wheel / Arrows   >";
+        label(hint,.288f);
         for (int i = 0; i < 3; ++i) {
             const float y = .33f+.038f*i;
             if (i == index) rect(.5f,y+.014f,.15f,.034f,{174,34,14});
@@ -203,7 +212,12 @@ void Renderer::draw(Config& cfg, const View& v) {
     for (Vec3 eye : {v.face.left,v.face.right}) {
         if (v.glow > 0) {
             light(eye,v.camera.origin,fx.shell,fx.eyeRange,fx.eyeLight*v.glow*pulse);
-            line(eye,eye+v.face.forward*.012f,fx.core,std::min(255,int(255*v.glow)));
+            const Vec3 center = eye+v.face.forward*.009f;
+            const Vec3 radius = v.camera.right*.014f;
+            if ((eye-v.camera.origin).dot(v.camera.forward) > .25f) {
+                ribbon(center-radius,center+radius,v.camera,.026f,fx.shell,int(fx.shellAlpha*clamp01(v.glow)),pulse,1);
+                line(center-radius*.6f,center+radius*.6f,fx.core,std::min(fx.coreAlpha,int(255*v.glow)));
+            }
         }
     }
     if (v.pair) {

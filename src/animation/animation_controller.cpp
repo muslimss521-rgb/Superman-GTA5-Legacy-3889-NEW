@@ -45,11 +45,17 @@ void AnimationController::acquire(Ped ped) {
     requestDelay_ = 0.0f;
 }
 
-void AnimationController::suppressFall() {
+void AnimationController::suppressFall(float dt) {
     // Значение -1 соответствует отсутствию парашютной задачи, 0 уже означает свободное падение.
-    const bool falling = PED::GET_PED_PARACHUTE_STATE(owner_) >= 0 ||
-        PED::IS_PED_IN_PARACHUTE_FREE_FALL(owner_) || PED::IS_PED_FALLING(owner_);
-    if (falling && !conflict_) {
+    const int chute = PED::GET_PED_PARACHUTE_STATE(owner_);
+    const bool falling = chute >= 0 || PED::IS_PED_IN_PARACHUTE_FREE_FALL(owner_) ||
+        PED::IS_PED_FALLING(owner_) || PED::IS_PED_RAGDOLL(owner_);
+    conflictRetry_ = std::max(0.f, conflictRetry_-dt);
+    const bool escalation = chute >= 0 && chute != lastChute_;
+    const bool lostPose = falling && (current_ < 0 || !ENTITY::IS_ENTITY_PLAYING_ANIM(owner_,
+        const_cast<char*>(kClips[current_].dict), const_cast<char*>(kClips[current_].name), 3));
+    if (falling && (!conflict_ || escalation || (conflictRetry_ <= 0 && (lostPose || chute >= 0)))) {
+        conflictRetry_ = .30f;
         // Очистка каждый кадр сбивала бы собственный TASK_PLAY_ANIM. Защищаем
         // физику текущего тика, поскольку CLEAR может обнулить скорость и поворот.
         const Vector3 v = ENTITY::GET_ENTITY_VELOCITY(owner_);
@@ -62,11 +68,14 @@ void AnimationController::suppressFall() {
         current_ = -1;
     }
     conflict_ = falling;
+    lastChute_ = chute;
     // ControlDuck (36) уже заблокирован и обработан в FlightController.
     constexpr int controls[] = {144, 145, 21, 22, 44, 140, 141, 142};
     for (int id : controls) CONTROLS::DISABLE_CONTROL_ACTION(0, id, TRUE);
     WEAPON::REMOVE_WEAPON_FROM_PED(owner_, kParachute);
-    PED::SET_PED_COMPONENT_VARIATION(owner_, 5, 0, 0, 0);
+    if (PED::GET_PED_DRAWABLE_VARIATION(owner_,5) != 0 ||
+        PED::GET_PED_TEXTURE_VARIATION(owner_,5) != 0)
+        PED::SET_PED_COMPONENT_VARIATION(owner_, 5, 0, 0, 0);
     PED::SET_PED_CONFIG_FLAG(owner_, 362, FALSE);
     PED::SET_PED_CONFIG_FLAG(owner_, 363, FALSE);
     PED::SET_PED_RESET_FLAG(owner_, 217, TRUE);
@@ -111,7 +120,7 @@ void AnimationController::update(const FlightFrame& frame) {
     }
     if (owner_ && owner_ != frame.player) shutdown();
     if (!owner_) acquire(frame.player);
-    suppressFall();
+    suppressFall(frame.dt);
 
     // Запрашиваем все три словаря заранее. Никогда не блокируем игровой поток
     // ожиданием YCD: незарегистрированный DLC не должен подвесить игру.
@@ -150,5 +159,7 @@ void AnimationController::shutdown() noexcept {
     owner_ = 0;
     current_ = -1;
     conflict_ = false;
+    conflictRetry_ = 0;
+    lastChute_ = -1;
 }
 } // namespace superman

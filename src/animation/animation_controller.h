@@ -15,11 +15,13 @@ private:
     float freezeSeconds_ = 1.0f;
     float retry_ = 0.0f, requestDelay_ = 0.0f;
     bool conflict_ = false;
+    float conflictRetry_ = 0;
+    int lastChute_ = -1;
     BOOL flag362_ = FALSE, flag363_ = FALSE, hadChute_ = FALSE;
     int bag_ = 0, texture_ = 0, palette_ = 0, ammo_ = 0;
 
     void acquire(Ped ped);
-    void suppressFall();
+    void suppressFall(float dt);
     void play(int index, float dt);
 };
 } // namespace superman

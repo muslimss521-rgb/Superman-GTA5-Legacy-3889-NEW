@@ -31,6 +31,7 @@ void HeatVisionController::initialize(Config config, bool sharedCore) {
     now_ = readyAt_ = spent_ = 0;
     nextSign_ = 1;
     last_ = {};
+    lookAt_ = 0;
     waitRelease_ = false;
     render_.initialize(cfg_,sharedCore);
 }
@@ -92,14 +93,25 @@ void HeatVisionController::spend(double cost) {
     energy_ = std::max(0.,energy_-cost);
     spent_ = now_;
 }
+bool HeatVisionController::aiming() const {
+    return attacking(phase_) && phase_ != Phase::Burst;
+}
+
 void HeatVisionController::select() {
+    block(ControlSelectWeapon);
     block(ControlWeaponWheelNext);
     block(ControlWeaponWheelPrev);
     block(ControlSelectNextWeapon);
     block(ControlSelectPrevWeapon);
     const int next = CONTROLS::IS_DISABLED_CONTROL_JUST_PRESSED(0,ControlSelectNextWeapon) ? 1 : 0;
     const int prev = CONTROLS::IS_DISABLED_CONTROL_JUST_PRESSED(0,ControlSelectPrevWeapon) ? 1 : 0;
-    preview_ = static_cast<Mode>((static_cast<int>(preview_)+3+next-prev)%3);
+    // Стрелки работают и на экранной клавиатуре без физического колеса.
+    const bool left = down(VK_LEFT), right = down(VK_RIGHT);
+    const int keys = int(right && !previousRight_) - int(left && !previousLeft_);
+    previousLeft_ = left;
+    previousRight_ = right;
+    const int step = next != prev ? next-prev : keys;
+    preview_ = static_cast<Mode>((static_cast<int>(preview_)+3+step)%3);
 }
 
 Request HeatVisionController::tag(Stage stage) const {
@@ -361,11 +373,13 @@ void HeatVisionController::update(const FlightFrame& frame) {
     if (input.menu && !previous.menu) {
         cancel();
         preview_ = mode_;
+        previousLeft_ = previousRight_ = false;
         phase_ = Phase::Selecting;
     }
     if (phase_ == Phase::Selecting) {
         if (input.menu) select();
         else {
+            block(ControlSelectWeapon);
             mode_ = preview_;
             phase_ = Phase::Idle;
             labelUntil_ = now_+.85;
@@ -391,6 +405,18 @@ void HeatVisionController::update(const FlightFrame& frame) {
     speed_ = frame.active() ? frame.speed : ENTITY::GET_ENTITY_SPEED(ped);
     if (!std::isfinite(speed_)) speed_ = 0;
     facing_ = face_.forward.dot(camera_.forward) >= -.045f;
+    // Короткое задание взгляда без сброса основного клипа. Не выкручиваем
+    // шею при взгляде назад, а в быстром полёте оставляем позу YCD.
+    if ((start || attacking(phase_)) && !frame.fast() && phase_ != Phase::Burst &&
+        now_ >= lookAt_ && face_.forward.dot(camera_.forward) > .25f) {
+        const Camera& view = mode_ == Mode::Slice && !start ? locked_ : camera_;
+        const Vec3 point = view.origin + view.forward*18.f;
+        if (face_.forward.dot(view.forward) > .25f) {
+            // В обёртке 2016 года duration ошибочно объявлена как float.
+            invoke<Void>(0x6FA46612594F7973ULL,ped,point.x,point.y,point.z,180,2,3);
+            lookAt_ = now_+.10;
+        }
+    }
     if (start) begin();
     if (phase_ != Phase::Idle) advance(input.fire,dt);
     if (mode_ == Mode::Blast && pair_.serial &&

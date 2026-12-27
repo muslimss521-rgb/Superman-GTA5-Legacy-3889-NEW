@@ -47,6 +47,7 @@ float flight_detail::Vec3::length() const { return std::sqrt(dot(*this)); }
 
 void FlightController::initialize(const FlightConfig& config) {
     config_ = config;
+    suspended_ = false;
     lastToggle_ = key(config_.toggleKey);
     lastBoost_ = key(config_.boostKey);
 }
@@ -141,7 +142,7 @@ void FlightController::descendToLand(float dt) {
     }
     // Спускаемся средствами физики RAGE. Ограничиваем путь за кадр остатком
     // высоты до отметки 1 м, чтобы при низком FPS не уйти под поверхность.
-    currentSpeed_ = std::min(kDescentSpeed, (height - 1.0f) / std::max(dt, 0.05f));
+    currentSpeed_ = std::min(kDescentSpeed, (height - 1.0f) / std::max(dt, 0.12f));
     currentVelocity_ = {0.0f, 0.0f, -currentSpeed_};
     velocity(owner_, currentVelocity_);
 }
@@ -165,7 +166,14 @@ void FlightController::selectState(const Input& input, FlightFrame& frame) {
         drag_ = config_.boostDragRate;
         state_ = State::Braking;
     }
-    if (releaseBrake_) return;
+    if (releaseBrake_) {
+        // После снижения до скорости Boost снова разрешаем управление.
+        if (currentSpeed_ > config_.boostSpeed ||
+            (!input.boostEdge && input.side == 0 && input.forward >= 0)) return;
+        releaseBrake_ = false;
+        sweptBrake_ = false;
+        cancelSweep();
+    }
 
     // Вычитание DWORD корректно переживает переполнение таймера игры.
     const DWORD now = GAMEPLAY::GET_GAME_TIMER();
@@ -241,7 +249,7 @@ void FlightController::steer(const Input& input, const Vector3& camera, float dt
     }
 }
 
-void FlightController::orient(const Input& input, const Vector3& camera, float dt) {
+void FlightController::orient(const Input& input, const Vector3& camera, float dt, bool aiming) {
     // Разность углов берём по кратчайшей дуге: 179 -> -179 даёт +2°, а не -358°.
     const float yawVelocity = dt > kEpsilon ? wrap(camera.z - previousYaw_) / dt : 0.0f;
     previousYaw_ = camera.z;
@@ -254,11 +262,12 @@ void FlightController::orient(const Input& input, const Vector3& camera, float d
     const float bank = -yawVelocity * 0.055f + input.side * (high ? 28.0f : 12.0f);
     const float rollGoal = neutral ? 0.0f : std::clamp(bank, -maxRoll, maxRoll);
     const float horizontal = std::hypot(currentVelocity_.x, currentVelocity_.y);
-    const float yawGoal = horizontal > 0.1f ?
+    const bool faceCamera = aiming && state_ == State::Hover;
+    const float yawGoal = !faceCamera && horizontal > 0.1f ?
         std::atan2(-currentVelocity_.x, currentVelocity_.y) * kDeg : camera.z;
     pitch_ += (pitchGoal - pitch_) * response(6.0f, dt);
     roll_ += (rollGoal - roll_) * response(5.5f, dt);
-    yaw_ = wrap(yaw_ + wrap(yawGoal - yaw_) * response(config_.turnRate, dt));
+    yaw_ = wrap(yaw_ + wrap(yawGoal - yaw_) * response(faceCamera ? 9.f : config_.turnRate, dt));
     ENTITY::SET_ENTITY_ROTATION(owner_, pitch_, roll_, yaw_, 2, TRUE);
 }
 
@@ -425,38 +434,74 @@ void FlightController::move(float dt) {
         applied.z = 0.045f * (std::sin(next) - std::sin(bob_)) / dt;
         bob_ = std::fmod(next, 6.283185307f);
     } else bob_ = 0.0f;
+    // Гасим и остаточную вертикальную скорость при торможении. Оставляем
+    // запас до следующего тика даже при провале частоты кадров до 10 Гц.
+    if (applied.z < -2.f) {
+        const float h = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(owner_);
+        if (!std::isfinite(h) || h < 0 || !ENTITY::HAS_COLLISION_LOADED_AROUND_ENTITY(owner_)) {
+            stopAtObstacle();
+            return;
+        }
+        applied.z = std::max(applied.z, -std::max(2.f,(h-1.f)/.12f));
+    }
     velocity(owner_, applied);
 }
 
-FlightFrame FlightController::update(float dt) {
+FlightFrame FlightController::update(float dt, bool aiming) {
     FlightFrame frame;
     frame.dt = std::isfinite(dt) ? std::clamp(dt, 0.0f, 0.1f) : 0.0f;
     if (!config_.enabled) return frame;
     drainRetired();
     if (state_ == State::Landing) state_ = State::Grounded;
-    const Input input = sample();
+    Input input = sample();
     if (!owner_ && !input.toggleEdge) return frame;
 
     const Ped ped = PLAYER::PLAYER_PED_ID();
     DWORD process = 0;
     GetWindowThreadProcessId(GetForegroundWindow(), &process);
-    const bool interrupted = process != GetCurrentProcessId() || UI::IS_PAUSE_MENU_ACTIVE() ||
-        CUTSCENE::IS_CUTSCENE_ACTIVE() || STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() ||
-        !PLAYER::IS_PLAYER_CONTROL_ON(PLAYER::PLAYER_ID()) || !exists(ped) ||
+    const bool interrupted = CUTSCENE::IS_CUTSCENE_ACTIVE() ||
+        STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() || !exists(ped) ||
         ENTITY::IS_ENTITY_DEAD(ped) || PED::IS_PED_IN_ANY_VEHICLE(ped, TRUE) ||
         PED::IS_PED_SWIMMING(ped);
-    if (interrupted || (owner_ && (owner_ != ped || input.toggleEdge ||
-        ENTITY::GET_ENTITY_MODEL(ped) != model_))) {
+    if (interrupted || (owner_ && (owner_ != ped || ENTITY::GET_ENTITY_MODEL(ped) != model_))) {
+        suspended_ = false;
         if (owner_) disable();
         return frame;
     }
 
     const Vector3 camera = CAM::GET_GAMEPLAY_CAM_ROT(2);
-    if (!finite(vec(camera))) {
-        if (owner_) disable();
+    // Потеря фокуса, пауза или один неверный кадр камеры не должны
+    // сбрасывать игрока с высоты. Старая капсула больше не применяется.
+    if (process != GetCurrentProcessId() || UI::IS_PAUSE_MENU_ACTIVE() ||
+        !PLAYER::IS_PLAYER_CONTROL_ON(PLAYER::PLAYER_ID()) || !finite(vec(camera))) {
+        if (owner_) {
+            stopAtObstacle();
+            suspended_ = true;
+            ENTITY::SET_ENTITY_HAS_GRAVITY(ped, FALSE);
+            PED::SET_PED_CAN_RAGDOLL(ped, FALSE);
+            frame.player = ped;
+            frame.state = state_;
+        }
         return frame;
     }
+    if (suspended_) {
+        input = {};
+        suspended_ = false;
+    }
     const bool started = !owner_;
+    bool requestDescent = false, cancelDescent = false;
+    if (!started && input.toggleEdge) {
+        if (!config_.safeToggleLanding) { disable(); return frame; }
+        if (manualDescent_) cancelDescent = true;
+        else {
+            const float height = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(ped);
+            if (height >= 0 && height <= kLandingHeight && ENTITY::HAS_COLLISION_LOADED_AROUND_ENTITY(ped)) {
+                disable();
+                return frame;
+            }
+            requestDescent = true;
+        }
+    }
     if (started) {
         if (!ENTITY::IS_ENTITY_IN_AIR(ped) &&
             (!PED::IS_PED_ON_FOOT(ped) || PED::IS_PED_RAGDOLL(ped))) return frame;
@@ -472,7 +517,9 @@ FlightFrame FlightController::update(float dt) {
     if (started) {
         // Включение в прыжке даёт ровно нулевую Vz до начала следующего тика.
         velocity(ped, currentVelocity_);
-    } else if (manualDescent_ || CONTROLS::IS_DISABLED_CONTROL_JUST_PRESSED(0, ControlDuck)) {
+    } else if (cancelDescent) {
+        stopAtObstacle();
+    } else if (requestDescent || manualDescent_ || CONTROLS::IS_DISABLED_CONTROL_JUST_PRESSED(0, ControlDuck)) {
         frame.landingRequested = true;
         descendToLand(frame.dt);
     } else if (state_ == State::Takeoff) {
@@ -490,7 +537,7 @@ FlightFrame FlightController::update(float dt) {
         steer(input, camera, frame.dt);
         move(frame.dt);
     }
-    if (owner_) orient(input, camera, frame.dt);
+    if (owner_) orient(input, camera, frame.dt, aiming);
     frame.landingRequested = frame.landingRequested || manualDescent_ || floorApproach_ || state_ == State::Landing;
     frame.state = state_;
     frame.speed = currentSpeed_;

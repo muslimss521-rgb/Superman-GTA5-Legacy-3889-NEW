@@ -38,6 +38,9 @@ struct Fake {
     int freezeCalls = 0, disabled = 0, flags = 0, dust = 0, flashes = 0, booms = 0;
     int takeoffDust = 0, audioStarts = 0, windStarts = 0;
     std::string shakeName;
+    Vector3 scripted{};
+    float camLag = 0;
+    int bag = 0;
     int camera = 0, released = 0, stoppedTrail = 0;
     float height = 50.0f, phase = -1.0f, duration = 2.0f, fov = 0.0f, shake = 0.0f;
     float playback = 0.0f;
@@ -58,6 +61,7 @@ struct LaserSim {
     int unsafeModelReads = 0, targetModelReads = 0;
     int target = 3, blocked = 0, menu = 0, delay = 0, status = 2, model = 42;
     int mission = -1, member = -1, passenger = -1, bones = 0, cameraReads = 0;
+    int eyes = 0, looks = 0;
     int shots = 0, rays = 0, areas = 0, triangles = 0, lights = 0, enumeration = 0;
     int ignitions = 0, explosions = 0, ragdolls = 0, playing = 0, warnings = 0;
     float distance = 20, heading = 0;
@@ -280,7 +284,7 @@ PUINT64 nativeCall() {
     case 0x8E2530AA8ADA980EULL: /* SET_ENTITY_HEADING */ hv.heading = f(1); break;
     case 0x14D6F5678D8F1B37ULL: /* GET_GAMEPLAY_CAM_COORD */
     case 0xA200EB1EE790F448ULL: /* _GET_GAMEPLAY_CAM_COORDS */
-        return ret(xyz(sim.position.x,sim.position.y-2,sim.position.z+.755f));
+        return ret(xyz(sim.position.x,sim.position.y-2-sim.camLag,sim.position.z+.755f));
     case 0x5B4E4C817FCC2DFBULL: /* _GET_GAMEPLAY_CAM_ROT */ CHECK(num(0) == 2); ++hv.cameraReads; return ret(sim.cameraRot);
     case 0x3F428D08BE5AAE31ULL: /* GET_PED_BONE_INDEX */
         ++hv.bones;
@@ -308,7 +312,15 @@ PUINT64 nativeCall() {
     case 0xAE99FB955581844AULL: /* SET_PED_TO_RAGDOLL */ ++hv.ragdolls; break;
     case 0xAC26716048436851ULL: /* DRAW_POLY */
         CHECK(nArgs == 13 && std::isfinite(f(0)) && std::isfinite(f(8)));
-        ++hv.triangles; break;
+        if ((heat::vec(triple(0))-heat::vec(triple(6))).length() < .05f) ++hv.eyes;
+        else ++hv.triangles;
+        break;
+    case 0x4D41783FB745E42EULL: sim.scripted = triple(1); break;
+    case 0x67F3780DD425D4FCULL: return ret(sim.bag);
+    case 0x262B14F48D29DE80ULL: sim.bag = num(2); break;
+    case 0x6FA46612594F7973ULL:
+        CHECK(num(4) == 180 && num(5) == 2 && num(6) == 3 && std::isfinite(f(1)));
+        ++hv.looks; break;
     case 0xF2A1B2771A01DBD4ULL: /* DRAW_LIGHT_WITH_RANGE */ ++hv.lights; break;
     case 0xE65F427EB70AB1EDULL: /* PLAY_SOUND_FROM_ENTITY */ ++hv.playing; break;
     default: break;
@@ -371,7 +383,9 @@ void configTest() {
 }
 
 void movementTest() {
-    Scenario s;
+    FlightConfig legacy;
+    legacy.safeToggleLanding = false;
+    Scenario s(legacy);
     sim.air = false;
     s.start();
     CHECK(s.frame.state == S::Takeoff && s.frame.tookOff && sim.velocity.z == 11.0f);
@@ -612,11 +626,13 @@ void manualLandingTest() {
     sim.duckEdge = true;
     interrupted.tick();
     sim.keys['H'] = true;
-    CHECK(interrupted.tick().state == S::Grounded && sim.gravity);
+    CHECK(interrupted.tick().state == S::Hover && !sim.gravity && sim.velocity.z == 0);
     sim.keys['H'] = false;
     interrupted.tick();
-    interrupted.start();
-    CHECK(interrupted.tick().state == S::Hover);
+    sim.keys['H'] = true;
+    CHECK(interrupted.tick().landingRequested && !sim.gravity && sim.velocity.z < 0);
+    sim.height = 1.1f;
+    CHECK(interrupted.tick().state == S::Landing && sim.gravity);
 
     for (int fault = 0; fault < 3; ++fault) {
         Scenario s;
@@ -680,6 +696,12 @@ void animationTest() {
     sim.chute = 1;
     anim.update(frame);
     CHECK(sim.clears == 2 && sim.plays == 4);
+    sim.bag = 7;
+    for (int i = 0; i < 16; ++i) anim.update(frame);
+    CHECK(sim.clears == 3 && sim.bag == 0 && sim.playing);
+    sim.chute = 2;
+    anim.update(frame);
+    CHECK(sim.clears == 4);
     anim.update({});
     CHECK(!sim.playing);
     FlightConfig c;
@@ -731,6 +753,10 @@ void effectsTest() {
     fx.update(frame);
     CHECK(sim.booms == 1 && !sim.flashes && sim.fov > 60 && near(sim.shake, 0.35f));
     frame.sonicBoom = false;
+    sim.camLag = 33.f;
+    fx.update(frame);
+    CHECK(sim.position.y-sim.scripted.y <= 5.26f && sim.position.y > sim.scripted.y);
+    sim.camLag = 0;
     sim.core = true;
     fx.update(frame);
     fx.update(frame);
@@ -777,7 +803,14 @@ void runtimeTest() {
         if (i == 2) sim.dead = true;
         if (i == 3) sim.vehicle = true;
         if (i == 4) sim.control = false;
-        CHECK(s.tick().state == S::Grounded && sim.gravity && sim.ragdoll);
+        if (i == 0 || i == 4) {
+            CHECK(s.tick().state == S::Hover && !sim.gravity && !sim.ragdoll);
+            sim.focus = sim.control = true;
+            sim.keys['H'] = true;
+            CHECK(s.tick().state == S::Hover && !sim.gravity);
+            s.flight.shutdown();
+            CHECK(sim.gravity && sim.ragdoll);
+        } else CHECK(s.tick().state == S::Grounded && sim.gravity && sim.ragdoll);
     }
 }
 } // namespace

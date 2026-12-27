@@ -26,7 +26,7 @@ void Runtime::update() {
     if (!initialized_) return;
     // Только контроллер полёта меняет автомат. Все потребители видят один и тот же
     // кадр, включая результаты коллизий, Landing и одноразовый переход на сверхзвук.
-    const FlightFrame frame = flight_.update(GAMEPLAY::GET_FRAME_TIME());
+    const FlightFrame frame = flight_.update(GAMEPLAY::GET_FRAME_TIME(), heat_.aiming());
     animation_.update(frame);
     effects_.update(frame);
     heat_.update(frame);
