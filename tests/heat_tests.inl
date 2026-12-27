@@ -562,7 +562,74 @@ void motionIntegrationTest() {
         CHECK(sim.gravity && !sim.camera && !sim.blastGuard && !sim.playing);
     }
 }
+void splitTest() {
+    resetHeat();
+    hv.human = true;
+    auto joint = [](int bone,float x,float z,float y=0.f) {
+        hv.joints[bone] = xyz(x,20.f+y,50.5f+z);
+    };
+    joint(SKEL_Pelvis,0,0);
+    joint(SKEL_Spine3,0,.43f);
+    joint(SKEL_Neck_1,0,.54f);
+    joint(SKEL_Head,0,.67f);
+    for (float sign : {-1.f,1.f}) {
+        joint(sign<0 ? SKEL_L_UpperArm : SKEL_R_UpperArm,.19f*sign,.44f);
+        joint(sign<0 ? SKEL_L_Forearm : SKEL_R_Forearm,.24f*sign,.15f);
+        joint(sign<0 ? SKEL_L_Hand : SKEL_R_Hand,.22f*sign,-.10f);
+        joint(sign<0 ? SKEL_L_Thigh : SKEL_R_Thigh,.10f*sign,0);
+        joint(sign<0 ? SKEL_L_Calf : SKEL_R_Calf,.12f*sign,-.42f);
+        joint(sign<0 ? SKEL_L_Foot : SKEL_R_Foot,.15f*sign,-.83f);
+        joint(sign<0 ? SKEL_L_Toe0 : SKEL_R_Toe0,.15f*sign,-.87f,.16f);
+    }
+    heat::Ray r;
+    r.hit = true;
+    r.target = {3,1,42};
+    r.start = {0,0,50.74f};
+    r.point = {0,20,50.74f};
+    heat::BodyParts parts;
+    CHECK(parts.capture(3,r,6.f));
+    for (int i=0;i<60;++i) {
+        parts.upper.advance(1.f/60);
+        parts.lower.advance(1.f/60);
+    }
+    CHECK(parts.upper.center.x > parts.lower.center.x+.5f);
+    CHECK(parts.upper.center.z > parts.upper.ground && parts.lower.center.z > parts.lower.ground);
+    Config cfg;
+    heat::Hits hit;
+    hit.slice(cfg,r,1);
+    CHECK(hv.damage[3]==450);
+    hit.split.update(cfg,1,.016f);
+    CHECK(!hv.hidden && !hv.triangles);
+    hv.fatal = true;
+    hit.split.update(cfg,1,.016f);
+    CHECK(hv.hidden==1 && hv.triangles>200 && hv.lights==2);
+    for (int i=0;i<30;++i) hit.split.update(cfg,1,.1f);
+    const int hidden = hv.hidden;
+    hit.split.update(cfg,1,.1f);
+    CHECK(hv.hidden==hidden);
+    for (int mode=0;mode<10;++mode) {
+        hv.fatal = false;
+        cfg.slice.split = mode != 0;
+        cfg.slice.vertical = mode == 1;
+        cfg.visuals = mode != 2;
+        hv.mission = mode == 3 ? 3 : -1;
+        hv.passenger = mode == 4 ? 3 : -1;
+        r.hit = mode != 5;
+        r.point.z = mode == 6 ? 51.3f : 50.74f;
+        if (mode == 9) hv.joints.erase(SKEL_Head);
+        hit.split.prepare(cfg,r,1);
+        if (mode==7) hit.split.clear();
+        if (mode==8) {
+            hit.split.update(cfg,1,.1f);
+            hit.split.update(cfg,1,.1f);
+        }
+        hv.fatal = true;
+        hit.split.update(cfg,1,.01f);
+        CHECK(hv.hidden==hidden);
+    }
+}
 void heatTests() {
+    splitTest();
     motionIntegrationTest();
     std::puts("shortcutTest"); shortcutTest();
     std::puts("probeModelTest"); probeModelTest();

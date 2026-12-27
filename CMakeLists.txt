@@ -8,6 +8,8 @@ set(FLIGHT_SOURCES
     src/config/heat_config.cpp
     src/lasers/heat_vision.cpp
     src/lasers/heat_hits.cpp
+    src/slice/BodyParts.cpp
+    src/slice/DismembermentController.cpp
     src/lasers/heat_render.cpp
     src/lasers/heat_probes.cpp
     src/flight/flight_controller.cpp

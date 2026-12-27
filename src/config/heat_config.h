@@ -38,6 +38,9 @@ struct Config {
         bool vertical = false, alternate = true;
         float half = 2.2f, angle = 12, step = .2f;
         int samples = 6;
+        bool split = true;
+        int maxSplits = 2;
+        float splitLife = 2.4f, splitRange = 35.f;
         float width = .015f, damage = 450, engine = 350, impulse = 6;
     } slice;
     struct Blast {

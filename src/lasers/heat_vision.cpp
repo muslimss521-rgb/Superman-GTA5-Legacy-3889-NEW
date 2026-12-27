@@ -40,6 +40,7 @@ void HeatVisionController::initialize(Config config, bool sharedCore) {
 void HeatVisionController::shutdown() noexcept {
     if (!enabled_) return;
     cancel();
+    hits_.split.clear();
     render_.shutdown(cfg_);
     enabled_ = false;
     owner_ = 0;
@@ -355,6 +356,7 @@ void HeatVisionController::update(const FlightFrame& frame) {
     const Hash model = allowed && ENTITY::IS_ENTITY_A_PED(ped) ? checkedModel(ped,"player  ") : 0;
     const bool changed = owner_ && (owner_ != ped || model != model_);
     if (!allowed || !model || changed) {
+        hits_.split.clear();
         // Во время Alt+Tab Windows может вернуть нулевое состояние клавиш.
         // Подтверждаем отпускание только после возврата управления.
         waitRelease_ = true;
@@ -373,6 +375,7 @@ void HeatVisionController::update(const FlightFrame& frame) {
         glow_ = skeleton_.profile.glow;
     }
     const float dt = std::isfinite(frame.dt) ? std::clamp(frame.dt,0.f,.1f) : 0;
+    hits_.split.update(cfg_,ped,dt);
     now_ += dt;
     probes_.poll(now_,cfg_.age);
     if (!cfg_.unlimited && !attacking(phase_)) {

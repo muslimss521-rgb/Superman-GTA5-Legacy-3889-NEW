@@ -143,6 +143,10 @@ Config Config::load(const std::wstring& path, const FlightConfig& flight) {
     s.half = slice.number(L"HalfWidthM", s.half, .01f, 20);
     s.angle = slice.number(L"MaxHalfAngleDeg", s.angle, .1f, 80);
     s.step = slice.number(L"SampleStepM", s.step, .01f, 2);
+    s.split = slice.flag(L"SplitEnabled",s.split);
+    s.maxSplits = integer(slice,L"MaxSplits",s.maxSplits,1,3);
+    s.splitLife = slice.number(L"SplitLifetimeSec",s.splitLife,.5f,6.f);
+    s.splitRange = slice.number(L"SplitRangeM",s.splitRange,3.f,60.f);
     s.samples = integer(slice, L"MaxSamplesPerFrame", s.samples, 1, 6);
     s.width = slice.number(L"CoreWidthM", s.width, .001f, .2f);
     s.damage = slice.number(L"PedDamage", s.damage, 0, 10000);

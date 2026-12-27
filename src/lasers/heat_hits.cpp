@@ -115,7 +115,10 @@ void Hits::continuous(const Config& cfg, const Ray& hit, Ped owner, double times
 void Hits::slice(const Config& cfg, const Ray& hit, Ped owner) {
     const auto t = hit.target;
     if (cfg.scale <= 0 || !allowed(cfg,t,owner) || !affected_.insert(t)) return;
-    if (t.type == 1) push(t, unit(hit.point-hit.start), cfg.slice.impulse);
+    if (t.type == 1) {
+        split.prepare(cfg,hit,owner);
+        push(t,unit(hit.point-hit.start),cfg.slice.impulse);
+    }
     damage(t,(t.type == 1 ? cfg.slice.damage : cfg.slice.engine) * cfg.scale,kMachete);
 }
 

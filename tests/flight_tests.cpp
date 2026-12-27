@@ -1,5 +1,6 @@
 #include "core/runtime.h"
 #include "main.h"
+#include "enums.h"
 
 #include <algorithm>
 #include <array>
@@ -66,6 +67,9 @@ struct Fake {
 struct LaserSim {
     bool active = false, armed = false, paused = false, swimming = false;
     bool eyeless = false, headless = false, sweep = false, sky = false, blockedWave = false;
+    bool human = false, fatal = false;
+    int hidden = 0;
+    std::map<int,Vector3> joints;
     bool rifleReady = false;
     std::map<Hash,int> typed;
     int dents = 0;
@@ -137,7 +141,11 @@ PUINT64 nativeCall() {
     case 0x7239B21A38F536BAULL: /* DOES_ENTITY_EXIST */ return ret(int(num(0) > 0));
     case 0x49C32D60007AFA47ULL: /* IS_PLAYER_CONTROL_ON */ return ret(int(sim.control));
     case 0x997ABD671D25CA0BULL: /* IS_PED_IN_ANY_VEHICLE */ return ret(int(sim.vehicle || num(0) == hv.passenger));
-    case 0x5F9532F3B5CC2551ULL: /* IS_ENTITY_DEAD */ return ret(int(sim.dead));
+    case 0x5F9532F3B5CC2551ULL: /* IS_ENTITY_DEAD */ return ret(int(sim.dead || (hv.fatal && num(0)==3)));
+    case 0xB980061DA992779DULL: return ret(int(hv.human));
+    case 0x47D6F43D77935C75ULL: return ret(1);
+    case 0x12534C348C6CB68BULL: return ret(int(num(0)==sim.player));
+    case 0xE135A9FF3F5D05D8ULL: CHECK(num(0)==3 && hv.fatal); ++hv.hidden; break;
     case 0x01FEE67DB37F59B2ULL: /* IS_PED_ON_FOOT */ return ret(int(!hv.swimming && !sim.submerged));
     case 0xCEDABC5900A0BF97ULL: return ret(int(sim.jumping));
     case 0xFB92A102F1C4DFA3ULL: return ret(int(sim.falling));
@@ -343,12 +351,14 @@ PUINT64 nativeCall() {
         return ret(xyz(sim.position.x,sim.position.y-2-sim.camLag,sim.position.z+.755f));
     case 0x5B4E4C817FCC2DFBULL: /* _GET_GAMEPLAY_CAM_ROT */ CHECK(num(0) == 2); ++hv.cameraReads; return ret(sim.cameraRot);
     case 0x3F428D08BE5AAE31ULL: /* GET_PED_BONE_INDEX */
+        if (num(0)==3) return ret(hv.joints.count(num(1)) ? 1 : -1);
         ++hv.bones;
         if (num(1) == 0x796E) return ret(hv.headless ? -1 : 7);
         CHECK(num(1) == 0x62AC || num(1) == 0x6B52);
         return ret(hv.eyeless ? -1 : num(1) == 0x62AC ? 8 : 9);
     case 0x44A8FCB8ED227738ULL: CHECK(false); break;
     case 0x17C07FC640E86B4EULL: /* GET_PED_BONE_COORDS */
+        if (num(0)==3) return ret(hv.joints.at(num(1)));
         CHECK(nArgs == 5);
         if (num(1) == 0x62AC || num(1) == 0x6B52) {
             CHECK(!hv.eyeless);
