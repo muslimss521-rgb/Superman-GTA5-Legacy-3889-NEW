@@ -26,6 +26,24 @@ float response(float rate, float dt) {
 }
 float wrap(float angle) { return std::remainder(angle, 360.0f); }
 bool key(int code) { return (GetAsyncKeyState(code) & 0x8000) != 0; }
+// Экранный стик и геймпад могут менять оси GTA без события Win32.
+// Берём одну копию действия даже при одновременной эмуляции WASD.
+bool pressed(int action) {
+    return CONTROLS::IS_CONTROL_PRESSED(0, action) ||
+           CONTROLS::IS_DISABLED_CONTROL_PRESSED(0, action);
+}
+float movementAxis(int positive, int negative, int axis, int plus, int minus, bool defaults) {
+    const bool p = key(positive), n = key(negative);
+    if (p || n || !defaults) return float(p) - float(n);
+    auto clean = [](float v) { return std::isfinite(v) ? std::clamp(v, -1.f, 1.f) : 0.f; };
+    const float live = clean(CONTROLS::GET_CONTROL_NORMAL(0, axis));
+    const float raw = clean(CONTROLS::GET_DISABLED_CONTROL_NORMAL(0, axis));
+    const float value = std::abs(live) > std::abs(raw) ? live : raw;
+    // Вверх по оси 31 соответствует отрицательному значению.
+    if (std::abs(value) > .12f) return axis == ControlMoveUpDown ? -value : value;
+    if (value != 0.f) return 0.f;
+    return float(pressed(plus)) - float(pressed(minus));
+}
 bool exists(Ped ped) { return ped != 0 && ENTITY::DOES_ENTITY_EXIST(ped); }
 bool fast(State s) { return s == State::Boost || s == State::Superboost; }
 bool impact(float height, float speed, float directionZ) {
@@ -64,18 +82,24 @@ void FlightController::initialize(const FlightConfig& config) {
 FlightController::Input FlightController::sample() {
     Input input;
     const bool toggle = key(config_.toggleKey);
-    input.boost = key(config_.boostKey);
+    const bool flying = owner_ || toggle;
+    input.boost = key(config_.boostKey) ||
+        (flying && config_.boostKey == VK_SHIFT && pressed(ControlSprint));
     input.toggleEdge = toggle && !lastToggle_;
     input.boostEdge = input.boost && !lastBoost_;
     lastToggle_ = toggle;
     lastBoost_ = input.boost;
-    input.forward = static_cast<float>(key(config_.forwardKey)) - static_cast<float>(key(config_.backwardKey));
-    input.side = static_cast<float>(key(config_.rightKey)) - static_cast<float>(key(config_.leftKey));
+    if (!flying) return input;
+    input.forward = movementAxis(config_.forwardKey, config_.backwardKey, ControlMoveUpDown,
+        ControlMoveUpOnly, ControlMoveDownOnly, config_.forwardKey == 'W' && config_.backwardKey == 'S');
+    input.side = movementAxis(config_.rightKey, config_.leftKey, ControlMoveLeftRight,
+        ControlMoveRightOnly, ControlMoveLeftOnly, config_.rightKey == 'D' && config_.leftKey == 'A');
     return input;
 }
 
 void FlightController::enable(Ped ped, float cameraYaw) {
     owner_ = ped;
+    hadContact_ = false;
     model_ = ENTITY::GET_ENTITY_MODEL(ped);
     ragdoll_ = PED::CAN_PED_RAGDOLL(ped);
     state_ = (wet_ || ENTITY::IS_ENTITY_IN_AIR(ped)) ? State::Hover : State::Takeoff;
@@ -235,7 +259,8 @@ void FlightController::steer(const Input& input, const Vector3& camera, float dt
 
         const float targetSpeed = state_ == State::Superboost ? config_.superboostSpeed :
                                   state_ == State::Boost ? config_.boostSpeed : config_.hoverSpeed;
-        targetVelocity_ = direction * targetSpeed;
+        // Неполное отклонение стика даёт малый ход. Диагональ ограничена единицей.
+        targetVelocity_ = direction * (targetSpeed * std::min(1.f, std::hypot(input.forward, input.side)));
         // Разделяем ошибку скорости на продольную и поперечную. Поперечная
         // затухает с TurnRate, продольная с AccelerationRate или BrakingRate.
         // На развороте на 180° вектор проходит через ноль без деления на его длину.
@@ -482,9 +507,10 @@ void FlightController::move(float dt) {
         applied.z = std::max(applied.z, -std::max(2.f,(h-1.f)/.12f));
     }
     if ((state_ == State::Hover || state_ == State::Braking) && !blocked_) {
-        // При контакте гасим только составляющую внутрь препятствия.
-        // Вдоль борта автомобиля можно проскользнуть и сразу отлететь назад.
-        if (ENTITY::HAS_ENTITY_COLLIDED_WITH_ANYTHING(owner_)) {
+        // Нормаль последнего удара может оставаться прежней после выхода из
+        // контакта. Гасим импульс единожды, дальнейший упор обрабатывает RAGE.
+        const bool contact = ENTITY::HAS_ENTITY_COLLIDED_WITH_ANYTHING(owner_) != FALSE;
+        if (contact && !hadContact_) {
             const Vec3 n = vec(ENTITY::GET_COLLISION_NORMAL_OF_LAST_HIT_FOR_ENTITY(owner_));
             const float norm2 = n.dot(n);
             if (finite(n) && norm2 > .25f && norm2 < 2.f && applied.dot(n) < 0.f) {
@@ -493,11 +519,12 @@ void FlightController::move(float dt) {
                 currentSpeed_ = currentVelocity_.length();
             }
         }
+        hadContact_ = contact;
         // Поддерживаем зазор под стопами, не перехватывая ручную посадку.
         const float h = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(owner_);
         if (h >= 0.f && h < 1.65f && ENTITY::HAS_COLLISION_LOADED_AROUND_ENTITY(owner_))
             applied.z = std::max(applied.z, std::clamp((1.45f-h)*6.f,-1.f,2.5f));
-    }
+    } else hadContact_ = false;
     velocity(owner_, applied);
 }
 
@@ -570,7 +597,7 @@ FlightFrame FlightController::update(float dt, bool aiming) {
     // Читаем игровое действие приседания с учётом переназначений. Саму
     // задачу приседания блокируем только пока управляем персонажем в полёте.
     CONTROLS::DISABLE_CONTROL_ACTION(0, ControlDuck, TRUE);
-    // WASD уже прочитаны через GetAsyncKeyState. Не даём штатной ходьбе
+    // Клавиши и игровые оси уже прочитаны. Не даём штатной ходьбе
     // параллельно управлять персонажем. Оси обзора оставляем игре.
     for (int action : {ControlMoveLeftRight, ControlMoveUpDown, ControlMoveUpOnly,
                        ControlMoveDownOnly, ControlMoveLeftOnly, ControlMoveRightOnly,

@@ -67,7 +67,7 @@ private:
     FlightState state_ = FlightState::Grounded;
     Ped owner_ = 0;
     Hash model_ = 0;
-    bool wet_ = false, trackingView_ = false;
+    bool wet_ = false, trackingView_ = false, hadContact_ = false;
     BOOL ragdoll_ = TRUE;
     bool lastToggle_ = false, lastBoost_ = false, primed_ = false;
     bool releaseBrake_ = false, blocked_ = false, sweptBrake_ = false;

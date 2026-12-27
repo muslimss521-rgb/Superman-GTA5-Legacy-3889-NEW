@@ -43,7 +43,8 @@ struct Fake {
     std::array<BOOL,8> proofs{};
     bool blastGuard = false, proofRead = true, legIK = true, contact = false;
     int proofWrites = 0;
-    float camLag = 0, lookX = 0;
+    float camLag = 0, lookX = 0, stickX = 0, stickY = 0;
+    bool rawOnly = true, sprint = false, up = false;
     int headingWrites = 0, viewMode = 1;
     int bag = 0;
     int camera = 0, released = 0, stoppedTrail = 0;
@@ -164,7 +165,17 @@ PUINT64 nativeCall() {
         break;
     case 0xC6D3D26810C8E0F9ULL: return ret(1);
     case 0x8D4D46230B2C353AULL: return ret(sim.viewMode);
-    case 0xEC3C9B8D5327B563ULL: return ret(sim.lookX);
+    case 0xEC3C9B8D5327B563ULL:
+        if (num(1) == 1) return ret(sim.lookX);
+        if (sim.rawOnly) return ret(0.f);
+        [[fallthrough]];
+    case 0x11E65974A982637CULL:
+        return ret(num(1)==30 ? sim.stickX : num(1)==31 ? sim.stickY : 0.f);
+    case 0xF3A21BCD95725A4AULL:
+        if (sim.rawOnly) return ret(0);
+        [[fallthrough]];
+    case 0xE2587F8CBBD87B1DULL:
+        return ret(int((num(1)==21 && sim.sprint) || (num(1)==32 && sim.up)));
     case 0xB4EC2312F4E5B1F1ULL:
         CHECK(std::isfinite(f(0)));
         sim.cameraRot.z = std::remainder(sim.rotation.z+f(0),360.f);
@@ -582,6 +593,49 @@ void inputTest() {
     }
 }
 
+void stickTest() {
+    for (int fps : {30,60,120}) for (bool raw : {true,false}) {
+        Scenario s;
+        s.start();
+        sim.rawOnly = raw;
+        sim.stickY = -.08f;
+        CHECK(s.tick().speed == 0.f);
+        sim.stickY = -.5f;
+        for (int i=0; i<fps*2; ++i) s.tick(1.f/fps);
+        CHECK(near(sim.velocity.y,5.f,.01f));
+        sim.stickY = -1.f;
+        sim.stickX = 1.f;
+        for (int i=0; i<fps*2; ++i) s.tick(1.f/fps);
+        CHECK(sim.velocity.y > 7 && sim.velocity.x > 7 && s.frame.speed <= 10.001f);
+        sim.stickX = sim.stickY = 0;
+        sim.up = sim.sprint = true;
+        CHECK(s.tick().state == S::Boost);
+        sim.sprint = false;
+        CHECK(s.tick().state == S::Hover);
+        sim.sprint = true;
+        CHECK(s.tick().state == S::Superboost);
+        sim.sprint = false;
+        CHECK(s.tick().active() && !sim.gravity);
+    }
+    Scenario wall;
+    wall.start();
+    sim.contact = true;
+    sim.stickX = 1.f;
+    wall.tick();
+    CHECK(sim.velocity.x == 0);
+    wall.tick();
+    CHECK(sim.velocity.x > 0 && sim.moves == 0);
+    FlightConfig config;
+    config.forwardKey = 'I';
+    config.boostKey = 'K';
+    Scenario custom(config);
+    custom.start();
+    sim.stickY = -1.f;
+    sim.sprint = true;
+    CHECK(custom.tick().speed == 0.f);
+    sim.keys['I'] = true;
+    CHECK(custom.tick().state == S::Hover && sim.velocity.y > 0);
+}
 void collisionTest() {
     Scenario s;
     s.super();
@@ -1067,6 +1121,7 @@ int main(int argc, char** argv) {
     movementTest();
     ratesTest();
     inputTest();
+    stickTest();
     collisionTest();
     manualLandingTest();
     hoverViewTest();
@@ -1077,5 +1132,5 @@ int main(int argc, char** argv) {
     effectsTest();
     protectionTest();
     runtimeTest();
-    std::printf("PASS: 14 groups, %d checks\n", checks);
+    std::printf("PASS: 15 groups, %d checks\n", checks);
 }
