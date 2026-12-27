@@ -1,4 +1,4 @@
-"""Stage the user's intact powers module with static Superboost pose."""
+"""Stage the user's powers module with an arrow HUD with static Superboost pose."""
 import argparse
 import configparser
 import hashlib
@@ -24,7 +24,8 @@ def adapt(text, clips):
     original = read_settings(text)
     if len(original) != 513 or len({s for s, _ in original}) != 31:
         raise ValueError('Expected the complete 31-section Superman.ini')
-    edits = {}
+    edits = {('Reticle', 'Style'): 'arrow'}
+    text = text.replace(' — Tamed Mods', '').replace('diamond = simple diamond outline', 'arrow   = upward arrow')
     for state, (dictionary, name) in zip(('Hover', 'Fly', 'Supersonic'), clips):
         edits['Flight', state + 'Dict'] = dictionary
         edits['Flight', state + 'Anim'] = name
@@ -66,6 +67,46 @@ def fixed_superboost(asset):
     return asset[:16] + compressor.compress(data) + compressor.flush()
 
 
+def hud_module(source):
+    """Edit only the known build's HUD vertices and configuration text."""
+    if hashlib.sha256(source).hexdigest() != ENGINE:
+        raise ValueError('Unexpected ASI revision')
+    data = bytearray(source)
+    # Screen coordinates: center 8/9, top 12, bottom 14, edges 13/15.
+    # First three segments form the stem, next two close the arrowhead.
+    # The final four outline the tip and draw the centre line.
+    vertices = {
+        0x86d6: ('410f10dc','410f10de'),
+        0x8738: ('410f10c5','0f10c590'),
+        0x8745: ('410f10ca','410f10c9'),
+        0x8763: ('410f10dc','410f10de'),
+        0x8767: ('410f10cc','410f10ce'),
+        0x879a: ('410f10da','410f10d9'),
+        0x87a3: ('410f10d7','0f10d490'),
+        0x87a7: ('410f10cc','410f10ce'),
+        0x87c6: ('410f10de','410f10d9'),
+        0x87d3: ('410f10ca','410f10c9'),
+        0x87f3: ('410f10de','410f10d9'),
+        0x8800: ('410f10ca','410f10c9'),
+        0x8d42: ('410f10c7','410f10c0'),
+        0x8d62: ('410f10d5','410f10d0'),
+        0x8d6b: ('410f10ce','410f10cc'),
+    }
+    for rva, (before, after) in vertices.items():
+        pos = rva - 0x1000 + 0x600
+        if data[pos:pos+4] != bytes.fromhex(before):
+            raise ValueError('Unexpected HUD layout')
+        data[pos:pos+4] = bytes.fromhex(after)
+    for old, new in [(b'\xe2\x80\x94 Tamed Mods', b''),
+                     (b'diamond = simple diamond outline', b'arrow   = upward arrow'),
+                     (b'Style               = shield', b'Style               = arrow'),
+                     (b'diamond\x00', b'arrow\x00')]:
+        if data.count(old) != 1:
+            raise ValueError('Unexpected HUD text')
+        data = data.replace(old, new.ljust(len(old), b'\x00' if old.endswith(b'\x00') else b' '))
+    return data
+
+
 def stage(engine, output):
     if hashlib.sha256(engine.read_bytes()).hexdigest() != ENGINE:
         raise ValueError('Unexpected Superman.asi build')
@@ -82,7 +123,7 @@ def stage(engine, output):
     output.mkdir(parents=True, exist_ok=False)
     game = output/'GTA5'
     game.mkdir()
-    shutil.copyfile(engine, game/'Superman.asi')
+    (game/'Superman.asi').write_bytes(hud_module(engine.read_bytes()))
     (game/'Superman.ini').write_bytes(ini.encode('utf-8'))
     (output/'anims').mkdir()
     (output/'anims'/assets[2].name).write_bytes(frozen)
