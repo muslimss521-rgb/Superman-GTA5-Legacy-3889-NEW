@@ -158,6 +158,7 @@ void FlightController::enable(Ped ped, float cameraYaw, bool groundJump) {
         ENTITY::HAS_COLLISION_LOADED_AROUND_ENTITY(ped) &&
         !ENTITY::IS_ENTITY_WAITING_FOR_WORLD_COLLISION(ped))) ? State::Takeoff : State::Hover;
     previousYaw_ = cameraYaw;
+    turnLean_ = 0.f;
     yaw_ = ENTITY::GET_ENTITY_ROTATION(ped, 2).z;
     pitch_ = roll_ = bob_ = timer_ = 0.0f;
     primed_ = blocked_ = releaseBrake_ = sweptBrake_ = floorApproach_ = false;
@@ -331,6 +332,13 @@ void FlightController::steer(const Input& input, const Vector3& camera, float dt
                                   state_ == State::Boost ? config_.boostSpeed : config_.hoverSpeed;
         // Неполное отклонение стика даёт малый ход. Диагональ ограничена единицей.
         targetVelocity_ = direction * (targetSpeed * std::min(1.f, std::hypot(input.forward, input.side)));
+        // Сразу переносим большую часть поворота камеры на горизонтальную
+        // скорость. Матрица вращения сохраняет модуль скорости и вертикальный
+        // импульс. Остаток угла отрабатывает штатная инерция TurnRate.
+        const float arc = wrap(camera.z - previousYaw_) * kRad * (fast(state_) ? .85f : .70f);
+        const float ca = std::cos(arc), sa = std::sin(arc);
+        currentVelocity_ = {ca * currentVelocity_.x - sa * currentVelocity_.y,
+                            sa * currentVelocity_.x + ca * currentVelocity_.y, currentVelocity_.z};
         // Разделяем ошибку скорости на продольную и поперечную. Поперечная
         // затухает с TurnRate, продольная с AccelerationRate или BrakingRate.
         // На развороте на 180° вектор проходит через ноль без деления на его длину.
@@ -368,20 +376,26 @@ void FlightController::orient(const Input& input, const Vector3& camera, float d
     // Высокоскоростной клип уже горизонтальный. Поверх него нужен только угол камеры.
     const float lean = (.65f + .35f * speed) * scale;
     const float pitchGoal = neutral ? 0.f : high ? std::clamp(camera.x, -80.f, 80.f) :
-        std::clamp(camera.x * .15f - input.forward * (input.forward < 0.f ? 18.f : 16.f) * lean,
+        std::clamp(camera.x * .25f - input.forward * (input.forward < 0.f ? 18.f : 16.f) * lean,
                    -22.f, 22.f);
-    // Положительный yaw в GTA поворачивает влево. При наведении уменьшаем
-    // добавочный крен от обзора, сохраняя отклик на боковой ввод.
-    const float turnBank = std::clamp(-yawVelocity * (high ? .055f : .035f),
-                                      high ? -32.f : -8.f, high ? 32.f : 8.f);
-    const float bank = input.side * (high ? 28.f : 22.f * lean) +
-                       turnBank * (aiming ? .35f : 1.f) * speed;
+    // Анимация виража поверх текущего клипа. Отсекаем мелкое дрожание
+    // обзора. Заходим в крен быстрее, чем расправляемся после поворота.
+    // Рост yaw означает левый поворот, положительный roll наклоняет вправо.
+    // У вертикали азимут почти не меняет направление взгляда.
+    const float horizontal = std::cos(std::clamp(camera.x, -90.f, 90.f) * kRad);
+    const float strength = std::clamp((std::abs(yawVelocity)*horizontal - 4.f) / 136.f, 0.f, 1.f);
+    const float targetLean = neutral ? 0.f : -std::copysign(strength, yawVelocity);
+    turnLean_ += (targetLean - turnLean_) * response(strength > 0.f ? 19.f : 10.f, dt);
+    const float turnBank = turnLean_ * (high ? 45.f : 20.f) * (aiming ? .75f : 1.f);
+    // В крутом вираже боковой ввод не должен переворачивать крен наружу.
+    const float strafe = input.side * (high ? 28.f : 22.f * lean);
+    const float bank = turnBank + strafe * (1.f - std::abs(turnLean_));
     const float rollLimit = high ? 45.f : 24.f;
     const float rollGoal = neutral ? 0.f : std::clamp(bank, -rollLimit, rollLimit);
     // Экспоненциальное сглаживание оставляет одинаковый отклик при разном FPS.
     const float blend = response(neutral ? 5.5f : 8.f, dt);
     pitch_ += (pitchGoal - pitch_) * blend;
-    roll_ += (rollGoal - roll_) * blend;
+    roll_ += (rollGoal - roll_) * (high && !neutral ? response(15.f, dt) : blend);
     ENTITY::SET_ENTITY_ROTATION(owner_, pitch_, roll_, yaw_, 2, TRUE);
 }
 

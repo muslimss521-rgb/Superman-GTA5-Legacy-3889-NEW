@@ -24,6 +24,8 @@ private:
     int wind_ = -1;
     Any trail_ = 0;
     float windDelay_ = 0.0f, trailDelay_ = 0.0f;
+    bool tracking_ = false;
+    float depth_ = 0.f, lateral_ = 0.f, vertical_ = 0.f;
     Cam camera_ = 0;
     float fovOffset_ = 0.0f, impactTime_ = 0.0f;
     Shake shake_ = Shake::Off;

@@ -76,6 +76,7 @@ void FlightEffectsController::releaseCamera() noexcept {
             CAM::RENDER_SCRIPT_CAMS(FALSE, FALSE, 0, TRUE, FALSE);
         CAM::DESTROY_CAM(camera_, FALSE);
     }
+    tracking_ = false;
     camera_ = 0;
     fovOffset_ = 0.0f;
 }
@@ -130,16 +131,29 @@ void FlightEffectsController::updateFov(const FlightFrame& frame, float ratio) {
     const float yaw = r.z*rad, pitch = r.x*rad;
     const Vec3 axis{-std::sin(yaw)*std::cos(pitch),std::cos(yaw)*std::cos(pitch),std::sin(pitch)};
     const float depth = delta.dot(axis);
-    const Vec3 side = delta-axis*depth;
-    const float distance = delta.length();
-    // При нормальном следовании оставляем штатные отступы камеры у стен.
-    // При отставании или обгоне ограничиваем продольную и поперечную ошибку.
-    if (frame.fast() && (distance > 5.5f || (distance > 1.5f && (depth < .5f || side.length() > 1.4f)))) {
-        const Vec3 corrected = anchor-axis*std::clamp(depth,2.4f,5.25f) -
-            side*(.85f/std::max(.85f,side.length()));
+    // Фильтруем только отступы в базисе камеры. При смене знака бокового
+    // отставания персонаж остаётся у прицела. В мировых координатах камера
+    // сразу повторяет весь шаг полёта, включая перемещение на сверхскорости.
+    const Vec3 right{std::cos(yaw),std::sin(yaw),0.f};
+    const Vec3 up{std::sin(yaw)*std::sin(pitch),-std::cos(yaw)*std::sin(pitch),std::cos(pitch)};
+    const bool fastView = frame.fast();
+    if ((fastView || tracking_) && delta.length() > 1.5f && CAM::GET_FOLLOW_PED_CAM_VIEW_MODE() != 4) {
+        const float blend = tracking_ ? 1.f - std::exp(-(fastView ? 9.f : 14.f)*frame.dt) : 1.f;
+        const float side = delta.dot(right), height = delta.dot(up);
+        const float goal = fastView ? std::clamp(depth,1.5f,5.25f) : depth;
+        depth_ += (goal-depth_)*blend;
+        // При приближении стены не оставляем камеру за штатной точкой обзора.
+        if (depth > 0.f && depth < 2.f) depth_ = std::min(depth_,depth);
+        lateral_ += ((fastView ? std::clamp(side,-.18f,.18f) : side)-lateral_)*blend;
+        vertical_ += ((fastView ? std::clamp(height,-.45f,.45f) : height)-vertical_)*blend;
+        const Vec3 corrected = anchor-axis*depth_-right*lateral_-up*vertical_;
         p.x = corrected.x;
         p.y = corrected.y;
         p.z = corrected.z;
+        tracking_ = fastView || (std::abs(depth-depth_) + std::abs(side-lateral_) +
+                                 std::abs(height-vertical_) > .01f);
+    } else {
+        tracking_ = false;
     }
     CAM::SET_CAM_COORD(camera_, p.x, p.y, p.z);
     CAM::SET_CAM_ROT(camera_, r.x, r.y, r.z, 2);
@@ -161,7 +175,13 @@ void FlightEffectsController::setShake(Shake kind, float intensity) {
     if (kind == Shake::Off) return;
     const char* name = kind == Shake::Dive ? "SKY_DIVING_SHAKE" :
                        kind == Shake::Lift ? "DAMPED_HAND_SHAKE" : "SMALL_EXPLOSION_SHAKE";
-    if (!CAM::IS_GAMEPLAY_CAM_SHAKING()) {
+    // Штатная камера задаёт направление обзора. Не трясём её одновременно
+    // со скриптовой, иначе шум снова попадает в расчёт курса и крена.
+    if (camera_ && ownsShake_) {
+        CAM::STOP_GAMEPLAY_CAM_SHAKING(TRUE);
+        ownsShake_ = false;
+    }
+    if (!camera_ && !CAM::IS_GAMEPLAY_CAM_SHAKING()) {
         CAM::SHAKE_GAMEPLAY_CAM(const_cast<char*>(name), intensity);
         ownsShake_ = true;
     }

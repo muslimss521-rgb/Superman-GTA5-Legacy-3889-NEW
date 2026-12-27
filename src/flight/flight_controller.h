@@ -86,6 +86,7 @@ private:
     Ped firstTapPed_ = 0;
     bool firstTapGrounded_ = false;
     float timer_ = 0.0f, bob_ = 0.0f, drag_ = 0.0f;
+    float turnLean_ = 0.f;
     float pitch_ = 0.0f, roll_ = 0.0f, yaw_ = 0.0f, previousYaw_ = 0.0f;
     float currentSpeed_ = 0.0f;
     Vec3 currentVelocity_{}, targetVelocity_{};

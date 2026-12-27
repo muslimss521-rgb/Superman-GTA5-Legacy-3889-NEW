@@ -273,6 +273,7 @@ PUINT64 nativeCall() {
     case 0x865908C81A2C22E9ULL: /* DESTROY_CAM */ CHECK(num(0) == 12); sim.camera = 0; break;
     case 0xFD55E49555E017CFULL: /* SHAKE_GAMEPLAY_CAM */
         sim.shaking = true; sim.shakeName = str(0); break;
+    case 0xD93DB43B82BC0D00ULL: sim.shake = f(1); break;
     case 0xA87E00932DB4D85DULL: /* SET_GAMEPLAY_CAM_SHAKE_AMPLITUDE */ sim.shake = f(0); break;
     case 0x016C090630DF1F89ULL: /* IS_GAMEPLAY_CAM_SHAKING */ return ret(int(sim.shaking));
     case 0x0EF93E9F3D08C178ULL: /* STOP_GAMEPLAY_CAM_SHAKING */ sim.shaking = false; break;
@@ -946,6 +947,33 @@ void manualLandingTest() {
     runtime.shutdown();
 }
 
+void bankTest() {
+    for (int fps : {30,60,120}) {
+        for (float sign : {-1.f,1.f}) {
+            Scenario s;
+            s.boost();
+            const float dt = 1.f/fps;
+            for (int i=0; i<fps; ++i) s.tick(dt);
+            for (int i=1; i<=fps/2; ++i) {
+                sim.cameraRot.z = -sign*180.f*i/fps;
+                CHECK(s.tick(dt).state == S::Boost);
+                CHECK(near(sim.rotation.z,sim.cameraRot.z));
+                CHECK(std::abs(sim.rotation.y) <= 45.f);
+            }
+            CHECK(sign*sim.velocity.x > 90.f && std::abs(sim.velocity.y) < 20.f);
+            CHECK(sign*sim.rotation.y > 32.f);
+            for (int i=0; i<fps; ++i) s.tick(dt);
+            CHECK(std::abs(sim.rotation.y) < .1f);
+            Scenario idle;
+            idle.start();
+            for (int i=1; i<=fps/2; ++i) {
+                sim.cameraRot.z = sign*150.f*i/fps;
+                idle.tick(dt);
+            }
+            CHECK(sign*sim.rotation.y < -12.f);
+        }
+    }
+}
 void hoverViewTest() {
     for (int fps : {30,60,120}) {
         for (int key : {'A','D','S'}) {
@@ -1172,8 +1200,20 @@ void effectsTest() {
     sim.core = false;
     FlightFrame frame{1, S::Superboost, 333.3333f, 0.02f, false, true};
     fx.update(frame);
+    CHECK(!sim.shaking);
     CHECK(sim.booms == 1 && !sim.flashes && sim.fov > 60 && near(sim.shake, 0.35f));
     frame.sonicBoom = false;
+    // Меняем сторону отставания за один кадр и пересекаем старый порог 5,5 м.
+    for (int i=0; i<12; ++i) {
+        sim.cameraRot.z = i%2 ? 20.f : -20.f;
+        sim.camLag = i%2 ? 3.6f : 3.4f;
+        fx.update(frame);
+        const float yaw = sim.cameraRot.z*.01745329252f;
+        const float offset = (sim.position.x-sim.scripted.x)*std::cos(yaw) +
+                             (sim.position.y-sim.scripted.y)*std::sin(yaw);
+        CHECK(std::abs(offset) < .19f);
+    }
+    sim.cameraRot.z = 0.f;
     sim.camLag = 33.f;
     fx.update(frame);
     CHECK(sim.position.y-sim.scripted.y <= 5.26f && sim.position.y > sim.scripted.y);
@@ -1353,6 +1393,7 @@ int main(int argc, char** argv) {
     collisionTest();
     manualLandingTest();
     hoverViewTest();
+    bankTest();
     waterTest();
     handoffTest();
     animationTest();
