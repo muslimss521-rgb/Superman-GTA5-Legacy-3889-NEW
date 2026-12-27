@@ -19,6 +19,7 @@ struct FlightFrame {
     bool landingRequested = false, enteredHover = false;
     float forward = 0.f, side = 0.f, horizontal = 0.f;
     const char* motion = "idle";
+    bool measured = false;
 
     bool active() const noexcept {
         return state != FlightState::Grounded && state != FlightState::Landing;
@@ -58,6 +59,7 @@ private:
     };
     struct Probe {
         int handle = 0;
+        float offset = 0.f;
         bool hit = false;
         Vector3 point{}, normal{};
     };
@@ -83,7 +85,9 @@ private:
     Vec3 currentVelocity_{}, targetVelocity_{};
     Sweep sweep_{};
     Vec3 lastPosition_{};
-    float stalled_ = 0.f, recovery_ = 0.f, blockTime_ = 0.f;
+    float stalled_ = 0.f, blockTime_ = 0.f;
+    unsigned stationaryFrames_ = 0;
+    bool recovery_ = false;
     bool trackingMotion_ = false, inhibitBoost_ = false;
     void monitorMotion(FlightFrame& frame, const Input& input);
     // Отменённые запросы дочитываются, но не могут изменить положение нового педа.

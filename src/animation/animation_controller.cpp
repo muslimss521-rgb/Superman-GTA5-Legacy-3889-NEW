@@ -45,7 +45,7 @@ void AnimationController::acquire(Ped ped) {
     requestDelay_ = 0.0f;
 }
 
-void AnimationController::suppressFall(float dt) {
+void AnimationController::suppressFall(float dt, bool entering) {
     // Значение -1 соответствует отсутствию парашютной задачи, 0 уже означает свободное падение.
     const bool swimming = PED::IS_PED_SWIMMING(owner_) || PED::IS_PED_SWIMMING_UNDER_WATER(owner_);
     const int chute = PED::GET_PED_PARACHUTE_STATE(owner_);
@@ -60,7 +60,11 @@ void AnimationController::suppressFall(float dt) {
         const_cast<char*>(kClips[current_].dict), const_cast<char*>(kClips[current_].name), 3));
     // Краткий IS_PED_FALLING во время смешивания не повод разрушать живую
     // задачу. Если её действительно вытеснили, восстанавливаем позу в этом тике.
-    const bool takeover = (forced && (!conflict_ || escalation || conflictRetry_ <= 0)) ||
+    // Первый пробел запускает штатный прыжок. При втором пробеле его
+    // задача ещё может управлять корнем педа даже без IS_PED_FALLING.
+    // Снимаем её только на входе в полёт, до запуска первого клипа.
+    const bool jumping = entering && PED::IS_PED_JUMPING(owner_);
+    const bool takeover = jumping || (forced && (!conflict_ || escalation || conflictRetry_ <= 0)) ||
         (swimming && !swimming_) || (lostPose && conflictRetry_ <= 0);
     if (takeover) {
         conflictRetry_ = .30f;
@@ -131,7 +135,7 @@ void AnimationController::update(const FlightFrame& frame) {
     if (owner_ && owner_ != frame.player) shutdown();
     if (!owner_) acquire(frame.player);
     // Штатная постановка стоп на асфальт поджимает колени в низком Hover.
-    suppressFall(frame.dt);
+    suppressFall(frame.dt, frame.enteredHover || frame.tookOff);
     PED::SET_PED_CAN_LEG_IK(owner_, FALSE);
 
     // Запрашиваем все три словаря заранее. Никогда не блокируем игровой поток

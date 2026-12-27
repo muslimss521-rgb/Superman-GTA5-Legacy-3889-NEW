@@ -15,7 +15,8 @@ inline char* record = nullptr;
 inline constexpr char header[] = "Heat Vision\r\nLast call 0x0000000000000000 pending\r\n"
                                  "Last model: -------- handle=0x00000000\r\n";
 inline constexpr size_t rowSize = 128;
-inline constexpr size_t logSize = sizeof(header)-1 + 2*rowSize;
+inline constexpr size_t history = 8;
+inline constexpr size_t logSize = sizeof(header)-1 + (1+history)*rowSize;
 
 // Сохраняем ещё и последний кадр с вводом, чтобы отпускание W перед
 // просмотром файла не уничтожило показания. Никаких записей клавиатуры.
@@ -23,18 +24,23 @@ inline void flight(const FlightFrame& f) {
     if (!record || !f.player) return;
     char* now = record + sizeof(header)-1;
     char* last = now + rowSize;
-    if (f.tookOff || f.enteredHover) std::memset(last, ' ', rowSize);
+    if (f.tookOff || f.enteredHover) std::memset(last, ' ', history*rowSize);
     auto write = [&](char* row, const char* title) {
         char buf[rowSize]{};
-        std::snprintf(buf,sizeof(buf),"%s mode=%s F=%.2f side=%.2f speed=%.2f xy=%.2f dt=%.4f",
-            title, f.motion, f.forward, f.side, f.speed, f.horizontal, f.dt);
+        std::snprintf(buf,sizeof(buf),"%s mode=%s F=%.2f side=%.2f speed=%.2f xy=%.2f dt=%.4f measured=%d",
+            title, f.motion, f.forward, f.side, f.speed, f.horizontal, f.dt, int(f.measured));
         std::memset(row,' ',rowSize);
         std::memcpy(row,buf,std::min<size_t>(rowSize-2,std::strlen(buf)));
         row[rowSize-2] = '\r';
         row[rowSize-1] = '\n';
     };
     write(now,"Flight");
-    if (f.forward != 0.f || f.side != 0.f) write(last,"Last movement");
+    if (f.forward != 0.f || f.side != 0.f) {
+        // Сначала последний кадр, затем до семи предыдущих кадров с вводом.
+        std::memmove(last+rowSize,last,(history-1)*rowSize);
+        if (last[rowSize] == 'L') std::memcpy(last+rowSize,"Prev movement",13);
+        write(last,"Last movement");
+    }
 }
 
 inline void closeLog() noexcept {

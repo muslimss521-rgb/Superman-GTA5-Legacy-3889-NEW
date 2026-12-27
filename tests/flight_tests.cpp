@@ -30,6 +30,7 @@ struct Probe {
 };
 struct Fake {
     bool keys[256]{};
+    bool jumping = false;
     bool air = true, gravity = true, ragdoll = true, focus = true, dead = false;
     bool vehicle = false, control = true, collision = true, invalid = false;
     bool freeFall = false, falling = false, wet = false, submerged = false, surface = false;
@@ -135,6 +136,7 @@ PUINT64 nativeCall() {
     case 0x997ABD671D25CA0BULL: /* IS_PED_IN_ANY_VEHICLE */ return ret(int(sim.vehicle || num(0) == hv.passenger));
     case 0x5F9532F3B5CC2551ULL: /* IS_ENTITY_DEAD */ return ret(int(sim.dead));
     case 0x01FEE67DB37F59B2ULL: /* IS_PED_ON_FOOT */ return ret(int(!hv.swimming && !sim.submerged));
+    case 0xCEDABC5900A0BF97ULL: return ret(int(sim.jumping));
     case 0xFB92A102F1C4DFA3ULL: return ret(int(sim.falling));
     case 0xCFB0A0D8EDD145A3ULL: return ret(int(sim.wet));
     case 0xC024869A53992F34ULL: return ret(int(sim.submerged));
@@ -662,6 +664,54 @@ void stickTest() {
     CHECK(custom.tick().speed == 0.f);
     sim.keys['I'] = true;
     CHECK(custom.tick().state == S::Hover && sim.velocity.y > 0);
+}
+void jumpEntryTest() {
+    for (bool jump : {false,true}) for (bool hold : {false,true})
+        for (int key : {'W','A','S','D'}) {
+            sim = Fake{};
+            sim.air = false;
+            sim.values[L"HeatVision.Enabled"] = L"false";
+            Runtime r;
+            prepareFlight(r);
+            CHECK(sim.gravity && !sim.playing && !sim.clears);
+            sim.jumping = sim.air = jump;
+            sim.height = 1.05f;
+            sim.keys[VK_SPACE] = sim.keys[key] = true;
+            r.update();
+            CHECK(sim.playing && !sim.gravity && sim.clears == int(jump));
+            sim.keys[VK_SPACE] = hold;
+            // Имитируем подавление обычной скорости игрой после старта.
+            // Координаты меняются только проверенными капсулами шагами.
+            for (int i=0;i<42;++i) {
+                r.update();
+                CHECK(!sim.gravity && sim.playing && sim.clears == int(jump));
+            }
+            CHECK(sim.moves > 0 && sim.heights.front()-.65f > sim.position.z-sim.height);
+            const float dx = float(key=='D')-float(key=='A');
+            const float dy = float(key=='W')-float(key=='S');
+            CHECK(sim.position.x*dx+sim.position.y*dy > .25f);
+            r.shutdown();
+        }
+}
+void shortMovementTest() {
+    // Семь кадров при dt=0.0321 дают 5.45 м/с при разгоне с места.
+    for (int direction : {-1,1}) {
+        Scenario s;
+        s.start();
+        sim.stuck = true;
+        sim.stickY = -float(direction);
+        for (int i=0; i<7; ++i) s.tick(.0321f);
+        CHECK(near(s.frame.speed,5.45f,.02f));
+        CHECK(s.frame.forward == float(direction));
+        CHECK(sim.position.y*direction > .1f && s.frame.horizontal > 0);
+        const float y = sim.position.y;
+        for (int i=0; i<35; ++i) s.tick(.0321f);
+        CHECK((sim.position.y-y)*direction > 9.f);
+        sim.stickY = 0.f;
+        const int steps = sim.moves;
+        s.tick(.0321f);
+        CHECK(sim.moves == steps);
+    }
 }
 void forwardTest() {
     for (int fps : {30,60,120}) {
@@ -1238,6 +1288,8 @@ int main(int argc, char** argv) {
     ratesTest();
     inputTest();
     stickTest();
+    jumpEntryTest();
+    shortMovementTest();
     forwardTest();
     collisionTest();
     manualLandingTest();
@@ -1249,5 +1301,5 @@ int main(int argc, char** argv) {
     effectsTest();
     protectionTest();
     runtimeTest();
-    std::printf("PASS: 16 groups, %d checks\n", checks);
+    std::printf("PASS: 18 groups, %d checks\n", checks);
 }

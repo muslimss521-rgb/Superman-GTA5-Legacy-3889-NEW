@@ -21,7 +21,7 @@ private:
     int bag_ = 0, texture_ = 0, palette_ = 0, ammo_ = 0;
 
     void acquire(Ped ped);
-    void suppressFall(float dt);
+    void suppressFall(float dt, bool entering);
     void play(int index);
 };
 } // namespace superman
