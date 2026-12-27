@@ -6,9 +6,36 @@
 #ifdef SUPERMAN_HEAT_TRACE
 #include <string>
 #include <cstring>
+#include <cstdio>
+#include <algorithm>
+#include "flight/flight_controller.h"
 
 namespace superman::heat::trace {
 inline char* record = nullptr;
+inline constexpr char header[] = "Heat Vision\r\nLast call 0x0000000000000000 pending\r\n"
+                                 "Last model: -------- handle=0x00000000\r\n";
+inline constexpr size_t rowSize = 128;
+inline constexpr size_t logSize = sizeof(header)-1 + 2*rowSize;
+
+// Сохраняем ещё и последний кадр с вводом, чтобы отпускание W перед
+// просмотром файла не уничтожило показания. Никаких записей клавиатуры.
+inline void flight(const FlightFrame& f) {
+    if (!record || !f.player) return;
+    char* now = record + sizeof(header)-1;
+    char* last = now + rowSize;
+    if (f.tookOff) std::memset(last, ' ', rowSize);
+    auto write = [&](char* row, const char* title) {
+        char buf[rowSize]{};
+        std::snprintf(buf,sizeof(buf),"%s mode=%s F=%.2f side=%.2f speed=%.2f xy=%.2f dt=%.4f",
+            title, f.motion, f.forward, f.side, f.speed, f.horizontal, f.dt);
+        std::memset(row,' ',rowSize);
+        std::memcpy(row,buf,std::min<size_t>(rowSize-2,std::strlen(buf)));
+        row[rowSize-2] = '\r';
+        row[rowSize-1] = '\n';
+    };
+    write(now,"Flight");
+    if (f.forward != 0.f || f.side != 0.f) write(last,"Last movement");
+}
 
 inline void closeLog() noexcept {
     if (record) UnmapViewOfFile(record);
@@ -22,14 +49,15 @@ inline void openLog(const std::wstring& ini) {
     HANDLE file = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ,
                               nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE) return;
-    constexpr char header[] = "Heat Vision\r\nLast call 0x0000000000000000 pending\r\n"
-                              "Last model: -------- handle=0x00000000\r\n";
-    HANDLE map = CreateFileMappingW(file,nullptr,PAGE_READWRITE,0,sizeof(header)-1,nullptr);
+    HANDLE map = CreateFileMappingW(file,nullptr,PAGE_READWRITE,0,static_cast<DWORD>(logSize),nullptr);
     CloseHandle(file);
     if (!map) return;
     record = static_cast<char*>(MapViewOfFile(map,FILE_MAP_WRITE,0,0,0));
     CloseHandle(map);
-    if (record) std::memcpy(record,header,sizeof(header)-1);
+    if (record) {
+        std::memset(record,' ',logSize);
+        std::memcpy(record,header,sizeof(header)-1);
+    }
 }
 
 inline void begin(UINT64 hash) {

@@ -17,6 +17,8 @@ struct FlightFrame {
     bool tookOff = false, sonicBoom = false;
 
     bool landingRequested = false;
+    float forward = 0.f, side = 0.f, horizontal = 0.f;
+    const char* motion = "idle";
 
     bool active() const noexcept {
         return state != FlightState::Grounded && state != FlightState::Landing;
@@ -41,6 +43,7 @@ struct Vec3 {
 
 class FlightController {
 public:
+    static void keyboard(DWORD key, WORD, BYTE, BOOL, BOOL, BOOL, BOOL up);
     void initialize(const FlightConfig& config);
     FlightFrame update(float dt, bool aiming = false);
     void shutdown() noexcept;
@@ -80,7 +83,7 @@ private:
     Vec3 lastPosition_{};
     float stalled_ = 0.f, recovery_ = 0.f, blockTime_ = 0.f;
     bool trackingMotion_ = false, inhibitBoost_ = false;
-    void monitorMotion(float dt, const Input& input);
+    void monitorMotion(FlightFrame& frame, const Input& input);
     // Отменённые запросы дочитываются, но не могут изменить положение нового педа.
     std::array<int, 12> retired_{};
     float floorTime_ = 0.0f;

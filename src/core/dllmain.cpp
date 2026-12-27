@@ -27,8 +27,10 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
     // Под блокировкой загрузчика нельзя выполнять RAGE-нативы, ввод-вывод и WAIT.
     if (reason == DLL_PROCESS_ATTACH) {
         g_module = module;
+        keyboardHandlerRegister(superman::FlightController::keyboard);
         scriptRegister(module, ScriptMain);
     } else if (reason == DLL_PROCESS_DETACH) {
+        keyboardHandlerUnregister(superman::FlightController::keyboard);
         scriptUnregister(module);
     }
     return TRUE;

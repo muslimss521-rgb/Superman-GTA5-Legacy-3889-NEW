@@ -644,15 +644,28 @@ void stickTest() {
 void forwardTest() {
     for (int fps : {30,60,120}) {
         const float dt = 1.f/fps;
-        for (int mode=0; mode<3; ++mode) {
+        for (int mode=0; mode<5; ++mode) {
             Scenario s;
             sim.air = false;
             s.start();
             sim.keys['W'] = mode == 0;
             sim.up268 = mode == 1;
             sim.stickY = mode == 2 ? -1.f : 0.f;
+            if (mode == 3) { sim.stickY = .04f; sim.up268 = true; }
+            if (mode == 4) FlightController::keyboard('W',1,0,0,0,0,FALSE);
             for (int i=0;i<2*fps;++i) s.tick(dt);
             CHECK(sim.position.y > 12.f && sim.moves == 0 && sim.starts == 0);
+            CHECK(s.frame.forward == 1.f && s.frame.horizontal > 9.f);
+            if (mode == 4) {
+                FlightController::keyboard('W',1,0,0,0,1,TRUE);
+                CHECK(s.tick(dt).forward == 0.f && s.frame.state == S::Braking);
+                FlightController::keyboard('W',1,0,0,0,0,FALSE);
+                sim.focus = false;
+                CHECK(std::string(s.tick(dt).motion) == "focus");
+                sim.focus = true;
+                s.tick(dt);
+                CHECK(s.tick(dt).forward == 0.f);
+            }
         }
         Scenario stalled;
         stalled.start();

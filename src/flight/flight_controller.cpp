@@ -1,6 +1,7 @@
 #include "flight/flight_controller.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include "enums.h"
@@ -26,6 +27,20 @@ float response(float rate, float dt) {
     return 1.0f - std::exp(-rate * dt);
 }
 float wrap(float angle) { return std::remainder(angle, 360.0f); }
+// В обработчике окна нельзя вызывать нативы. Храним только удержание
+// направлений. У экранной клавиатуры сообщения и AsyncKeyState могут расходиться.
+std::atomic<unsigned> held{0};
+unsigned directionBit(int code) {
+    switch (code) {
+        case 'W': return 1u;
+        case 'S': return 2u;
+        case 'A': return 4u;
+        case 'D': return 8u;
+        case VK_UP: return 16u;
+        case VK_DOWN: return 32u;
+        default: return 0u;
+    }
+}
 bool key(int code) { return (GetAsyncKeyState(code) & 0x8000) != 0; }
 // Экранный стик и геймпад могут менять оси GTA без события Win32.
 // Берём одну копию действия даже при одновременной эмуляции WASD.
@@ -34,7 +49,10 @@ bool pressed(int action) {
            CONTROLS::IS_DISABLED_CONTROL_PRESSED(0, action);
 }
 float movementAxis(int positive, int negative, int axis, int plus, int minus, bool defaults) {
-    const bool p = key(positive), n = key(negative);
+    const unsigned buttons = held.load();
+    const auto down = [buttons](int code) { return key(code) || (buttons & directionBit(code)) != 0; };
+    const bool vertical = axis == ControlMoveUpDown;
+    const bool p = down(positive), n = down(negative);
     if (p || n || !defaults) return float(p) - float(n);
     auto clean = [](float v) { return std::isfinite(v) ? std::clamp(v, -1.f, 1.f) : 0.f; };
     const float live = clean(CONTROLS::GET_CONTROL_NORMAL(0, axis));
@@ -42,9 +60,8 @@ float movementAxis(int positive, int negative, int axis, int plus, int minus, bo
     const float value = std::abs(live) > std::abs(raw) ? live : raw;
     // Вверх по оси 31 соответствует отрицательному значению.
     if (std::abs(value) > .12f) return axis == ControlMoveUpDown ? -value : value;
-    if (value != 0.f) return 0.f; // дрейф стика не превращаем в нажатие
+    // Дрейф в мёртвой зоне не должен заглушать отдельную кнопку вперёд.
     // Некоторые раскладки выдают только направленные действия 266–269.
-    const bool vertical = axis == ControlMoveUpDown;
     return float(pressed(plus) || pressed(vertical ? ControlMoveUp : ControlMoveRight)) -
            float(pressed(minus) || pressed(vertical ? ControlMoveDown : ControlMoveLeft));
 }
@@ -76,7 +93,16 @@ int poll(int handle, BOOL& hit, Vector3& point, Vector3& normal) {
 
 float flight_detail::Vec3::length() const { return std::sqrt(dot(*this)); }
 
+void FlightController::keyboard(DWORD code, WORD, BYTE, BOOL, BOOL, BOOL, BOOL up) {
+    if (code > 255) return;
+    const unsigned bit = directionBit(static_cast<int>(code));
+    if (!bit) return;
+    if (up) held.fetch_and(~bit);
+    else held.fetch_or(bit);
+}
+
 void FlightController::initialize(const FlightConfig& config) {
+    held.store(0);
     config_ = config;
     suspended_ = false;
     lastToggle_ = key(config_.toggleKey);
@@ -132,6 +158,7 @@ void FlightController::disable(State next) noexcept {
             velocity(owner_, {});
         }
     }
+    held.store(0);
     owner_ = 0;
     state_ = next;
     currentVelocity_ = targetVelocity_ = {};
@@ -475,7 +502,8 @@ void FlightController::stepSweep(float dt) {
     beginSweep(elapsed);
 }
 
-void FlightController::monitorMotion(float dt, const Input& input) {
+void FlightController::monitorMotion(FlightFrame& frame, const Input& input) {
+    const float dt = frame.dt;
     // Скорость, переданная RAGE, не доказывает, что персонаж сдвинулся.
     // Сравниваем координаты соседних кадров, исключая покачивание по Z.
     const bool drive = !wet_ && !blocked_ && !floorApproach_ && !sweptBrake_ &&
@@ -484,11 +512,14 @@ void FlightController::monitorMotion(float dt, const Input& input) {
     const Vec3 p = drive ? position(owner_) : Vec3{};
     const bool valid = drive && finite(p);
     const float distance = std::hypot(p.x-lastPosition_.x, p.y-lastPosition_.y);
+    frame.horizontal = valid && trackingMotion_ ? distance/dt : 0.f;
+    frame.motion = blocked_ ? "stop" : wet_ ? "water" : floorApproach_ ? "floor" :
+        (state_ == State::Superboost || sweptBrake_ || recovery_ > 0.f) ? "sweep" :
+        input.moving() ? "velocity" : "no-input";
     if (config_.debugFlight) {
         char line[96], format[] = "STRING";
         std::snprintf(line, sizeof(line), "F %.2f  Side %.2f  XY %.1f m/s  %s",
-            input.forward, input.side, valid && trackingMotion_ ? distance/dt : 0.f,
-            blocked_ ? "STOP" : recovery_ > 0.f ? "SWEEP" : "RAGE");
+            input.forward, input.side, frame.horizontal, frame.motion);
         UI::SET_TEXT_CENTRE(TRUE);
         UI::SET_TEXT_SCALE(0.f,.34f);
         UI::SET_TEXT_OUTLINE();
@@ -500,7 +531,8 @@ void FlightController::monitorMotion(float dt, const Input& input) {
         recovery_ = valid ? std::max(0.f,recovery_-dt) : 0.f;
         // Не применяем устаревший шаг после отпускания кнопки или смены режима.
         if (recovery_ == 0.f) cancelSweep();
-        trackingMotion_ = false;
+        trackingMotion_ = valid;
+        lastPosition_ = p;
         return;
     }
     stalled_ = valid && trackingMotion_ && distance < .2f*dt ? stalled_+dt : 0.f;
@@ -594,6 +626,8 @@ FlightFrame FlightController::update(float dt, bool aiming) {
     drainRetired();
     if (state_ == State::Landing) state_ = State::Grounded;
     Input input = sample();
+    frame.forward = input.forward;
+    frame.side = input.side;
     if (!owner_ && !input.toggleEdge) return frame;
 
     const Ped ped = PLAYER::PLAYER_PED_ID();
@@ -613,8 +647,13 @@ FlightFrame FlightController::update(float dt, bool aiming) {
     Vector3 camera = CAM::GET_GAMEPLAY_CAM_ROT(2);
     // Потеря фокуса, пауза или один неверный кадр камеры не должны
     // сбрасывать игрока с высоты. Старая капсула больше не применяется.
-    if (process != GetCurrentProcessId() || UI::IS_PAUSE_MENU_ACTIVE() ||
-        !PLAYER::IS_PLAYER_CONTROL_ON(PLAYER::PLAYER_ID()) || !finite(vec(camera))) {
+    const char* pause = process != GetCurrentProcessId() ? "focus" :
+        UI::IS_PAUSE_MENU_ACTIVE() ? "pause" :
+        !PLAYER::IS_PLAYER_CONTROL_ON(PLAYER::PLAYER_ID()) ? "control" :
+        !finite(vec(camera)) ? "camera" : nullptr;
+    if (pause) {
+        held.store(0);
+        frame.motion = pause;
         if (owner_) {
             stopAtObstacle();
             suspended_ = true;
@@ -651,6 +690,7 @@ FlightFrame FlightController::update(float dt, bool aiming) {
         frame.tookOff = state_ == State::Takeoff;
     }
     frame.player = ped;
+    frame.motion = "takeoff";
     PED::SET_PED_CAN_RAGDOLL(ped, FALSE);
     ENTITY::SET_ENTITY_HAS_GRAVITY(ped, FALSE);
     // Читаем игровое действие приседания с учётом переназначений. Саму
@@ -671,6 +711,7 @@ FlightFrame FlightController::update(float dt, bool aiming) {
     } else if (cancelDescent) {
         stopAtObstacle();
     } else if (requestDescent || manualDescent_ || CONTROLS::IS_DISABLED_CONTROL_JUST_PRESSED(0, ControlDuck)) {
+        frame.motion = "descent";
         frame.landingRequested = true;
         // По команде посадки в воде возвращаем штатное плавание без удара.
         if (wet_) disable();
@@ -699,7 +740,7 @@ FlightFrame FlightController::update(float dt, bool aiming) {
             }
         }
         steer(input, camera, frame.dt);
-        monitorMotion(frame.dt, input);
+        monitorMotion(frame, input);
         move(frame.dt);
     }
     if (owner_) {

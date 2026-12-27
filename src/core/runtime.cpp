@@ -103,6 +103,9 @@ void Runtime::update() {
     const float elapsed = GAMEPLAY::GET_FRAME_TIME();
     const float dt = std::isfinite(elapsed) ? std::clamp(elapsed,0.f,.1f) : 0.f;
     const FlightFrame frame = flight_.update(dt, heat_.aiming());
+#ifdef SUPERMAN_HEAT_TRACE
+    heat::trace::flight(frame);
+#endif
     // Включаем до обработки попаданий и ударной волны, в том числе для Blast.
     updateProtection(frame.active() || frame.state == FlightState::Landing ||
                      heat_.aiming() || heat_.phase() == heat::Phase::Burst, dt);
