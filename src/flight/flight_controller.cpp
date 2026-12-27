@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include "enums.h"
 #include "natives.h"
 
 namespace superman {
@@ -12,6 +13,7 @@ constexpr float kRad = 0.01745329251994329577f;
 constexpr float kDeg = 1.0f / kRad;
 constexpr float kEpsilon = 0.0001f;
 constexpr float kLandingHeight = 1.25f, kImpactSpeed = 8.0f;
+constexpr float kDescentSpeed = 40.0f; // м/с, только при посадке по команде
 constexpr float kSupportSpeed = 0.1f;
 constexpr float kLevels[] = {0.20f, 0.90f, 1.60f};
 constexpr float kRootHeight = 0.90f; // Приближённое расстояние от корня стандартного педа до стоп.
@@ -71,6 +73,7 @@ void FlightController::enable(Ped ped, float cameraYaw) {
     yaw_ = ENTITY::GET_ENTITY_ROTATION(ped, 2).z;
     pitch_ = roll_ = bob_ = timer_ = 0.0f;
     primed_ = blocked_ = releaseBrake_ = sweptBrake_ = floorApproach_ = false;
+    manualDescent_ = false;
     currentVelocity_ = {};
     if (state_ == State::Takeoff) currentVelocity_.z = config_.takeoffImpulse;
     currentSpeed_ = currentVelocity_.length();
@@ -93,6 +96,7 @@ void FlightController::disable(State next) noexcept {
     currentVelocity_ = targetVelocity_ = {};
     pitch_ = roll_ = currentSpeed_ = 0.0f;
     primed_ = releaseBrake_ = sweptBrake_ = floorApproach_ = blocked_ = false;
+    manualDescent_ = false;
 }
 
 void FlightController::shutdown() noexcept {
@@ -107,9 +111,39 @@ void FlightController::stopAtObstacle() {
     currentSpeed_ = 0.0f;
     velocity(owner_, {});
     primed_ = releaseBrake_ = sweptBrake_ = floorApproach_ = false;
+    manualDescent_ = false;
     // Без блокировки удерживаемые W+Shift немедленно вернули бы Boost в стену.
     blocked_ = true;
     state_ = State::Hover;
+}
+
+void FlightController::descendToLand(float dt) {
+    if (!manualDescent_) {
+        // Перехватываем полёт до обработки отпускания W/Shift. Запоздалый
+        // ответ капсулы Superboost больше не должен сдвинуть педа вперёд.
+        cancelSweep();
+        primed_ = blocked_ = releaseBrake_ = sweptBrake_ = floorApproach_ = false;
+        manualDescent_ = true;
+        state_ = State::Braking; // Вертикальная поза, гравитация пока выключена.
+        targetVelocity_ = {};
+    }
+    const float height = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(owner_);
+    if (!std::isfinite(height) || height < 0.0f ||
+        ENTITY::IS_ENTITY_WAITING_FOR_WORLD_COLLISION(owner_) ||
+        !ENTITY::HAS_COLLISION_LOADED_AROUND_ENTITY(owner_)) {
+        // Если высота недостоверна, зависаем без ударной волны.
+        stopAtObstacle();
+        return;
+    }
+    if (height <= kLandingHeight) {
+        disable(State::Landing);
+        return;
+    }
+    // Спускаемся средствами физики RAGE. Ограничиваем путь за кадр остатком
+    // высоты до отметки 1 м, чтобы при низком FPS не уйти под поверхность.
+    currentSpeed_ = std::min(kDescentSpeed, (height - 1.0f) / std::max(dt, 0.05f));
+    currentVelocity_ = {0.0f, 0.0f, -currentSpeed_};
+    velocity(owner_, currentVelocity_);
 }
 
 void FlightController::selectState(const Input& input, FlightFrame& frame) {
@@ -432,9 +466,14 @@ FlightFrame FlightController::update(float dt) {
     frame.player = ped;
     PED::SET_PED_CAN_RAGDOLL(ped, FALSE);
     ENTITY::SET_ENTITY_HAS_GRAVITY(ped, FALSE);
+    // Читаем игровое действие приседания с учётом переназначений. Саму
+    // задачу приседания блокируем только пока управляем персонажем в полёте.
+    CONTROLS::DISABLE_CONTROL_ACTION(0, ControlDuck, TRUE);
     if (started) {
         // Включение в прыжке даёт ровно нулевую Vz до начала следующего тика.
         velocity(ped, currentVelocity_);
+    } else if (manualDescent_ || CONTROLS::IS_DISABLED_CONTROL_JUST_PRESSED(0, ControlDuck)) {
+        descendToLand(frame.dt);
     } else if (state_ == State::Takeoff) {
         timer_ += frame.dt;
         if (timer_ + 1.0e-6f >= config_.takeoffDuration) {

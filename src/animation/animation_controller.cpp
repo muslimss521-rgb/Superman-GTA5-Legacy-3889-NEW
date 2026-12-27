@@ -62,7 +62,8 @@ void AnimationController::suppressFall() {
         current_ = -1;
     }
     conflict_ = falling;
-    constexpr int controls[] = {144, 145, 21, 22, 36, 44, 140, 141, 142};
+    // ControlDuck (36) уже заблокирован и обработан в FlightController.
+    constexpr int controls[] = {144, 145, 21, 22, 44, 140, 141, 142};
     for (int id : controls) CONTROLS::DISABLE_CONTROL_ACTION(0, id, TRUE);
     WEAPON::REMOVE_WEAPON_FROM_PED(owner_, kParachute);
     PED::SET_PED_COMPONENT_VARIATION(owner_, 5, 0, 0, 0);

@@ -77,11 +77,13 @@ private:
     std::array<int, 12> retired_{};
     float floorTime_ = 0.0f;
     bool floorApproach_ = false;
+    bool manualDescent_ = false;
 
     Input sample();
     void enable(Ped ped, float cameraYaw);
     void disable(FlightState next = FlightState::Grounded) noexcept;
     void stopAtObstacle();
+    void descendToLand(float dt);
     void selectState(const Input& input, FlightFrame& frame);
     void steer(const Input& input, const Vector3& camera, float dt);
     void orient(const Input& input, const Vector3& camera, float dt);

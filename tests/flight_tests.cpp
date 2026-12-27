@@ -31,6 +31,7 @@ struct Fake {
     bool keys[256]{};
     bool air = true, gravity = true, ragdoll = true, focus = true, dead = false;
     bool vehicle = false, control = true, collision = true, invalid = false;
+    bool duckEdge = false, duckBlocked = false;
     bool superReady = true, core = true, activated = false, playing = false, shaking = false;
     int player = 1, chute = -1, clears = 0, moves = 0, starts = 0, plays = 0, stops = 0;
     int freezeCalls = 0, disabled = 0, flags = 0, dust = 0, flashes = 0, booms = 0;
@@ -129,7 +130,13 @@ PUINT64 nativeCall() {
     case 0x79CFD9827CC979B6ULL: /* GET_PED_PARACHUTE_STATE */ return ret(sim.chute);
     case 0xAAA34F8A7CB32098ULL: /* CLEAR_PED_TASKS_IMMEDIATELY */
         ++sim.clears; sim.playing = false; sim.velocity = {}; break;
-    case 0xFE99B66D079CF6BCULL: /* DISABLE_CONTROL_ACTION */ ++sim.disabled; break;
+    case 0xFE99B66D079CF6BCULL: /* DISABLE_CONTROL_ACTION */
+        if (num(0) == 0 && num(1) == 36) sim.duckBlocked = num(2) != 0;
+        ++sim.disabled;
+        break;
+    case 0x91AEF906BCA88877ULL: /* IS_DISABLED_CONTROL_JUST_PRESSED */
+        CHECK(num(0) == 0 && num(1) == 36 && sim.duckBlocked);
+        return ret(int(sim.duckEdge));
     case 0xD031A9162D01088CULL: /* HAS_ANIM_DICT_LOADED */ return ret(int(str(0) != "gtaxdev@superboost_anim" || sim.superReady));
     case 0x1F0B79228E461EC9ULL: /* IS_ENTITY_PLAYING_ANIM */ return ret(int(sim.playing));
     case 0xEA47FE3719165B94ULL: /* TASK_PLAY_ANIM */
@@ -178,7 +185,9 @@ struct Scenario {
     }
     FlightFrame tick(float dt = 0.02f) {
         sim.ms += static_cast<DWORD>(std::lround(1000 * dt));
+        sim.duckBlocked = false;
         frame = flight.update(dt);
+        sim.duckEdge = false;
         return frame;
     }
     void start() {
@@ -391,6 +400,91 @@ void collisionTest() {
     CHECK(invalid.tick().state == S::Hover && !invalid.frame.sonicBoom && sim.moves == 0);
 }
 
+void manualLandingTest() {
+    Scenario ground;
+    sim.duckEdge = true;
+    CHECK(ground.tick().state == S::Grounded && !sim.duckBlocked && sim.gravity);
+
+    // Одного нажатия достаточно. Имитируем интегрирование скорости двигателем.
+    for (int fps : {10, 30, 60, 144}) {
+        Scenario s;
+        s.start();
+        sim.duckEdge = true;
+        const float dt = 1.0f / fps;
+        for (int i = 0; i < fps * 3; ++i) {
+            if (s.tick(dt).state == S::Landing) break;
+            CHECK(s.frame.state == S::Braking && !sim.gravity && !sim.ragdoll);
+            CHECK(sim.velocity.z < 0 && sim.velocity.z >= -40.0f && sim.moves == 0);
+            sim.height += sim.velocity.z * dt;
+            CHECK(sim.height >= 0.999f);
+        }
+        CHECK(s.frame.state == S::Landing && sim.height <= 1.25f);
+        CHECK(sim.gravity && sim.ragdoll && sim.velocity.z == 0);
+        CHECK(s.tick().state == S::Grounded && !sim.duckBlocked);
+    }
+
+    for (int phase = 0; phase < 4; ++phase) {
+        Scenario s;
+        if (phase == 0) { sim.air = false; s.start(); }
+        if (phase == 1) s.boost();
+        if (phase == 2) { s.boost(); sim.keys['W'] = false; s.tick(); }
+        if (phase == 3) {
+            s.super();
+            sim.rays[0].status = 1;
+            // Посадка должна иметь приоритет над отключением при отпускании Shift.
+            sim.keys[VK_SHIFT] = false;
+        }
+        sim.duckEdge = true;
+        CHECK(s.tick().state == S::Braking && sim.velocity.z < 0);
+        CHECK(sim.velocity.x == 0 && sim.velocity.y == 0 && sim.moves == 0);
+        if (phase == 3) sim.rays[0].status = 2;
+        CHECK(s.tick().state == S::Braking && sim.moves == 0);
+        sim.height = 1.25f;
+        CHECK(s.tick().state == S::Landing && sim.moves == 0 && !s.frame.sonicBoom);
+        CHECK(sim.rotation.x == 0 && sim.rotation.y == 0 && sim.gravity);
+    }
+
+    Scenario interrupted;
+    interrupted.start();
+    sim.duckEdge = true;
+    interrupted.tick();
+    sim.keys['H'] = true;
+    CHECK(interrupted.tick().state == S::Grounded && sim.gravity);
+    sim.keys['H'] = false;
+    interrupted.tick();
+    interrupted.start();
+    CHECK(interrupted.tick().state == S::Hover);
+
+    for (int fault = 0; fault < 3; ++fault) {
+        Scenario s;
+        s.start();
+        sim.duckEdge = true;
+        if (fault == 0) sim.height = NAN;
+        if (fault == 1) sim.height = -1;
+        if (fault == 2) { sim.height = 0; sim.collision = false; }
+        CHECK(s.tick().state == S::Hover && sim.velocity.z == 0 && !sim.gravity);
+    }
+
+    // Проверяем всю цепочку до эффектов. Волна должна сработать ровно один раз.
+    sim = Fake{};
+    Runtime runtime;
+    runtime.initialize(&sim);
+    sim.keys['H'] = true;
+    runtime.update();
+    CHECK(sim.disabled == 9);
+    sim.keys['H'] = false;
+    sim.duckEdge = true;
+    runtime.update();
+    CHECK(sim.velocity.z < 0 && sim.pushed.empty() && sim.dust == 0);
+    sim.duckEdge = false;
+    sim.height = 1.1f;
+    runtime.update();
+    runtime.update();
+    CHECK(sim.dust == 1 && sim.pushed == std::vector<int>({2, 3, 4}));
+    CHECK(sim.gravity && !sim.playing);
+    runtime.shutdown();
+}
+
 void animationTest() {
     sim = Fake{};
     AnimationController anim;
@@ -401,7 +495,7 @@ void animationTest() {
     anim.update(frame);
     frame.state = S::Hover;
     anim.update(frame);
-    CHECK(sim.plays == 1 && sim.clears == 1 && sim.velocity.z == 11 && sim.disabled == 18);
+    CHECK(sim.plays == 1 && sim.clears == 1 && sim.velocity.z == 11 && sim.disabled == 16);
     sim.chute = -1;
     frame.state = S::Boost;
     anim.update(frame);
@@ -494,8 +588,9 @@ int main() {
     ratesTest();
     inputTest();
     collisionTest();
+    manualLandingTest();
     animationTest();
     effectsTest();
     runtimeTest();
-    std::printf("PASS: 8 groups, %d checks\n", checks);
+    std::printf("PASS: 9 groups, %d checks\n", checks);
 }
