@@ -63,3 +63,27 @@ if(FLIGHT_HOST_TESTS)
     add_test(NAME flight COMMAND flight_tests)
     add_test(NAME heat_vision COMMAND flight_tests heat)
 endif()
+
+# Alternate install profile. The user's external ASI is never linked or committed.
+if(WIN32 AND MSVC)
+    add_library(SkywardPose SHARED EXCLUDE_FROM_ALL src/full/pose.cpp)
+    configure_flight(SkywardPose)
+    target_link_libraries(SkywardPose PRIVATE "${SCRIPHOOKV_SDK_DIR}/lib/ScriptHookV.lib")
+    set_target_properties(SkywardPose PROPERTIES PREFIX "" SUFFIX ".asi")
+    set(FULL_ENGINE "" CACHE FILEPATH "User-supplied Superman.asi beside its original INI")
+    if(FULL_ENGINE)
+        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+        add_custom_target(FullProfile
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/full_profile.py"
+                    "${FULL_ENGINE}" "$<TARGET_FILE:SkywardPose>"
+                    "${CMAKE_CURRENT_BINARY_DIR}/FullProfile"
+            DEPENDS SkywardPose VERBATIM)
+    endif()
+endif()
+
+if(FLIGHT_HOST_TESTS)
+    add_executable(pose_tests tests/full/pose_test.cpp)
+    target_compile_features(pose_tests PRIVATE cxx_std_17)
+    target_include_directories(pose_tests PRIVATE tests/full src)
+    add_test(NAME full_pose COMMAND pose_tests)
+endif()

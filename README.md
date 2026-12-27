@@ -1,5 +1,7 @@
 # Полёт и Heat Vision для GTA V Legacy x64
 
+[Полный профиль с пятью лазерами и анимациями gtaxdev](docs/FULL_RU.md) собирается отдельной целью FullProfile с предоставленным пользователем ASI.
+
 Нативный модуль C++17 для классического ScriptHookV. Проект основан на [исходниках репозитория №4](https://github.com/muslimss521-rgb/Superman-GTA5-Legacy-3889-NEW/tree/1feb8dbad2da91a344adbe8be5c6a5418df0d305). Один Superman.asi объединяет полёт и три режима Heat Vision для сюжетной игры. .NET и ScriptHookVDotNet не нужны.
 
 ## Сборка в Windows
