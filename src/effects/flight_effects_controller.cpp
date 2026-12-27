@@ -85,7 +85,18 @@ void FlightEffectsController::updateFov(const FlightFrame& frame, float ratio) {
         if (camera_) releaseCamera();
         return;
     }
-    const float target = frame.fast() ? config_.fovGain * ratio : 0.0f;
+    float target = frame.fast() ? config_.fovGain * ratio : 0.0f;
+    // Когда штатная камера упирается в склон, расширяем угол обзора.
+    // Сохраняем её безопасную позицию, чтобы не заглядывать через стены.
+    const bool slow = frame.state == FlightState::Hover || frame.state == FlightState::Braking;
+    if (slow && frame.player && CAM::GET_FOLLOW_PED_CAM_VIEW_MODE() != 4 &&
+        (camera_ || CAM::IS_FOLLOW_PED_CAM_ACTIVE())) {
+        const auto pos = ENTITY::GET_ENTITY_COORDS(frame.player,TRUE);
+        const auto eye = CAM::GET_GAMEPLAY_CAM_COORD();
+        const float gap = flight_detail::Vec3{pos.x-eye.x,pos.y-eye.y,pos.z+.45f-eye.z}.length();
+        if (std::isfinite(gap) && gap > .1f)
+            target = std::min(config_.fovGain,12.f)*std::clamp((1.85f-gap)/.85f,0.f,1.f);
+    }
     fovOffset_ += (target - fovOffset_) * (1.0f - std::exp(-6.0f * frame.dt));
     if (target == 0.0f && fovOffset_ < 0.05f) {
         releaseCamera();
@@ -123,7 +134,7 @@ void FlightEffectsController::updateFov(const FlightFrame& frame, float ratio) {
     const float distance = delta.length();
     // При нормальном следовании оставляем штатные отступы камеры у стен.
     // При отставании или обгоне ограничиваем продольную и поперечную ошибку.
-    if (distance > 5.5f || (distance > 1.5f && (depth < .5f || side.length() > 1.4f))) {
+    if (frame.fast() && (distance > 5.5f || (distance > 1.5f && (depth < .5f || side.length() > 1.4f)))) {
         const Vec3 corrected = anchor-axis*std::clamp(depth,2.4f,5.25f) -
             side*(.85f/std::max(.85f,side.length()));
         p.x = corrected.x;

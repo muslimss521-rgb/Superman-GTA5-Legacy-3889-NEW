@@ -2,8 +2,73 @@
 #include "config/ini.h"
 #include "lasers/heat_natives.h"
 #include <utility>
+#include <array>
+#include <algorithm>
+#include <cmath>
+#include "natives.h"
 
 namespace superman {
+namespace {
+using Proofs = std::array<BOOL,8>;
+bool readProofs(Ped ped, Proofs& p) {
+    // GET_ENTITY_PROOFS отсутствует в заголовке SDK 2016 года.
+    return invoke<BOOL>(0xBE8CD9BE829BBEBFULL,ped,&p[0],&p[1],&p[2],&p[3],
+                        &p[4],&p[5],&p[6],&p[7]) != FALSE;
+}
+void writeProofs(Ped ped, const Proofs& p) {
+    ENTITY::SET_ENTITY_PROOFS(ped,p[0],p[1],p[2],p[3],p[4],p[5],p[6],p[7]);
+}
+}
+
+void Runtime::releaseProtection() noexcept {
+    Proofs p{};
+    const bool same = protectedPed_ && ENTITY::DOES_ENTITY_EXIST(protectedPed_) &&
+        ENTITY::GET_ENTITY_MODEL(protectedPed_) == protectedModel_;
+    if (same && changedBlast_) PED::SET_PED_CONFIG_FLAG(protectedPed_,108,FALSE);
+    changedBlast_ = false;
+    if (same && added_ && readProofs(protectedPed_,p)) {
+        for (unsigned i=0; i<4; ++i) if (added_ & (1u<<i)) p[i] = FALSE;
+        writeProofs(protectedPed_,p);
+    }
+    protectedPed_ = 0;
+    remaining_ = 0;
+    added_ = 0;
+}
+
+void Runtime::updateProtection(bool active, float dt) {
+    if ((!protectionMask_ && !suppressBlast_) || (!active && !protectedPed_)) return;
+    const Ped ped = PLAYER::PLAYER_PED_ID();
+    if (!ped || !ENTITY::DOES_ENTITY_EXIST(ped) || ENTITY::IS_ENTITY_DEAD(ped) ||
+        CUTSCENE::IS_CUTSCENE_ACTIVE() || STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() ||
+        PED::IS_PED_IN_ANY_VEHICLE(ped,TRUE)) {
+        releaseProtection();
+        return;
+    }
+    const Hash model = ENTITY::GET_ENTITY_MODEL(ped);
+    if (protectedPed_ && (protectedPed_ != ped || protectedModel_ != model)) releaseProtection();
+    if (active) remaining_ = grace_;
+    else {
+        remaining_ -= dt;
+        if (!protectedPed_ || remaining_ <= 0.f) { releaseProtection(); return; }
+    }
+    protectedPed_ = ped;
+    protectedModel_ = model;
+    // 108 блокирует реакцию ragdoll именно на взрыв, включая атаку пешком.
+    if (suppressBlast_ && !PED::GET_PED_CONFIG_FLAG(ped,108,TRUE)) {
+        PED::SET_PED_CONFIG_FLAG(ped,108,TRUE);
+        changedBlast_ = true;
+    }
+    Proofs p{};
+    if (!protectionMask_ || !readProofs(ped,p)) return; // Не затираем неизвестные флаги.
+    bool changed = false;
+    for (unsigned i=0; i<4; ++i) if ((protectionMask_ & (1u<<i)) && !p[i]) {
+        p[i] = TRUE;
+        added_ |= 1u<<i;
+        changed = true;
+    }
+    if (changed) writeProofs(ped,p);
+}
+
 void Runtime::initialize(HMODULE module) {
     if (initialized_) return;
     const auto path = ini::iniPath(module);
@@ -15,6 +80,15 @@ void Runtime::initialize(HMODULE module) {
     if (vision.enabled && ini::Section(path,L"HeatVision").flag(L"TraceNatives",true))
         heat::trace::openLog(path);
 #endif
+    const ini::Section protection(path,L"Protection");
+    const bool protect = protection.flag(L"Enabled",true);
+    suppressBlast_ = protect && protection.flag(L"ExplosionRagdoll",true);
+    protectionMask_ = protect ?
+        (protection.flag(L"Bullets",false) ? 1u : 0u) |
+        (protection.flag(L"Fire",true) ? 2u : 0u) |
+        (protection.flag(L"Explosion",true) ? 4u : 0u) |
+        (protection.flag(L"Collision",true) ? 8u : 0u) : 0u;
+    grace_ = protection.number(L"GraceSeconds",2.f,0.f,10.f);
     flight_.initialize(config);
     animation_.initialize(config);
     effects_.initialize(config,module);
@@ -26,7 +100,12 @@ void Runtime::update() {
     if (!initialized_) return;
     // Только контроллер полёта меняет автомат. Все потребители видят один и тот же
     // кадр, включая результаты коллизий, Landing и одноразовый переход на сверхзвук.
-    const FlightFrame frame = flight_.update(GAMEPLAY::GET_FRAME_TIME(), heat_.aiming());
+    const float elapsed = GAMEPLAY::GET_FRAME_TIME();
+    const float dt = std::isfinite(elapsed) ? std::clamp(elapsed,0.f,.1f) : 0.f;
+    const FlightFrame frame = flight_.update(dt, heat_.aiming());
+    // Включаем до обработки попаданий и ударной волны, в том числе для Blast.
+    updateProtection(frame.active() || frame.state == FlightState::Landing ||
+                     heat_.aiming() || heat_.phase() == heat::Phase::Burst, dt);
     animation_.update(frame);
     effects_.update(frame);
     heat_.update(frame);
@@ -34,6 +113,7 @@ void Runtime::update() {
 
 void Runtime::shutdown() noexcept {
     if (!initialized_) return;
+    releaseProtection();
     heat_.shutdown();
     effects_.shutdown();
     animation_.shutdown();

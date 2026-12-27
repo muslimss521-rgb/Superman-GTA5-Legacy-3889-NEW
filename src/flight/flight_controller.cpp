@@ -278,7 +278,8 @@ void FlightController::orient(const Input& input, const Vector3& camera, float d
                        input.side * (hover ? 18.f * scale : 8.f);
     const float rollGoal = neutral ? 0.0f : std::clamp(bank, -maxRoll, maxRoll);
     const float horizontal = std::hypot(currentVelocity_.x, currentVelocity_.y);
-    const bool faceCamera = aiming && state_ == State::Hover;
+    const bool faceCamera = follow || (aiming && (state_ == State::Hover ||
+        (state_ == State::Braking && !manualDescent_)));
     // В парении камера свободно обходит персонажа. Боковое движение и
     // задний ход не разворачивают скелет. При атаке оставляем наведение.
     float yawGoal = yaw_;
@@ -290,8 +291,8 @@ void FlightController::orient(const Input& input, const Vector3& camera, float d
     roll_ += (rollGoal - roll_) * response(5.5f, dt);
     // Стрейф и задний ход задают перенос и наклон. Курс берём только
     // из камеры, даже если инерция ещё уносит педа в другую сторону.
-    yaw_ = follow ? wrap(camera.z) :
-        wrap(yaw_ + wrap(yawGoal - yaw_) * response(faceCamera ? 9.f : config_.turnRate, dt));
+    const float rate = faceCamera ? (aiming ? 20.f : 12.f) : config_.turnRate;
+    yaw_ = wrap(yaw_ + wrap(yawGoal - yaw_) * response(rate, dt));
     ENTITY::SET_ENTITY_ROTATION(owner_, pitch_, roll_, yaw_, 2, TRUE);
 }
 
@@ -480,6 +481,23 @@ void FlightController::move(float dt) {
         }
         applied.z = std::max(applied.z, -std::max(2.f,(h-1.f)/.12f));
     }
+    if ((state_ == State::Hover || state_ == State::Braking) && !blocked_) {
+        // При контакте гасим только составляющую внутрь препятствия.
+        // Вдоль борта автомобиля можно проскользнуть и сразу отлететь назад.
+        if (ENTITY::HAS_ENTITY_COLLIDED_WITH_ANYTHING(owner_)) {
+            const Vec3 n = vec(ENTITY::GET_COLLISION_NORMAL_OF_LAST_HIT_FOR_ENTITY(owner_));
+            const float norm2 = n.dot(n);
+            if (finite(n) && norm2 > .25f && norm2 < 2.f && applied.dot(n) < 0.f) {
+                applied = applied - n * (applied.dot(n)/norm2);
+                currentVelocity_ = currentVelocity_ - n * (std::min(0.f,currentVelocity_.dot(n))/norm2);
+                currentSpeed_ = currentVelocity_.length();
+            }
+        }
+        // Поддерживаем зазор под стопами, не перехватывая ручную посадку.
+        const float h = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(owner_);
+        if (h >= 0.f && h < 1.65f && ENTITY::HAS_COLLISION_LOADED_AROUND_ENTITY(owner_))
+            applied.z = std::max(applied.z, std::clamp((1.45f-h)*6.f,-1.f,2.5f));
+    }
     velocity(owner_, applied);
 }
 
@@ -589,18 +607,20 @@ FlightFrame FlightController::update(float dt, bool aiming) {
             CAM::IS_GAMEPLAY_CAM_RENDERING() && CAM::IS_FOLLOW_PED_CAM_ACTIVE() &&
             CAM::GET_FOLLOW_PED_CAM_VIEW_MODE() != 4;
         if (trackingView_ && std::abs(CONTROLS::GET_CONTROL_NORMAL(0, ControlLookLeftRight)) < kEpsilon) {
-            if (wasTracking) camera.z = previousYaw_;
-            correctHeading = true;
+            if (wasTracking && std::abs(wrap(camera.z - previousYaw_)) > .05f) {
+                camera.z = previousYaw_;
+                correctHeading = true;
+            }
         }
         steer(input, camera, frame.dt);
         move(frame.dt);
     }
     if (owner_) {
         orient(input, camera, frame.dt, aiming);
-        // Нулевой относительный угол после поворота педа восстанавливает
-        // мировой азимут камеры. Вертикальный обзор не трогаем.
+        // Компенсируем только самопроизвольное смещение, сохраняя разницу
+        // между мировым курсом камеры и ещё доворачивающимся корпусом.
         if (correctHeading && state_ == State::Hover && !blocked_)
-            CAM::SET_GAMEPLAY_CAM_RELATIVE_HEADING(0.f);
+            CAM::SET_GAMEPLAY_CAM_RELATIVE_HEADING(wrap(camera.z-yaw_));
     }
     frame.landingRequested = frame.landingRequested || manualDescent_ || floorApproach_ || state_ == State::Landing;
     frame.state = state_;

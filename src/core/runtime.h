@@ -11,6 +11,14 @@ public:
     void update();
     void shutdown() noexcept;
 private:
+    // Меняем только запрошенные типы защиты и возвращаем исходные биты педа.
+    Ped protectedPed_ = 0;
+    Hash protectedModel_ = 0;
+    bool suppressBlast_ = true, changedBlast_ = false;
+    unsigned protectionMask_ = 0, added_ = 0;
+    float grace_ = 2.f, remaining_ = 0.f;
+    void updateProtection(bool active, float dt);
+    void releaseProtection() noexcept;
     bool initialized_ = false;
     HeatVisionController heat_;
     FlightController flight_;

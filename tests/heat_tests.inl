@@ -102,6 +102,8 @@ void heatTimingTest() {
     hv.target = 2;
     t.run(102);
     CHECK(near(hv.engine[2],240,1));
+    CHECK(hv.endpoints.size() >= 2);
+    CHECK(std::abs(hv.endpoints.back().x-hv.endpoints[hv.endpoints.size()-2].x) > .035f);
     hv.target = 20;
     t.run(27);
     CHECK(near(hv.engine[20],60,1) && !hv.explosions);

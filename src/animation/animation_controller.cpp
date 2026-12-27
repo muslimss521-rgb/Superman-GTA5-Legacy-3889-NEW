@@ -130,7 +130,9 @@ void AnimationController::update(const FlightFrame& frame) {
     }
     if (owner_ && owner_ != frame.player) shutdown();
     if (!owner_) acquire(frame.player);
+    // Штатная постановка стоп на асфальт поджимает колени в низком Hover.
     suppressFall(frame.dt);
+    PED::SET_PED_CAN_LEG_IK(owner_, FALSE);
 
     // Запрашиваем все три словаря заранее. Никогда не блокируем игровой поток
     // ожиданием YCD: незарегистрированный DLC не должен подвесить игру.
@@ -157,6 +159,7 @@ void AnimationController::shutdown() noexcept {
     if (!owner_) return;
     if (ENTITY::DOES_ENTITY_EXIST(owner_) && ENTITY::GET_ENTITY_MODEL(owner_) == model_) {
         stop(owner_, current_);
+        PED::SET_PED_CAN_LEG_IK(owner_, TRUE);
         PED::SET_PED_CONFIG_FLAG(owner_, 362, flag362_);
         PED::SET_PED_CONFIG_FLAG(owner_, 363, flag363_);
         PED::SET_PED_RESET_FLAG(owner_, 217, FALSE);

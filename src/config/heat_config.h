@@ -28,7 +28,7 @@ struct Config {
     float scale = 1, age = .12f;
     Mode mode = Mode::Laser;
     struct Laser {
-        float range = 180, warmup = .07f, fade = .1f, width = .01f, tick = .05f;
+        float range = 180, warmup = .07f, fade = .1f, width = .014f, tick = .05f;
         float start = 180, peak = 360, heat = .75f, engine = 240;
         bool ignite = true, explode = false;
         float fireAfter = .45f, explodeAfter = 2.5f;
@@ -49,7 +49,7 @@ struct Config {
     } blast;
     struct FX {
         Color core{255,242,212}, shell{255,44,12}, halo{255,8,2};
-        int coreAlpha = 255, shellAlpha = 185, haloAlpha = 52;
+        int coreAlpha = 255, shellAlpha = 185, haloAlpha = 64;
         float shellWidth = 2.2f, haloWidth = 4.5f, hz = 9, pulse = .035f;
         float eyeRange = 1.2f, eyeLight = 2, hitRange = 3, hitLight = 6;
         std::string asset = "core", sparks = "ent_brk_sparking_wires";

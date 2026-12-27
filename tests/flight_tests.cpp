@@ -40,6 +40,9 @@ struct Fake {
     int takeoffDust = 0, audioStarts = 0, windStarts = 0;
     std::string shakeName;
     Vector3 scripted{};
+    std::array<BOOL,8> proofs{};
+    bool blastGuard = false, proofRead = true, legIK = true, contact = false;
+    int proofWrites = 0;
     float camLag = 0, lookX = 0;
     int headingWrites = 0, viewMode = 1;
     int bag = 0;
@@ -143,12 +146,28 @@ PUINT64 nativeCall() {
     case 0x1DD55701034110E5ULL: /* GET_ENTITY_HEIGHT_ABOVE_GROUND */ return ret(sim.height);
     case 0x15C40837039FFAF7ULL: /* GET_FRAME_TIME */ return ret(0.016f);
     case 0x9CD27B0045628463ULL: /* GET_GAME_TIMER */ return ret(sim.ms);
+    case 0x7EE53118C892B513ULL: return ret(int(num(1)==108 && sim.blastGuard));
+    case 0x1913FE4CBF41C463ULL:
+        if (num(1)==108) sim.blastGuard = num(2) != 0;
+        break;
+    case 0x73518ECE2485412BULL: sim.legIK = num(1) != 0; break;
+    case 0x8BAD02F0368D9E14ULL: return ret(int(sim.contact));
+    case 0xE465D4AB7CA6AE72ULL: return ret(xyz(-1,0,0));
+    case 0xBE8CD9BE829BBEBFULL:
+        CHECK(nArgs == 9);
+        for (int i=0;i<8;++i) *arg<BOOL*>(i+1) = sim.proofs[i];
+        return ret(int(sim.proofRead));
+    case 0xFAEE099C6F890BB8ULL:
+        CHECK(nArgs == 9);
+        ++sim.proofWrites;
+        for (int i=0;i<8;++i) sim.proofs[i] = num(i+1);
+        break;
     case 0xC6D3D26810C8E0F9ULL: return ret(1);
     case 0x8D4D46230B2C353AULL: return ret(sim.viewMode);
     case 0xEC3C9B8D5327B563ULL: return ret(sim.lookX);
     case 0xB4EC2312F4E5B1F1ULL:
-        CHECK(f(0) == 0.f);
-        sim.cameraRot.z = sim.rotation.z;
+        CHECK(std::isfinite(f(0)));
+        sim.cameraRot.z = std::remainder(sim.rotation.z+f(0),360.f);
         ++sim.headingWrites;
         break;
     case 0x837765A25378F0BBULL: /* GET_GAMEPLAY_CAM_ROT */ CHECK(num(0) == 2); return ret(sim.cameraRot);
@@ -719,7 +738,9 @@ void hoverViewTest() {
             for (int i=0; i<fps*2; ++i) {
                 if (i) sim.cameraRot.z = 92; // имитация автоповорота
                 CHECK(s.tick(1.f/fps).state == S::Hover);
-                CHECK(near(sim.cameraRot.z,90.f) && near(sim.rotation.z,90.f));
+                CHECK(near(sim.cameraRot.z,90.f));
+                if (!i) CHECK(sim.rotation.z > 0 && sim.rotation.z < 45);
+                if (i > fps) CHECK(near(sim.rotation.z,90.f,.01f));
             }
             if (key == 'S') CHECK(near(sim.rotation.x,16.f,.01f) && sim.velocity.x > 9.9f);
             else {
@@ -731,14 +752,17 @@ void hoverViewTest() {
             for (float angle : {179.f,-179.f,53.f}) {
                 sim.cameraRot.z = angle;
                 s.tick(1.f/fps);
-                CHECK(near(sim.rotation.z,angle) && sim.headingWrites == writes);
+                CHECK(near(sim.cameraRot.z,angle) && sim.headingWrites == writes);
             }
+            for (int i=0;i<fps;++i) s.tick(1.f/fps);
+            CHECK(near(sim.rotation.z,53.f,.01f));
+            const float finalYaw = sim.rotation.z;
             sim.lookX = 0;
             sim.keys[key] = false;
             sim.cameraRot.z = -20;
             for (int i=0; i<fps*2; ++i) s.tick(1.f/fps);
             CHECK(near(sim.rotation.x,0.f,.01f) && near(sim.rotation.y,0.f,.01f));
-            CHECK(near(sim.rotation.z,53.f) && sim.headingWrites == writes);
+            CHECK(near(sim.rotation.z,finalYaw) && sim.headingWrites == writes);
         }
     }
     Scenario diagonal;
@@ -945,6 +969,61 @@ void effectsTest() {
     fx.shutdown();
 }
 
+void protectionTest() {
+    for (int mode : {0,1,2,3}) {
+        sim = Fake{};
+        Runtime runtime;
+        sim.values[L"HeatVision.Enabled"] = L"false";
+        if (mode == 1) sim.values[L"Protection.Enabled"] = L"false";
+        if (mode == 2) sim.proofRead = false;
+        if (mode == 3) sim.values[L"Protection.Explosion"] = L"false";
+        sim.proofs[1] = sim.proofs[6] = TRUE;
+        const auto initial = sim.proofs;
+        runtime.initialize(&sim);
+        sim.keys['H'] = true;
+        runtime.update();
+        CHECK(!sim.legIK && sim.blastGuard == (mode != 1));
+        if (mode == 0 || mode == 3) {
+            CHECK(sim.proofs[2] == (mode == 0) && sim.proofs[3] && !sim.proofs[0]);
+            CHECK(sim.proofs[1] && sim.proofs[6] && sim.proofWrites == 1);
+        } else CHECK(sim.proofs == initial && !sim.proofWrites);
+        sim.keys['H'] = false;
+        sim.height = 1.f;
+        sim.duckEdge = true;
+        runtime.update();
+        sim.duckEdge = false;
+        CHECK(sim.legIK);
+        if (!mode) {
+            CHECK(sim.proofs[2]);
+            for (int i=0;i<130;++i) runtime.update();
+            CHECK(sim.proofs == initial);
+        }
+        runtime.shutdown();
+        CHECK(sim.proofs == initial && !sim.blastGuard);
+    }
+    sim = Fake{};
+    FlightEffectsController camera;
+    camera.initialize({});
+    sim.camLag = -1.f;
+    FlightFrame hover{1,S::Hover,0,.02f};
+    camera.update(hover);
+    CHECK(sim.camera && sim.fov > 60 && sim.fov < 72 && near(sim.scripted.y,-1.f));
+    sim.camLag = 0;
+    for (int i=0; i<70; ++i) camera.update(hover);
+    CHECK(!sim.camera);
+    camera.shutdown();
+    Scenario s;
+    s.start();
+    sim.height = 1.f;
+    sim.contact = true;
+    sim.keys['W'] = sim.keys['D'] = true;
+    s.tick();
+    CHECK(sim.velocity.z > 0 && sim.velocity.x == 0 && sim.velocity.y > 0);
+    sim.keys['D'] = false;
+    sim.keys['A'] = true;
+    s.tick();
+    CHECK(sim.velocity.x < 0);
+}
 void runtimeTest() {
     sim = Fake{};
     sim.air = false;
@@ -996,6 +1075,7 @@ int main(int argc, char** argv) {
     animationTest();
     silentStartTest();
     effectsTest();
+    protectionTest();
     runtimeTest();
-    std::printf("PASS: 13 groups, %d checks\n", checks);
+    std::printf("PASS: 14 groups, %d checks\n", checks);
 }

@@ -145,8 +145,15 @@ void HeatVisionController::trace(const Face& face, Vec3 point, float range) {
     r.intended = aim_.a.target;
     r.origin = face.center();
     if ((point-r.origin).dot(r.direction) <= 0) return;
+    // На кузове сохраняем часть межглазного расстояния до самой цели.
+    // Обе трассы проверяют укрытия независимо. Урон начисляется одной цели.
+    // Камерная трасса хранит только ID. Тип берём из уже проверенной пары.
+    const auto* previous = pair_.primary();
+    const bool separate = mode_ == Mode::Laser && previous &&
+        previous->target.type == 2 && previous->target.id == r.intended.id;
     const auto path = [&](Vec3 eye) {
-        const auto delta = point-eye;
+        const Vec3 offset = separate ? (eye-r.origin)*.7f : Vec3{};
+        const auto delta = (point-eye)+offset;
         const float distance = mode_ == Mode::Slice ? range : std::min(range,delta.length()+.045f);
         return Ray{0,eye,eye+unit(delta,r.direction)*distance};
     };
@@ -431,17 +438,26 @@ void HeatVisionController::update(const FlightFrame& frame) {
     if (!skeleton_.read(ped,face_)) { cancel(); return; }
     speed_ = frame.active() ? frame.speed : ENTITY::GET_ENTITY_SPEED(ped);
     if (!std::isfinite(speed_)) speed_ = 0;
-    facing_ = face_.forward.dot(camera_.forward) >= -.045f;
+    // У зенита и надира горизонтальная компонента стремится к нулю.
+    // Ограничиваем боковую стрельбу только при достаточной проекции на XY.
+    const float plane = std::hypot(camera_.forward.x,camera_.forward.y);
+    const float threshold = frame.fast() ? -.045f : mix(-.045f,.25f,clamp01(plane));
+    facing_ = face_.forward.dot(camera_.forward) >= threshold;
     // Короткое задание взгляда без сброса основного клипа. Не выкручиваем
     // шею при взгляде назад, а в быстром полёте оставляем позу YCD.
     if ((start || attacking(phase_)) && !frame.fast() && phase_ != Phase::Burst &&
         now_ >= lookAt_ && face_.forward.dot(camera_.forward) > .25f) {
         const Camera& view = mode_ == Mode::Slice && !start ? locked_ : camera_;
-        const Vec3 point = view.origin + view.forward*18.f;
-        if (face_.forward.dot(view.forward) > .25f) {
+        // На малой дистанции цель смещена относительно оси камеры.
+        // Ведём взгляд на подтверждённое попадание, пока оно актуально.
+        Vec3 point = view.origin + view.forward*18.f;
+        if (!start && mode_ == Mode::Laser && fresh(aim_) && aim_.a.hit &&
+            (aim_.a.point-face_.center()).length() > .5f)
+            point = aim_.a.point;
+        if (face_.forward.dot(unit(point-face_.center())) > .25f) {
             // В обёртке 2016 года duration ошибочно объявлена как float.
             invoke<Void>(0x6FA46612594F7973ULL,ped,point.x,point.y,point.z,180,2,3);
-            lookAt_ = now_+.10;
+            lookAt_ = now_+.05;
         }
     }
     if (start) begin();
