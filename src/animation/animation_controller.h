@@ -13,8 +13,8 @@ private:
     Hash model_ = 0;
     int current_ = -1;
     float freezeSeconds_ = 1.0f;
-    float retry_ = 0.0f, requestDelay_ = 0.0f;
-    bool conflict_ = false;
+    float requestDelay_ = 0.0f;
+    bool conflict_ = false, swimming_ = false;
     float conflictRetry_ = 0;
     int lastChute_ = -1;
     BOOL flag362_ = FALSE, flag363_ = FALSE, hadChute_ = FALSE;
@@ -22,6 +22,6 @@ private:
 
     void acquire(Ped ped);
     void suppressFall(float dt);
-    void play(int index, float dt);
+    void play(int index);
 };
 } // namespace superman

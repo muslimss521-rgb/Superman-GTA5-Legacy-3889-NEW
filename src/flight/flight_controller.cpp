@@ -34,6 +34,15 @@ bool impact(float height, float speed, float directionZ) {
 Vec3 vec(Vector3 p) { return {p.x, p.y, p.z}; }
 bool finite(Vec3 p) { return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z); }
 Vec3 position(Ped ped) { return vec(ENTITY::GET_ENTITY_COORDS(ped, TRUE)); }
+// В кадре перед погружением RAGE уже может считать поверхность землёй.
+// Проверяем уровень только при близком контакте, не задевая высокие мосты.
+bool atWater(Ped ped) {
+    if (ENTITY::IS_ENTITY_IN_WATER(ped)) return true;
+    const auto p = position(ped);
+    float z = 0.f;
+    return finite(p) && WATER::GET_WATER_HEIGHT(p.x, p.y, p.z, &z) &&
+           std::isfinite(z) && std::abs(p.z - z) <= kLandingHeight;
+}
 void velocity(Ped ped, Vec3 v) { ENTITY::SET_ENTITY_VELOCITY(ped, v.x, v.y, v.z); }
 
 int poll(int handle, BOOL& hit, Vector3& point, Vector3& normal) {
@@ -69,7 +78,7 @@ void FlightController::enable(Ped ped, float cameraYaw) {
     owner_ = ped;
     model_ = ENTITY::GET_ENTITY_MODEL(ped);
     ragdoll_ = PED::CAN_PED_RAGDOLL(ped);
-    state_ = ENTITY::IS_ENTITY_IN_AIR(ped) ? State::Hover : State::Takeoff;
+    state_ = (wet_ || ENTITY::IS_ENTITY_IN_AIR(ped)) ? State::Hover : State::Takeoff;
     previousYaw_ = cameraYaw;
     yaw_ = ENTITY::GET_ENTITY_ROTATION(ped, 2).z;
     pitch_ = roll_ = bob_ = timer_ = 0.0f;
@@ -137,7 +146,8 @@ void FlightController::descendToLand(float dt) {
         return;
     }
     if (height <= kLandingHeight) {
-        disable(State::Landing);
+        if (atWater(owner_)) stopAtObstacle();
+        else disable(State::Landing);
         return;
     }
     // Спускаемся средствами физики RAGE. Ограничиваем путь за кадр остатком
@@ -306,14 +316,14 @@ void FlightController::beginSweep(float dt) {
     sweep_.pending = true;
     const Vec3 end = sweep_.start + sweep_.direction * sweep_.distance;
     STREAMING::REQUEST_COLLISION_AT_COORD(end.x, end.y, end.z);
-    // Уровни отсчитываются от стоп, а не от центра сущности. 511 включает
-    // мир, транспорт, педов и объекты. Исключаем самого игрока из каждой капсулы.
+    // Проходим через поверхность воды, но сохраняем проверку дна, стен и лодок.
+    constexpr int solidMask = 511 & ~128; // исключаем IntersectRiver
     for (std::size_t i = 0; i < sweep_.probes.size(); ++i) {
         const float offset = kLevels[i] - kRootHeight;
         const Vec3 a = sweep_.start;
         const int h = invoke<int>(0x28579D1B8F8AAC80ULL,
             a.x, a.y, a.z + offset, end.x, end.y, end.z + offset,
-            config_.superboostCollisionRadius, 511, owner_, 7);
+            config_.superboostCollisionRadius, solidMask, owner_, 7);
         if (h <= 0) { stopAtObstacle(); return; }
         sweep_.probes[i].handle = h;
     }
@@ -376,11 +386,11 @@ void FlightController::stepSweep(float dt) {
     ENTITY::SET_ENTITY_COORDS_NO_OFFSET(owner_, destination.x, destination.y, destination.z,
                                         TRUE, TRUE, FALSE);
     if (best) {
-        const bool floor = best->normal.z > 0.55f && fast(state_) &&
+        const bool floor = !wet_ && best->normal.z > 0.55f && fast(state_) &&
             sweep_.speed >= kImpactSpeed && sweep_.direction.z <= 0.05f;
         const float height = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(owner_);
         const float gap = destination.z - best->point.z;
-        if (floor && height >= 0.0f && height <= kLandingHeight) {
+        if (floor && height >= 0.0f && height <= kLandingHeight && !atWater(owner_)) {
             disable(State::Landing);
         } else if (floor && height > kLandingHeight &&
                    height <= config_.collisionClearance + 2.5f &&
@@ -402,8 +412,8 @@ void FlightController::stepSweep(float dt) {
     // тике. При обычной задержке в один кадр нет потери половины скорости.
     const float elapsed = sweep_.age;
     sweep_ = {};
-    if (fast(state_) && impact(ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(owner_),
-            currentSpeed_, currentVelocity_.z / std::max(currentSpeed_, kEpsilon))) {
+    if (!wet_ && fast(state_) && impact(ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(owner_),
+            currentSpeed_, currentVelocity_.z / std::max(currentSpeed_, kEpsilon)) && !atWater(owner_)) {
         disable(State::Landing);
         return;
     }
@@ -411,17 +421,29 @@ void FlightController::stepSweep(float dt) {
 }
 
 void FlightController::move(float dt) {
+    // Вода может возвращать нулевую высоту даже вдали от дна. Перемещаемся
+    // проверенными отрезками, чтобы сопротивление воды не гасило тягу.
+    if (wet_) {
+        floorApproach_ = false;
+        if (currentSpeed_ > kEpsilon) stepSweep(dt);
+        else { cancelSweep(); velocity(owner_, {}); }
+        return;
+    }
+    if (!sweptBrake_ && state_ != State::Superboost && sweep_.pending) cancelSweep();
     if (floorApproach_) {
         floorTime_ += dt;
         const float h = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(owner_);
-        if (h >= 0.0f && h <= kLandingHeight) disable(State::Landing);
+        if (h >= 0.0f && h <= kLandingHeight) {
+            if (atWater(owner_)) stopAtObstacle();
+            else disable(State::Landing);
+        }
         else if (floorTime_ > 0.75f || h < 0.0f || h > config_.collisionClearance + 2.5f)
             stopAtObstacle();
         else velocity(owner_, {0.0f, 0.0f, -std::min(7.5f, (h - 1.0f) / std::max(dt, 0.001f))});
         return;
     }
     if (!sweep_.pending && fast(state_) && impact(ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(owner_),
-            currentSpeed_, currentVelocity_.z / std::max(currentSpeed_, kEpsilon))) {
+            currentSpeed_, currentVelocity_.z / std::max(currentSpeed_, kEpsilon)) && !atWater(owner_)) {
         disable(State::Landing);
         return;
     }
@@ -464,14 +486,15 @@ FlightFrame FlightController::update(float dt, bool aiming) {
     GetWindowThreadProcessId(GetForegroundWindow(), &process);
     const bool interrupted = CUTSCENE::IS_CUTSCENE_ACTIVE() ||
         STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() || !exists(ped) ||
-        ENTITY::IS_ENTITY_DEAD(ped) || PED::IS_PED_IN_ANY_VEHICLE(ped, TRUE) ||
-        PED::IS_PED_SWIMMING(ped);
+        ENTITY::IS_ENTITY_DEAD(ped) || PED::IS_PED_IN_ANY_VEHICLE(ped, TRUE);
     if (interrupted || (owner_ && (owner_ != ped || ENTITY::GET_ENTITY_MODEL(ped) != model_))) {
         suspended_ = false;
         if (owner_) disable();
         return frame;
     }
 
+    wet_ = ENTITY::IS_ENTITY_IN_WATER(ped) || PED::IS_PED_SWIMMING(ped) ||
+           PED::IS_PED_SWIMMING_UNDER_WATER(ped);
     const Vector3 camera = CAM::GET_GAMEPLAY_CAM_ROT(2);
     // Потеря фокуса, пауза или один неверный кадр камеры не должны
     // сбрасывать игрока с высоты. Старая капсула больше не применяется.
@@ -494,7 +517,7 @@ FlightFrame FlightController::update(float dt, bool aiming) {
     const bool started = !owner_;
     bool requestDescent = false, cancelDescent = false;
     if (!started && input.toggleEdge) {
-        if (!config_.safeToggleLanding) { disable(); return frame; }
+        if (wet_ || !config_.safeToggleLanding) { disable(); return frame; }
         if (manualDescent_) cancelDescent = true;
         else {
             const float height = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(ped);
@@ -506,7 +529,7 @@ FlightFrame FlightController::update(float dt, bool aiming) {
         }
     }
     if (started) {
-        if (!ENTITY::IS_ENTITY_IN_AIR(ped) &&
+        if (!wet_ && !ENTITY::IS_ENTITY_IN_AIR(ped) &&
             (!PED::IS_PED_ON_FOOT(ped) || PED::IS_PED_RAGDOLL(ped))) return frame;
         enable(ped, camera.z);
         frame.tookOff = state_ == State::Takeoff;
@@ -524,7 +547,9 @@ FlightFrame FlightController::update(float dt, bool aiming) {
         stopAtObstacle();
     } else if (requestDescent || manualDescent_ || CONTROLS::IS_DISABLED_CONTROL_JUST_PRESSED(0, ControlDuck)) {
         frame.landingRequested = true;
-        descendToLand(frame.dt);
+        // По команде посадки в воде возвращаем штатное плавание без удара.
+        if (wet_) disable();
+        else descendToLand(frame.dt);
     } else if (state_ == State::Takeoff) {
         timer_ += frame.dt;
         if (timer_ + 1.0e-6f >= config_.takeoffDuration) {

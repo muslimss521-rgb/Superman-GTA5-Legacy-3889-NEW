@@ -47,6 +47,7 @@ void AnimationController::acquire(Ped ped) {
 
 void AnimationController::suppressFall(float dt) {
     // Значение -1 соответствует отсутствию парашютной задачи, 0 уже означает свободное падение.
+    const bool swimming = PED::IS_PED_SWIMMING(owner_) || PED::IS_PED_SWIMMING_UNDER_WATER(owner_);
     const int chute = PED::GET_PED_PARACHUTE_STATE(owner_);
     // Задача свободного падения может перекрывать верх тела даже когда
     // основной клип ещё числится активным, а состояние парашюта равно -1.
@@ -55,9 +56,13 @@ void AnimationController::suppressFall(float dt) {
     const bool falling = forced || PED::IS_PED_FALLING(owner_);
     conflictRetry_ = std::max(0.f, conflictRetry_-dt);
     const bool escalation = chute >= 0 && chute != lastChute_;
-    const bool lostPose = falling && (current_ < 0 || !ENTITY::IS_ENTITY_PLAYING_ANIM(owner_,
+    const bool lostPose = (falling || swimming) && (current_ < 0 || !ENTITY::IS_ENTITY_PLAYING_ANIM(owner_,
         const_cast<char*>(kClips[current_].dict), const_cast<char*>(kClips[current_].name), 3));
-    if (falling && (!conflict_ || escalation || (conflictRetry_ <= 0 && (lostPose || forced)))) {
+    // Краткий IS_PED_FALLING во время смешивания не повод разрушать живую
+    // задачу. Если её действительно вытеснили, восстанавливаем позу в этом тике.
+    const bool takeover = (forced && (!conflict_ || escalation || conflictRetry_ <= 0)) ||
+        (swimming && !swimming_) || (lostPose && conflictRetry_ <= 0);
+    if (takeover) {
         conflictRetry_ = .30f;
         // Очистка каждый кадр сбивала бы собственный TASK_PLAY_ANIM. Защищаем
         // физику текущего тика, поскольку CLEAR может обнулить скорость и поворот.
@@ -70,7 +75,8 @@ void AnimationController::suppressFall(float dt) {
         PED::SET_PED_CAN_RAGDOLL(owner_, FALSE);
         current_ = -1;
     }
-    conflict_ = falling;
+    conflict_ = forced;
+    swimming_ = swimming;
     lastChute_ = chute;
     // ControlDuck (36) уже заблокирован и обработан в FlightController.
     constexpr int controls[] = {144, 145, 21, 22, 44, 140, 141, 142};
@@ -84,23 +90,24 @@ void AnimationController::suppressFall(float dt) {
     PED::SET_PED_RESET_FLAG(owner_, 217, TRUE);
 }
 
-void AnimationController::play(int index, float dt) {
+void AnimationController::play(int index) {
     const auto& clip = kClips[index];
     const bool frozen = index == kSuper;
-    retry_ -= dt;
     const bool changed = current_ != index;
-    const bool lost = !changed && retry_ <= 0.0f &&
+    const bool lost = !changed &&
         !ENTITY::IS_ENTITY_PLAYING_ANIM(owner_, const_cast<char*>(clip.dict),
                                       const_cast<char*>(clip.name), 3);
     if (changed || lost) {
-        if (changed) stop(owner_, current_);
+        // Новая полнотелая задача сама заменяет старую. STOP до PLAY оставлял
+        // окно для штатного падения. Останавливаем клип только при выходе.
+        constexpr int ignoreGravity = 2048;
         // 9 = LOOPING | NOT_INTERRUPTABLE. 10 = HOLD_LAST_FRAME | NOT_INTERRUPTABLE.
         // Время -1 означает отсутствие тайм-аута. Корневое перемещение задаёт физика.
+        // Если задача пропала, не смешиваем её замену с позой падения.
+        const float blendIn = (lost || current_ < 0) ? 1000.f : 6.f;
         AI::TASK_PLAY_ANIM(owner_, const_cast<char*>(clip.dict), const_cast<char*>(clip.name),
-            6.0f, -6.0f, -1, frozen ? 10 : 9, frozen ? 0.0f : 1.0f, FALSE, FALSE, FALSE);
+            blendIn, -6.0f, -1, (frozen ? 10 : 9) | ignoreGravity, frozen ? 0.0f : 1.0f, FALSE, FALSE, FALSE);
         current_ = index;
-        // На некоторых кадрах новая задача ещё не видна IS_ENTITY_PLAYING_ANIM.
-        retry_ = 0.12f;
     }
     if (frozen) {
         // Сразу после старта натив иногда возвращает 0. Пересчёт каждый тик
@@ -143,7 +150,7 @@ void AnimationController::update(const FlightFrame& frame) {
         else return;
     }
     // Переходы между Takeoff, Hover и Braking не перезапускают общий клип.
-    play(desired, frame.dt);
+    play(desired);
 }
 
 void AnimationController::shutdown() noexcept {
@@ -161,7 +168,7 @@ void AnimationController::shutdown() noexcept {
         STREAMING::REMOVE_ANIM_DICT(const_cast<char*>(clip.dict));
     owner_ = 0;
     current_ = -1;
-    conflict_ = false;
+    conflict_ = swimming_ = false;
     conflictRetry_ = 0;
     lastChute_ = -1;
 }

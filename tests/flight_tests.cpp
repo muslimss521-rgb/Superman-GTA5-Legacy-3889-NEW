@@ -32,7 +32,7 @@ struct Fake {
     bool keys[256]{};
     bool air = true, gravity = true, ragdoll = true, focus = true, dead = false;
     bool vehicle = false, control = true, collision = true, invalid = false;
-    bool freeFall = false;
+    bool freeFall = false, falling = false, wet = false, submerged = false, surface = false;
     bool duckEdge = false, duckBlocked = false;
     bool superReady = true, core = true, activated = false, playing = false, shaking = false;
     int player = 1, chute = -1, clears = 0, moves = 0, starts = 0, plays = 0, stops = 0;
@@ -44,7 +44,7 @@ struct Fake {
     int bag = 0;
     int camera = 0, released = 0, stoppedTrail = 0;
     float height = 50.0f, phase = -1.0f, duration = 2.0f, fov = 0.0f, shake = 0.0f;
-    float playback = 0.0f;
+    float playback = 0.0f, blend = 0;
     DWORD ms = 0;
     std::wstring modulePath = L"C:\\Игры\\GTA V\\Superman.asi";
     std::map<std::wstring, std::wstring> values;
@@ -129,7 +129,13 @@ PUINT64 nativeCall() {
     case 0x49C32D60007AFA47ULL: /* IS_PLAYER_CONTROL_ON */ return ret(int(sim.control));
     case 0x997ABD671D25CA0BULL: /* IS_PED_IN_ANY_VEHICLE */ return ret(int(sim.vehicle || num(0) == hv.passenger));
     case 0x5F9532F3B5CC2551ULL: /* IS_ENTITY_DEAD */ return ret(int(sim.dead));
-    case 0x01FEE67DB37F59B2ULL: /* IS_PED_ON_FOOT */ return ret(1);
+    case 0x01FEE67DB37F59B2ULL: /* IS_PED_ON_FOOT */ return ret(int(!hv.swimming && !sim.submerged));
+    case 0xFB92A102F1C4DFA3ULL: return ret(int(sim.falling));
+    case 0xCFB0A0D8EDD145A3ULL: return ret(int(sim.wet));
+    case 0xC024869A53992F34ULL: return ret(int(sim.submerged));
+    case 0xF6829842C06AE524ULL:
+        *arg<float*>(3) = sim.position.z - 1.f;
+        return ret(int(sim.surface));
     case 0x886E37EC497200B6ULL: /* IS_ENTITY_IN_AIR */ return ret(int(sim.air));
     case 0x128F79EDCECE4FD5ULL: /* CAN_PED_RAGDOLL */ return ret(int(sim.ragdoll));
     case 0xB128377056A54E2AULL: /* SET_PED_CAN_RAGDOLL */ sim.ragdoll = num(1); break;
@@ -153,6 +159,7 @@ PUINT64 nativeCall() {
     case 0xE9676F61BC0B3321ULL: /* HAS_COLLISION_LOADED_AROUND_ENTITY */ return ret(int(sim.collision));
     case 0x28579D1B8F8AAC80ULL:
         CHECK(nArgs == 10 && near(f(6), 0.65f) && num(8) == sim.player);
+        CHECK(num(7) == (511 & ~128));
         if (sim.invalid) return ret(0);
         sim.heights.push_back(f(2));
         sim.rays.emplace_back();
@@ -190,7 +197,7 @@ PUINT64 nativeCall() {
     case 0x1F0B79228E461EC9ULL: /* IS_ENTITY_PLAYING_ANIM */ return ret(int(sim.playing));
     case 0xEA47FE3719165B94ULL: /* TASK_PLAY_ANIM */
         ++sim.plays; sim.playing = true; sim.clip = str(2); sim.flags = num(6);
-        sim.playback = f(7); sim.order += 'A'; break;
+        sim.blend = f(3); sim.playback = f(7); sim.order += 'A'; break;
     case 0x97FF36A1D40EA00AULL: /* STOP_ANIM_TASK */ ++sim.stops; sim.playing = false; break;
     case 0x50BD2730B191E360ULL: /* GET_ENTITY_ANIM_TOTAL_TIME */ return ret(sim.duration);
     case 0x4487C259F0F70977ULL: /* SET_ENTITY_ANIM_CURRENT_TIME */ ++sim.freezeCalls; sim.phase = f(3); break;
@@ -693,6 +700,77 @@ void manualLandingTest() {
     runtime.shutdown();
 }
 
+void waterTest() {
+    for (int mode = 0; mode < 3; ++mode) {
+        Scenario s;
+        sim.air = false;
+        sim.height = 0;
+        hv.swimming = mode == 0;
+        sim.submerged = mode == 1;
+        sim.wet = mode == 2;
+        s.start();
+        CHECK(s.frame.state == S::Hover && !s.frame.tookOff && !sim.gravity);
+        AnimationController anim;
+        anim.initialize({});
+        anim.update(s.frame);
+        sim.keys['W'] = true;
+        sim.cameraRot.x = 40;
+        const float initial = sim.position.z;
+        for (int i=0; i<10; ++i) anim.update(s.tick());
+        CHECK(sim.position.z > initial && sim.playing && sim.clears == (mode == 2 ? 0 : 1));
+        sim.keys[VK_SHIFT] = true;
+        for (int i=0; i<10; ++i) anim.update(s.tick());
+        CHECK(s.frame.state == S::Boost && !sim.gravity);
+        sim.keys[VK_SHIFT] = false;
+        anim.update(s.tick());
+        sim.keys[VK_SHIFT] = true;
+        anim.update(s.tick());
+        CHECK(s.frame.state == S::Superboost && sim.stops == 0);
+        sim.duckEdge = true;
+        anim.update(s.tick());
+        CHECK(s.frame.state == S::Grounded && sim.gravity && sim.ragdoll && !sim.playing);
+        hv.swimming = false;
+    }
+    Scenario s;
+    s.boost();
+    sim.surface = true;
+    sim.height = 1;
+    CHECK(s.tick().state == S::Boost);
+    sim.wet = true;
+    CHECK(s.tick().state == S::Boost);
+    CHECK(s.tick().state == S::Boost);
+    sim.wet = sim.surface = false;
+    sim.height = 10;
+    CHECK(s.tick().state == S::Boost && !sim.gravity);
+    sim.wet = true;
+    sim.keys['H'] = true;
+    CHECK(!s.tick().active() && sim.gravity);
+}
+void handoffTest() {
+    for (float dt : {1.f/30,1.f/60,1.f/120}) {
+        sim = Fake{};
+        AnimationController anim;
+        anim.initialize({});
+        FlightFrame f{1,S::Hover,0,dt};
+        anim.update(f);
+        for (auto next : {S::Boost,S::Hover,S::Boost,S::Superboost,S::Braking}) {
+            f.state = next;
+            sim.falling = true;
+            anim.update(f);
+            CHECK(sim.stops == 0 && sim.clears == 0 && sim.playing && sim.blend == 6.f);
+            sim.falling = false;
+        }
+        sim.playing = false;
+        anim.update(f);
+        CHECK(sim.playing && sim.clip == "hover_anim" && sim.stops == 0 && sim.blend == 1000.f);
+        sim.falling = true;
+        sim.playing = false;
+        anim.update(f);
+        CHECK(sim.playing && sim.clears == 1 && sim.stops == 0);
+        anim.shutdown();
+        CHECK(sim.stops == 1);
+    }
+}
 void animationTest() {
     sim = Fake{};
     AnimationController anim;
@@ -710,11 +788,11 @@ void animationTest() {
     frame.state = S::Superboost;
     sim.superReady = false;
     anim.update(frame);
-    CHECK(sim.clip == "boost_anim" && sim.plays == 2 && sim.flags == 9);
+    CHECK(sim.clip == "boost_anim" && sim.plays == 2 && sim.flags == (2048 | 9));
     sim.superReady = true;
     sim.duration = 0;
     anim.update(frame);
-    CHECK(sim.flags == 10 && sim.playback == 0 && sim.phase == 0);
+    CHECK(sim.flags == (2048 | 10) && sim.playback == 0 && sim.phase == 0);
     sim.duration = 2;
     anim.update(frame);
     CHECK(near(sim.phase, 0.5f));
@@ -862,9 +940,11 @@ int main(int argc, char** argv) {
     inputTest();
     collisionTest();
     manualLandingTest();
+    waterTest();
+    handoffTest();
     animationTest();
     silentStartTest();
     effectsTest();
     runtimeTest();
-    std::printf("PASS: 10 groups, %d checks\n", checks);
+    std::printf("PASS: 12 groups, %d checks\n", checks);
 }
