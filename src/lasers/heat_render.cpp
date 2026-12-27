@@ -64,12 +64,12 @@ void ribbon(Vec3 start, Vec3 end, const Camera& cam, float width, Color color,
 }
 void beam(const Config& cfg, const View& v, Vec3 start, const Ray& ray, float pulse) {
     const auto& fx = cfg.fx;
-    const Color shell = v.mode == Mode::Freeze ? Color{42,194,255} :
-        v.mode == Mode::Electric ? Color{144,84,255} : fx.shell;
-    const Color core = v.mode == Mode::Freeze ? Color{210,252,255} :
-        v.mode == Mode::Electric ? Color{234,222,255} : fx.core;
+    const Color shell = v.mode == Mode::Freeze ? Color{75,190,255} :
+        v.mode == Mode::Electric ? Color{105,135,255} : fx.shell;
+    const Color core = v.mode == Mode::Freeze ? Color{220,250,255} :
+        v.mode == Mode::Electric ? Color{235,245,255} : fx.core;
     const bool blast = v.mode == Mode::Blast;
-    const float w = blast ? cfg.blast.width : v.mode == Mode::Slice ? cfg.slice.width : cfg.laser.width;
+    const float w = blast ? cfg.blast.width : v.mode == Mode::Freeze ? .016f : v.mode == Mode::Slice ? cfg.slice.width : cfg.laser.width;
     const float wide = blast ? 1.8f : 1;
     // Подсвечиваем каждое начало отдельно. Вблизи лица широкие ореолы
     // не должны перекрывать промежуток между глазами.
@@ -87,9 +87,9 @@ void beam(const Config& cfg, const View& v, Vec3 start, const Ray& ray, float pu
     if (v.mode == Mode::Electric && fx.coreAlpha > 0) {
         // Изломы дуги следуют за лучом, оба конца остаются на оси попадания.
         Vec3 prev = start;
-        for (int i=1;i<=12;++i) {
-            const float u = i/12.f;
-            const float offset = i == 12 ? 0.f : .09f*std::sin(i*7.7f+float(v.now)*90.f);
+        for (int i=1;i<=7;++i) {
+            const float u = i/7.f;
+            const float offset = i == 7 ? 0.f : .09f*std::sin(i*7.7f+float(v.now)*90.f);
             const Vec3 point = start+(ray.point-start)*u+v.camera.right*offset;
             line(prev,point,shell,fx.coreAlpha);
             prev = point;
@@ -205,7 +205,7 @@ void Renderer::impact(Config& cfg, Mode mode, const Ray& hit, double now) {
     if (!cfg.visuals || !hit.hit) return;
     if (mode == Mode::Freeze || mode == Mode::Electric) {
         if (now >= sparkAt_) {
-            char core[] = "core", mist[] = "ent_sht_steam", sparks[] = "ent_sht_electrical_box";
+            char core[] = "core", mist[] = "exp_grd_snowball", sparks[] = "ent_dst_elec_crackle";
             particle(core,mode == Mode::Freeze ? mist : sparks,hit.point,.28f);
             sparkAt_ = now+.09;
         }
@@ -214,29 +214,57 @@ void Renderer::impact(Config& cfg, Mode mode, const Ray& hit, double now) {
     const bool slice = mode == Mode::Slice, blast = mode == Mode::Blast;
     const auto p = hit.point+hit.normal*.035f;
     const float duration = slice ? .115f : .075f;
-    if (slice || blast) trail_[cursor_++ % trail_.size()] = {p,now+duration,duration,blast ? 2.4f : .3f};
-    auto& fx = cfg.fx;
-    if (now >= sparkAt_) {
-        particle(fx.asset.data(),fx.sparks.data(),p,fx.size*(blast ? 2.3f : 1.f));
-        sparkAt_ = now+fx.interval*(slice ? .32f : 1.f);
+    if (now < sparkAt_) return;
+    Spot spot{p,now+duration,duration,blast ? 2.4f : .45f};
+    if (hit.target.type == 2) {
+        const auto local = vec(ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(hit.target.id,p.x,p.y,p.z));
+        if (finite(local)) { spot.car = hit.target; spot.point = local; }
     }
-    // Короткое пламя на любой поверхности, без распространения пожара.
-    if (now >= smokeAt_) {
-        char flame[] = "ent_sht_flame", asset[] = "core";
-        particle(asset,flame,p,.13f);
-        char core[] = "core", steam[] = "ent_sht_steam";
-        particle(core,steam,p,.18f);
-        smokeAt_ = now+.24;
+    trail_[cursor_++ % trail_.size()] = spot;
+    auto& fx = cfg.fx;
+    char core[] = "core", steam[] = "ent_sht_steam", concrete[] = "bul_concrete",
+        glass[] = "bul_glass_mini", wood[] = "bul_wood_splinter", rubber[] = "bul_rubber_dust";
+    auto emit = [&](char* name, float scale, double interval) {
+        sparkAt_ = now+interval;
+        particle(core,name,p,scale);
+    };
+    sparkAt_ = now+.075;
+    switch (hit.material) {
+    case 0xFA73FCA1u: case 0xEA34E8F8u:
+        particle(fx.asset.data(),fx.sparks.data(),p,fx.size);
+        sparkAt_ = now+fx.interval;
+        if (now >= smokeAt_) { particle(core,steam,p,.18f); smokeAt_ = now+.24; }
+        break;
+    case 0x46CA81E8u: case 0xBF59B491u: case 0x10DD5498u: emit(concrete,.4f,.1); break;
+    case 0x2114B37Du: case 0xEA3746BDu: emit(wood,.35f,.115); break;
+    case 0x37E12A0Bu: case 0x4A57FFCAu: case 0x23EF48BCu: emit(glass,.35f,.13); break;
+    case 0xF7503F13u: emit(rubber,.35f,.1); break;
+    case 0x19F81600u: case 0x3B982E13u: emit(steam,.45f,.12); break;
+    default: break; // Бронестекло и неизвестная поверхность получают только свет.
     }
 }
+
+void Renderer::arc(Vec3 start, Vec3 end, double now) {
+    auto prev = start;
+    for (int i=1;i<=7;++i) {
+        auto p = start+(end-start)*(i/7.f);
+        if (i<7) {
+            p.x += .09f*std::sin(float(now)*62.f+i*4.5f);
+            p.z += .11f*std::cos(float(now)*48.f+i*3.1f);
+        }
+        line(prev,p,{155,190,255},240);
+        prev = p;
+    }
+}
+
 void Renderer::draw(Config& cfg, const View& v) {
     if (cfg.hud || v.phase == Phase::Selecting) hud(cfg,v);
     if (!cfg.visuals || !v.valid) return;
     const auto& fx = cfg.fx;
-    const Color shell = v.mode == Mode::Freeze ? Color{42,194,255} :
-        v.mode == Mode::Electric ? Color{144,84,255} : fx.shell;
-    const Color core = v.mode == Mode::Freeze ? Color{210,252,255} :
-        v.mode == Mode::Electric ? Color{234,222,255} : fx.core;
+    const Color shell = v.mode == Mode::Freeze ? Color{75,190,255} :
+        v.mode == Mode::Electric ? Color{105,135,255} : fx.shell;
+    const Color core = v.mode == Mode::Freeze ? Color{220,250,255} :
+        v.mode == Mode::Electric ? Color{235,245,255} : fx.core;
     const float pulse = 1 + fx.pulse*static_cast<float>(std::sin(6.28318530718*fx.hz*v.now));
     if (cfg.debug) {
         marker(v.face.left,{32,240,255});
@@ -260,7 +288,13 @@ void Renderer::draw(Config& cfg, const View& v) {
     }
     for (auto& s : trail_) if (s.until > v.now) {
         const float remaining = static_cast<float>(s.until-v.now)/s.duration;
-        light(s.point,v.camera.origin,shell,fx.hitRange,s.scale*remaining*fx.hitLight);
+        Vec3 point = s.point;
+        if (s.car.id) {
+            if (!(identify(s.car.id) == s.car)) { s = {}; continue; }
+            point = vec(ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(s.car.id,point.x,point.y,point.z));
+            if (!finite(point)) continue;
+        }
+        light(point,v.camera.origin,shell,fx.hitRange,s.scale*remaining*fx.hitLight);
     }
 }
 } // namespace superman::heat

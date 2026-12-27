@@ -40,7 +40,10 @@ public:
         float v = 0.0f;
         const auto end = s.data() + s.size();
         const auto result = std::from_chars(s.data(), end, v);
-        if (result.ec != std::errc{} || result.ptr != end || !std::isfinite(v)) return fallback;
+        if (result.ec != std::errc{} || result.ptr != end || !std::isfinite(v)) {
+            OutputDebugStringW(key);
+            return fallback;
+        }
         return std::clamp(v, low, high);
     }
 

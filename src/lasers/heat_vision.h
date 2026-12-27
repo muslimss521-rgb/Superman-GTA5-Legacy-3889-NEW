@@ -24,7 +24,7 @@ private:
     Ped owner_ = 0;
     Hash model_ = 0;
     Camera camera_{}, locked_{};
-    Face face_{}, release_{};
+    Face face_{};
     Request aim_{}, pair_{};
     Mode mode_ = Mode::Laser, preview_ = Mode::Laser;
     Phase phase_ = Phase::Idle;
@@ -34,18 +34,16 @@ private:
     bool enabled_ = false, glow_ = false, facing_ = false, sampled_ = false;
     bool waitRelease_ = false;
     std::uint64_t attack_ = 0;
-    double now_ = 0, began_ = 0, fired_ = 0, readyAt_ = 0, fadeUntil_ = 0, labelUntil_ = 0;
-    double energy_ = 0, spent_ = 0, waveUntil_ = 0;
-    float speed_ = 0, q_ = 0, sign_ = 1, nextSign_ = 1, offset_ = 0;
+    double now_ = 0, began_ = 0, readyAt_ = 0, fadeUntil_ = 0, labelUntil_ = 0;
+    double energy_ = 0, spent_ = 0;
+    float speed_ = 0, sign_ = 1, nextSign_ = 1, offset_ = 0;
 
     bool available(Ped ped, const FlightFrame& frame) const;
     void cancel();
     bool canStart() const;
-    float limit() const;
     void spend(double cost);
     void select();
     void begin();
-    void fireBlast();
     void sweep();
     void draw(bool valid);
     Request tag(Stage stage) const;

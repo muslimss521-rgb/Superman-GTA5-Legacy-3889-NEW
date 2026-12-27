@@ -16,7 +16,7 @@ inline constexpr char header[] = "Heat Vision\r\nLast call 0x0000000000000000 pe
                                  "Last model: -------- handle=0x00000000\r\n";
 inline constexpr size_t rowSize = 256;
 inline constexpr size_t history = 8;
-inline constexpr size_t logSize = sizeof(header)-1 + (1+history)*rowSize;
+inline constexpr size_t logSize = sizeof(header)-1 + (3+history)*rowSize;
 
 // Сохраняем ещё и последний кадр с вводом, чтобы отпускание W перед
 // просмотром файла не уничтожило показания. Никаких записей клавиатуры.
@@ -109,4 +109,59 @@ inline Hash checkedModel(Entity id, const char (&source)[9]) {
 #endif
     return ENTITY::GET_ENTITY_MODEL(id);
 }
+// Одна строка телеметрии на последнюю атаку. Нативы здоровья читаем
+// только для проверенного NPC. Изменение здоровья не управляет уроном.
+struct BeamReport {
+    unsigned mode=0, camera=0, pairs=0, contacts=0, allowed=0, calls=0;
+    double dose=0, age=0;
+    int type=0, before=-1, after=-1, armor=-1, armorAfter=-1;
+    Hash model=0, material=0, checkModel=0;
+    Entity watch=0, sampled=0;
+    const char* reason="idle";
+    void issued(Entity id, int kind, Hash hash, float points) {
+        dose += points;
+        ++calls;
+        reason="issued";
+#ifdef SUPERMAN_HEAT_TRACE
+        if (trace::record && kind==1 && !watch) {
+            sampled = watch = id;
+            checkModel = hash;
+            before = ENTITY::GET_ENTITY_HEALTH(id);
+            armor = PED::GET_PED_ARMOUR(id);
+        }
+#else
+        (void)id; (void)kind; (void)hash;
+#endif
+    }
+    void publish() {
+#ifdef SUPERMAN_HEAT_TRACE
+        if (!trace::record) return;
+        if (watch) {
+            after = armorAfter = -1;
+            if (ENTITY::DOES_ENTITY_EXIST(watch) && ENTITY::IS_ENTITY_A_PED(watch) &&
+                checkedModel(watch,"observe ") == checkModel) {
+                after = ENTITY::GET_ENTITY_HEALTH(watch);
+                armorAfter = PED::GET_PED_ARMOUR(watch);
+            }
+            watch = 0;
+        }
+        static DWORD previous = 0;
+        static const char* last = nullptr;
+        const DWORD now = GetTickCount();
+        if (last == reason && now-previous < 200) return;
+        last = reason;
+        previous = now;
+        constexpr size_t length = 2*trace::rowSize;
+        auto out = trace::record + trace::logSize-length;
+        char buf[length]{};
+        std::snprintf(buf,length,"Beam mode=%u camera=%u pairs=%u contacts=%u allowed=%u dose=%.2f calls=%u reason=%s age_ms=%.1f type=%d model=%08X material=%08X sample=%d hp=%d->%d armour=%d->%d",
+            mode,camera,pairs,contacts,allowed,dose,calls,reason,age*1000,type,unsigned(model),
+            unsigned(material),int(sampled),before,after,armor,armorAfter);
+        std::memset(out,' ',length);
+        std::memcpy(out,buf,std::min(length-2,std::strlen(buf)));
+        out[length-2]=13; out[length-1]=10;
+#endif
+    }
+};
+inline BeamReport report;
 } // namespace superman::heat

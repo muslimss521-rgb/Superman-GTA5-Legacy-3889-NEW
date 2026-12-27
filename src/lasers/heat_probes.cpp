@@ -25,7 +25,7 @@ void readRay(Ray& ray, Request& r) {
     BOOL hit = FALSE;
     Vector3 point{}, normal{};
     Entity id = 0;
-    const int status = WORLDPROBE::_GET_RAYCAST_RESULT(ray.handle, &hit, &point, &normal, &id);
+    const int status = WORLDPROBE::_GET_RAYCAST_RESULT_2(ray.handle, &hit, &point, &normal, &ray.material, &id);
     if (status == 1) return;
     ray.handle = 0;
     if (r.discarded) return;

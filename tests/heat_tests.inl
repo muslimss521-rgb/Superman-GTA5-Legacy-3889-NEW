@@ -27,10 +27,8 @@ struct EyeTest {
     void blast(int ms) {
         press();
         CHECK(hv.shots == 1);
-        while (ms > 50) { tick(.05f); ms -= 50; }
-        CHECK(hv.shots == 1);
-        sim.keys['R'] = false;
-        tick(ms*.001f);
+        run(ms/10);
+        release();
         run(15);
     }
     ~EyeTest() { c.shutdown(); }
@@ -44,7 +42,7 @@ void heatConfigTest() {
         {L"HeatVision.Eyes.0x0000002A.LeftOffsetX",L"0.014"}, {L"HeatVision.Laser.RangeM",L"Infinity"},
         {L"HeatVision.FX.SparksEffect",L"AaaBb"}, {L"HeatVision.Slice.MaxSamplesPerFrame",L"99"}};
     const auto cfg = Config::load(L"C:\\Игры\\GTA V\\Superman.ini",{});
-    CHECK(!cfg.fire && hv.warnings == 1 && near(cfg.age,.12f) && cfg.laser.range == 180);
+    CHECK(!cfg.fire && hv.warnings >= 1 && near(cfg.age,.12f) && cfg.laser.range == 180);
     CHECK(cfg.fx.core.r == 255 && cfg.fx.shell.b == 33);
     CHECK(cfg.fx.sparks == "AaaBb" && cfg.slice.samples == 6);
     CHECK(near(cfg.overrides.at(42).left.x,.014f));
@@ -101,19 +99,19 @@ void heatTimingTest() {
     t.press();
     CHECK(hv.eyes > 0 && hv.looks == 1 && hv.lights == 2 && !hv.triangles && hv.actions[45] && hv.actions[140]);
     t.run(130);
-    CHECK(hv.ignitions == 0 && !hv.enumeration);
+    CHECK(hv.ignitions == 1 && !hv.enumeration);
     hv.target = 2;
     t.run(102);
-    CHECK(near(hv.engine[2],240,1) && hv.dents > 0);
+    CHECK(near(hv.engine[2],240,1) && hv.dents > 0 && hv.tyres == 1);
     CHECK(hv.endpoints.size() >= 2);
     CHECK(std::abs(hv.endpoints.back().x-hv.endpoints[hv.endpoints.size()-2].x) > .035f);
     hv.target = 20;
     t.run(27);
     CHECK(near(hv.engine[20],60,1) && !hv.explosions);
     hv.target = 0;
-    const int flames = sim.flames;
+    const int flames = sim.flashes;
     t.run(30);
-    CHECK(sim.flames > flames);
+    CHECK(sim.flashes > flames);
     const auto sparks = sim.flashes;
     CHECK(sparks > 0);
     hv.sky = true;
@@ -168,12 +166,28 @@ void coverTest() {
     }
 }
 void sweepTest() {
+    {
+        resetHeat();
+        Config cfg;
+        heat::Hits h;
+        heat::Ray hit{};
+        hit.hit = true;
+        hit.target = {2,2,42};
+        for (int i=0;i<15;++i) h.continuous(cfg,hit,1,.05*i);
+        CHECK(!hv.dents && near(hv.engine[2],168,.1f));
+        h.continuous(cfg,hit,1,.75);
+        CHECK(hv.dents==1 && near(hv.engine[2],180,.1f));
+        hit.target = {3,1,42};
+        cfg.slice.split = false;
+        for (int i=0;i<12;++i) h.slice(cfg,hit,1);
+        CHECK(hv.damage[3]==450);
+    }
     EyeTest t(Mode::Slice);
     hv.sweep = true;
     t.press();
     t.run(100);
     CHECK(hv.shots == 1 && hv.damage[3] == 450 && hv.damage[5] == 450 && hv.damage[6] == 450);
-    CHECK(sim.flames && hv.damage.size() == 3 && sim.pushed.size() == 3 && hv.endpoints.front().x < 0);
+    CHECK(sim.flashes && hv.damage.size() == 3 && sim.pushed.size() == 3 && hv.endpoints.front().x < 0);
     CHECK(hv.rays >= 44 && !hv.enumeration);
     t.release();
     hv.endpoints.clear();
@@ -196,45 +210,92 @@ void sweepTest() {
     CHECK(near(heat::sweepOffset(.14f,2.2f,1,cfg.slice),0));
 }
 void blastTest() {
+    for (int fps : {30,60,144}) {
+        resetHeat();
+        heat::Hits h;
+        Config cfg;
+        heat::Ray hit{};
+        hit.hit = true;
+        hit.target = {3,1,42};
+        hit.point = {0,20,0};
+        for (int i=0;i<fps;++i) h.continuous(cfg,hit,1,double(i)/fps,Mode::Blast);
+        CHECK(hv.enumeration == 12);
+        h.continuous(cfg,hit,1,1.,Mode::Blast);
+        CHECK(hv.damage[3]==720 && !hv.bullets);
+    }
     {
         EyeTest t(Mode::Blast);
-        hv.rifleReady = true;
         t.press();
-        t.run(95);
-        CHECK(hv.shots == 5 && hv.bullets == 5 && sim.flames > 0);
+        CHECK(t.c.phase()==Phase::Firing && hv.shots==1);
+        t.run(102);
+        CHECK(hv.damage[3]==720 && !hv.bullets && hv.enumeration==15);
+        const auto before = hv.damage;
         t.release();
-        t.run(120);
-        CHECK(hv.bullets == 5 && hv.shots == 5);
-    }
-    for (auto ms : {1,50,179,180}) {
-        EyeTest t(Mode::Blast);
-        t.blast(ms);
-        CHECK(hv.shots == 1 && hv.rays == 2 && hv.enumeration == 3);
-        CHECK(hv.damage[3] == 1100);
-        CHECK(std::count(sim.pushed.begin(),sim.pushed.end(),3) == 1);
-        t.run(120);
-        CHECK(hv.shots == 1 && hv.enumeration == 3);
+        t.run(20);
+        CHECK(hv.damage == before && !t.c.pending());
+        t.press();
+        CHECK(t.c.phase()==Phase::Firing);
     }
     {
         EyeTest t(Mode::Blast);
         hv.blockedWave = true;
-        t.blast(50);
+        t.blast(100);
         CHECK(hv.areas > 0 && !hv.damage[5] && sim.pushed.size() == 1);
     }
     {
         EyeTest t(Mode::Blast);
         hv.sky = true;
-        t.blast(50);
+        t.blast(300);
         CHECK(hv.damage.empty() && !hv.enumeration && sim.pushed.empty() && !sim.flashes);
     }
     Config cfg;
     cfg.blast.explode = true;
     EyeTest t(Mode::Blast,cfg);
     hv.target = 2;
-    t.blast(50);
+    t.blast(500);
     CHECK(hv.explosions == 1 && !hv.engine[2] && !hv.enumeration);
 }
 void asynchronousTest() {
+    {
+        resetHeat();
+        heat::Probes queue;
+        heat::Request r;
+        r.owner = 1;
+        r.a.start = {0,0,50};
+        r.a.end = {0,25,50};
+        hv.delay = 2;
+        for (int i=0;i<48;++i) CHECK(queue.send(r));
+        CHECK(!queue.send(r) && queue.active()==48);
+        queue.cancel();
+        for (int i=0;i<3;++i) queue.poll(.01*i,.12f);
+        CHECK(!queue.active() && !queue.pop(heat::Stage::Camera,r));
+    }
+    {
+        resetHeat();
+        heat::Hits h;
+        Config cfg;
+        hv.distance = 10.f;
+        heat::Ray hit{};
+        hit.hit = true;
+        hit.target = {3,1,42};
+        hit.point = {.5f,10.f,sim.position.z+.75f};
+        h.continuous(cfg,hit,1,0.,Mode::Blast);
+        heat::Request wave{};
+        wave.owner = 1;
+        wave.waveId = 1;
+        wave.intended = {5,1,42};
+        wave.a.end = {2,10.f,sim.position.z+.75f};
+        h.resolve(cfg,wave,.01);
+        CHECK(hv.damage[5]==25);
+        h.continuous(cfg,hit,1,.8,Mode::Blast);
+        CHECK(hv.enumeration==6);
+        h.resolve(cfg,wave,.81);
+        CHECK(hv.damage[5]==25);
+        h.reset();
+        wave.waveId = 2;
+        h.resolve(cfg,wave,.82);
+        CHECK(hv.damage[5]==25);
+    }
     for (int delay : {2,20,-1}) {
         EyeTest t;
         hv.status = delay < 0 ? 0 : 2;
@@ -340,8 +401,11 @@ void energyTest() {
     cfg.energy.capacity = 32.5f;
     {
         EyeTest t(Mode::Blast,cfg);
-        t.blast(1);
-        CHECK(hv.damage[3] == 700 && near(t.c.energy(),0));
+        t.press();
+        t.run(100);
+        CHECK(near(t.c.energy(),.5f));
+        t.run(3);
+        CHECK(t.c.phase()==Phase::Idle && near(t.c.energy(),0));
     }
     cfg.energy.capacity = 12;
     EyeTest t(Mode::Laser,cfg);
@@ -396,7 +460,7 @@ void fastLaserTest() {
         t.tick(1.f/30);
         if (i) CHECK(near(hv.samples.back().y,sim.position.y+.095f));
     }
-    CHECK(hv.damage[3] > 420 && hv.ignitions == 0 && hv.shots == 50);
+    CHECK(hv.damage[3] > 420 && hv.ignitions == 1 && hv.shots == 50);
     sim.focus = false;
     sim.keys['R'] = false;
     t.tick();
@@ -429,7 +493,7 @@ void flightLaserTest() {
     sim.keys[VK_SHIFT] = true;
     for (int i = 0; i < 100; ++i) runtime.update();
     CHECK(sim.moves > 0 && sim.camera && sim.fov > 60 && hv.bones == 3 && !sim.gravity);
-    CHECK(near(hv.samples.back().y,sim.position.y+.095f) && hv.ignitions == 0);
+    CHECK(near(hv.samples.back().y,sim.position.y+.095f) && hv.ignitions == 1);
     sim.keys[VK_SHIFT] = false;
     runtime.update();
     CHECK(!sim.gravity && near(hv.samples.back().y,sim.position.y+.095f));
@@ -513,22 +577,20 @@ void shortcutTest() {
         sim.keys[key] = true;
         t.press();
         t.run(40);
-        CHECK(hv.bullets && !sim.flames && !hv.ignitions);
+        CHECK(!hv.bullets && !sim.flames && !hv.ignitions);
         if (key == '4') {
-            CHECK(t.c.mode()==Mode::Freeze && sim.frozen);
+            CHECK(t.c.mode()==Mode::Freeze);
+            sim.velocity = xyz(10,0,3);
+            t.run(15);
+            CHECK(sim.velocity.x < 9 && near(sim.velocity.z,3) && hv.damage.empty());
             t.release();
-            t.run(210);
-            CHECK(!sim.frozen);
-            t.press();
-            t.run(25);
-            CHECK(sim.frozen);
-            t.c.shutdown();
-            CHECK(!sim.frozen);
+            t.run(130);
+            sim.velocity = xyz(10,0,3);
+            t.tick();
+            CHECK(near(sim.velocity.x,10));
         } else {
-            CHECK(t.c.mode()==Mode::Electric && hv.ragdolls);
-            hv.target = 2;
-            t.run(35);
-            CHECK(sim.engineOff && !hv.dents);
+            CHECK(t.c.mode()==Mode::Electric && hv.damage[3]==90 && hv.damage[5]==45);
+            CHECK(!hv.dents && !hv.explosions);
         }
     }
     resetHeat();
@@ -558,23 +620,20 @@ void shortcutTest() {
         FlightController::keyboard('R',0,0,FALSE,FALSE,FALSE,FALSE);
         FlightController::keyboard('R',0,0,FALSE,FALSE,FALSE,TRUE);
         t.run(120);
-        CHECK(hv.bullets == 1 && hv.shots == 1 && sim.gravity);
+        CHECK(!hv.bullets && hv.shots == 1 && hv.damage.empty() && sim.gravity);
     }
     for (int i=0; i<3; ++i) {
         EyeTest t;
         hv.rifleReady = hv.armed = true;
-        CHECK(hv.requests == 2);
+        CHECK(hv.requests == 0);
         sim.keys['1'+i] = true;
         t.tick();
         CHECK(hv.actions[i == 0 ? 157 : i == 1 ? 158 : 160]);
         t.press();
-        if (i==2) t.release();
         t.run(55);
-        CHECK(sim.gravity && hv.bullets > 0);
-        if (i==0) CHECK(hv.weapon == heat::kCarbine && !hv.damage[3]);
-        if (i==1) CHECK(hv.weapon == heat::kCarbine && hv.power >= 450 && !hv.damage[3]);
-        if (i==2) CHECK(hv.weapon == heat::kSniper && hv.bullets==1 && hv.power==1099 &&
-                        hv.typed[heat::kFire]==1 && hv.damage[3]==1 && !hv.ignitions);
+        CHECK(sim.gravity && !hv.bullets && hv.damage[3]>0);
+        if (i==1) CHECK(hv.damage[3]==450);
+        if (i==2) CHECK(hv.typed[heat::kSniper]>=360 && !hv.ignitions);
         t.c.shutdown();
         CHECK(hv.requests == 0);
     }

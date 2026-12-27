@@ -19,12 +19,14 @@ struct Ray {
     Vec3 start{}, end{}, point{}, normal{};
     Target target{};
     bool hit = false;
+    Hash material = 0;
 };
 enum class Stage { Camera, Pair, Wave };
 struct Request {
     Stage stage = Stage::Camera;
     std::uint64_t serial = 0, attack = 0;
-    double sent = 0;
+    double sent = 0, source = 0;
+    std::uint64_t waveId = 0;
     Ped owner = 0;
     Hash model = 0;
     Mode mode = Mode::Laser;

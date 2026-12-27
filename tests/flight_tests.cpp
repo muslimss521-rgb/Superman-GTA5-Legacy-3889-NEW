@@ -76,6 +76,7 @@ struct LaserSim {
     std::map<Hash,int> typed;
     int dents = 0;
     Hash weapon = 0;
+    int tyres = 0;
     int bullets = 0, power = 0, requests = 0;
     int unsafeModelReads = 0, targetModelReads = 0;
     int target = 3, blocked = 0, menu = 0, delay = 0, status = 2, model = 42;
@@ -224,13 +225,16 @@ PUINT64 nativeCall() {
         sim.heights.push_back(f(2));
         sim.rays.emplace_back();
         return ret(++sim.starts);
+    case 0x65287525D951F6BEULL:
     case 0x3D87450E15D98694ULL: {
         auto& p = sim.rays.at(num(0) - 1);
         if (p.vision) {
             CHECK(!p.consumed);
             if (p.reads++ < p.wait) return ret(1);
             p.consumed = true;
-            *arg<Entity*>(4) = p.target;
+            CHECK(hash == 0x65287525D951F6BEULL && nArgs == 6);
+            *arg<Hash*>(4) = 0x46CA81E8u;
+            *arg<Entity*>(5) = p.target;
         } else ++p.reads;
         *arg<BOOL*>(1) = p.hit;
         *arg<Vector3*>(2) = p.point;
@@ -365,7 +369,11 @@ PUINT64 nativeCall() {
         if (num(1) == 0x796E) return ret(hv.headless ? -1 : 7);
         CHECK(num(1) == 0x62AC || num(1) == 0x6B52);
         return ret(hv.eyeless ? -1 : num(1) == 0x62AC ? 8 : 9);
-    case 0x44A8FCB8ED227738ULL: CHECK(false); break;
+    case 0x678B9BB8C3F58FEBULL: return ret(1);
+    case 0xFB71170B7E76ACBAULL: return ret(str(1)=="wheel_rr" ? 9 : -1);
+    case 0x44A8FCB8ED227738ULL: CHECK(num(0)==2 || num(0)==20); return ret(xyz(0,hv.distance,sim.position.z+.75f));
+    case 0xBA291848A0815CA9ULL: return ret(hv.tyres);
+    case 0xEC6A202EE4960385ULL: CHECK(num(1)==5 && !num(2)); ++hv.tyres; break;
     case 0x17C07FC640E86B4EULL: /* GET_PED_BONE_COORDS */
         if (num(0)==3) return ret(hv.joints.at(num(1)));
         CHECK(nArgs == 5);
