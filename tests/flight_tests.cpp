@@ -40,7 +40,8 @@ struct Fake {
     int takeoffDust = 0, audioStarts = 0, windStarts = 0;
     std::string shakeName;
     Vector3 scripted{};
-    float camLag = 0;
+    float camLag = 0, lookX = 0;
+    int headingWrites = 0, viewMode = 1;
     int bag = 0;
     int camera = 0, released = 0, stoppedTrail = 0;
     float height = 50.0f, phase = -1.0f, duration = 2.0f, fov = 0.0f, shake = 0.0f;
@@ -142,6 +143,14 @@ PUINT64 nativeCall() {
     case 0x1DD55701034110E5ULL: /* GET_ENTITY_HEIGHT_ABOVE_GROUND */ return ret(sim.height);
     case 0x15C40837039FFAF7ULL: /* GET_FRAME_TIME */ return ret(0.016f);
     case 0x9CD27B0045628463ULL: /* GET_GAME_TIMER */ return ret(sim.ms);
+    case 0xC6D3D26810C8E0F9ULL: return ret(1);
+    case 0x8D4D46230B2C353AULL: return ret(sim.viewMode);
+    case 0xEC3C9B8D5327B563ULL: return ret(sim.lookX);
+    case 0xB4EC2312F4E5B1F1ULL:
+        CHECK(f(0) == 0.f);
+        sim.cameraRot.z = sim.rotation.z;
+        ++sim.headingWrites;
+        break;
     case 0x837765A25378F0BBULL: /* GET_GAMEPLAY_CAM_ROT */ CHECK(num(0) == 2); return ret(sim.cameraRot);
     case 0xAFBD61CC738D9EB9ULL: /* GET_ENTITY_ROTATION */ return ret(sim.rotation);
     case 0x8524A8B0171D5E07ULL: /* SET_ENTITY_ROTATION */ CHECK(num(4) == 2 && num(5)); sim.rotation = triple(1); break;
@@ -514,7 +523,7 @@ void inputTest() {
         Scenario s;
         s.start();
         sim.cameraRot.z = 140;
-        for (int key : {0, int('D'), int('S'), int('W')}) {
+        for (int key : {0, int('W')}) {
             sim.keys[key] = true;
             for (int i=0;i<50;++i) {
                 s.tick();
@@ -686,7 +695,7 @@ void manualLandingTest() {
     runtime.initialize(&sim);
     sim.keys['H'] = true;
     runtime.update();
-    CHECK(sim.disabled == 9);
+    CHECK(sim.disabled == 19);
     sim.keys['H'] = false;
     sim.duckEdge = true;
     runtime.update();
@@ -700,6 +709,47 @@ void manualLandingTest() {
     runtime.shutdown();
 }
 
+void hoverViewTest() {
+    for (int fps : {30,60,120}) {
+        for (int key : {'A','D','S'}) {
+            Scenario s;
+            s.start();
+            sim.keys[key] = true;
+            sim.cameraRot.z = 90;
+            for (int i=0; i<fps*2; ++i) {
+                if (i) sim.cameraRot.z = 92; // имитация автоповорота
+                CHECK(s.tick(1.f/fps).state == S::Hover);
+                CHECK(near(sim.cameraRot.z,90.f) && near(sim.rotation.z,90.f));
+            }
+            if (key == 'S') CHECK(near(sim.rotation.x,16.f,.01f) && sim.velocity.x > 9.9f);
+            else {
+                const float sign = key == 'A' ? -1.f : 1.f;
+                CHECK(near(sim.rotation.y,18.f*sign,.01f) && sim.velocity.y*sign > 9.9f);
+            }
+            const int writes = sim.headingWrites;
+            sim.lookX = .2f;
+            for (float angle : {179.f,-179.f,53.f}) {
+                sim.cameraRot.z = angle;
+                s.tick(1.f/fps);
+                CHECK(near(sim.rotation.z,angle) && sim.headingWrites == writes);
+            }
+            sim.lookX = 0;
+            sim.keys[key] = false;
+            sim.cameraRot.z = -20;
+            for (int i=0; i<fps*2; ++i) s.tick(1.f/fps);
+            CHECK(near(sim.rotation.x,0.f,.01f) && near(sim.rotation.y,0.f,.01f));
+            CHECK(near(sim.rotation.z,53.f) && sim.headingWrites == writes);
+        }
+    }
+    Scenario diagonal;
+    diagonal.start();
+    sim.viewMode = 4;
+    sim.keys['S'] = sim.keys['A'] = true;
+    sim.cameraRot.z = -45;
+    for (int i=0; i<100; ++i) diagonal.tick();
+    CHECK(sim.headingWrites == 0 && near(sim.rotation.z,-45.f));
+    CHECK(sim.rotation.x > 11 && sim.rotation.y < -12 && std::hypot(sim.rotation.x,sim.rotation.y) <= 18.f);
+}
 void waterTest() {
     for (int mode = 0; mode < 3; ++mode) {
         Scenario s;
@@ -940,11 +990,12 @@ int main(int argc, char** argv) {
     inputTest();
     collisionTest();
     manualLandingTest();
+    hoverViewTest();
     waterTest();
     handoffTest();
     animationTest();
     silentStartTest();
     effectsTest();
     runtimeTest();
-    std::printf("PASS: 12 groups, %d checks\n", checks);
+    std::printf("PASS: 13 groups, %d checks\n", checks);
 }

@@ -79,6 +79,7 @@ void FlightController::enable(Ped ped, float cameraYaw) {
     model_ = ENTITY::GET_ENTITY_MODEL(ped);
     ragdoll_ = PED::CAN_PED_RAGDOLL(ped);
     state_ = (wet_ || ENTITY::IS_ENTITY_IN_AIR(ped)) ? State::Hover : State::Takeoff;
+    trackingView_ = false;
     previousYaw_ = cameraYaw;
     yaw_ = ENTITY::GET_ENTITY_ROTATION(ped, 2).z;
     pitch_ = roll_ = bob_ = timer_ = 0.0f;
@@ -264,10 +265,17 @@ void FlightController::orient(const Input& input, const Vector3& camera, float d
     const bool high = fast(state_);
     const bool neutral = blocked_ || state_ == State::Braking;
     // Горизонтальная поза уже заложена в boost_anim. Добавочные 90° перевернули бы тело.
+    // Нормируем только наклон в Hover. На диагонали S+A или S+D
+    // результирующий наклон не превышает наклон на одной оси.
+    const bool hover = state_ == State::Hover && !blocked_;
+    const bool follow = hover && input.strafeOrBack();
+    const float scale = follow ? 1.f / std::max(1.f, std::hypot(input.side, input.forward)) : 1.f;
+    const float pitchLimit = hover && input.forward < 0.f ? 16.f : 14.f;
     const float pitchGoal = high ? std::clamp(camera.x, -80.0f, 80.0f) :
-                            neutral ? 0.0f : -14.0f * input.forward;
+                            neutral ? 0.0f : -pitchLimit * input.forward * scale;
     const float maxRoll = high ? 45.0f : 22.0f;
-    const float bank = high ? -yawVelocity * 0.055f + input.side * 28.f : input.side * 8.f;
+    const float bank = high ? -yawVelocity * 0.055f + input.side * 28.f :
+                       input.side * (hover ? 18.f * scale : 8.f);
     const float rollGoal = neutral ? 0.0f : std::clamp(bank, -maxRoll, maxRoll);
     const float horizontal = std::hypot(currentVelocity_.x, currentVelocity_.y);
     const bool faceCamera = aiming && state_ == State::Hover;
@@ -280,7 +288,10 @@ void FlightController::orient(const Input& input, const Vector3& camera, float d
         yawGoal = camera.z;
     pitch_ += (pitchGoal - pitch_) * response(6.0f, dt);
     roll_ += (rollGoal - roll_) * response(5.5f, dt);
-    yaw_ = wrap(yaw_ + wrap(yawGoal - yaw_) * response(faceCamera ? 9.f : config_.turnRate, dt));
+    // Стрейф и задний ход задают перенос и наклон. Курс берём только
+    // из камеры, даже если инерция ещё уносит педа в другую сторону.
+    yaw_ = follow ? wrap(camera.z) :
+        wrap(yaw_ + wrap(yawGoal - yaw_) * response(faceCamera ? 9.f : config_.turnRate, dt));
     ENTITY::SET_ENTITY_ROTATION(owner_, pitch_, roll_, yaw_, 2, TRUE);
 }
 
@@ -495,7 +506,7 @@ FlightFrame FlightController::update(float dt, bool aiming) {
 
     wet_ = ENTITY::IS_ENTITY_IN_WATER(ped) || PED::IS_PED_SWIMMING(ped) ||
            PED::IS_PED_SWIMMING_UNDER_WATER(ped);
-    const Vector3 camera = CAM::GET_GAMEPLAY_CAM_ROT(2);
+    Vector3 camera = CAM::GET_GAMEPLAY_CAM_ROT(2);
     // Потеря фокуса, пауза или один неверный кадр камеры не должны
     // сбрасывать игрока с высоты. Старая капсула больше не применяется.
     if (process != GetCurrentProcessId() || UI::IS_PAUSE_MENU_ACTIVE() ||
@@ -503,6 +514,7 @@ FlightFrame FlightController::update(float dt, bool aiming) {
         if (owner_) {
             stopAtObstacle();
             suspended_ = true;
+            trackingView_ = false;
             ENTITY::SET_ENTITY_HAS_GRAVITY(ped, FALSE);
             PED::SET_PED_CAN_RAGDOLL(ped, FALSE);
             frame.player = ped;
@@ -540,6 +552,15 @@ FlightFrame FlightController::update(float dt, bool aiming) {
     // Читаем игровое действие приседания с учётом переназначений. Саму
     // задачу приседания блокируем только пока управляем персонажем в полёте.
     CONTROLS::DISABLE_CONTROL_ACTION(0, ControlDuck, TRUE);
+    // WASD уже прочитаны через GetAsyncKeyState. Не даём штатной ходьбе
+    // параллельно управлять персонажем. Оси обзора оставляем игре.
+    for (int action : {ControlMoveLeftRight, ControlMoveUpDown, ControlMoveUpOnly,
+                       ControlMoveDownOnly, ControlMoveLeftOnly, ControlMoveRightOnly,
+                       ControlMoveLeft, ControlMoveRight, ControlMoveUp, ControlMoveDown})
+        CONTROLS::DISABLE_CONTROL_ACTION(0, action, TRUE);
+    const bool wasTracking = trackingView_;
+    trackingView_ = false;
+    bool correctHeading = false;
     if (started) {
         // Включение в прыжке даёт ровно нулевую Vz до начала следующего тика.
         velocity(ped, currentVelocity_);
@@ -562,10 +583,25 @@ FlightFrame FlightController::update(float dt, bool aiming) {
         if (floorApproach_ && (!input.boost || input.forward <= 0.0f)) floorApproach_ = false;
         if (!floorApproach_) selectState(input, frame);
         if (!owner_) return frame;
+        // Если штатная камера пытается сама довернуть за перемещением,
+        // оставляем последний курс. Любой ввод обзора сразу получает приоритет.
+        trackingView_ = state_ == State::Hover && !blocked_ && input.strafeOrBack() &&
+            CAM::IS_GAMEPLAY_CAM_RENDERING() && CAM::IS_FOLLOW_PED_CAM_ACTIVE() &&
+            CAM::GET_FOLLOW_PED_CAM_VIEW_MODE() != 4;
+        if (trackingView_ && std::abs(CONTROLS::GET_CONTROL_NORMAL(0, ControlLookLeftRight)) < kEpsilon) {
+            if (wasTracking) camera.z = previousYaw_;
+            correctHeading = true;
+        }
         steer(input, camera, frame.dt);
         move(frame.dt);
     }
-    if (owner_) orient(input, camera, frame.dt, aiming);
+    if (owner_) {
+        orient(input, camera, frame.dt, aiming);
+        // Нулевой относительный угол после поворота педа восстанавливает
+        // мировой азимут камеры. Вертикальный обзор не трогаем.
+        if (correctHeading && state_ == State::Hover && !blocked_)
+            CAM::SET_GAMEPLAY_CAM_RELATIVE_HEADING(0.f);
+    }
     frame.landingRequested = frame.landingRequested || manualDescent_ || floorApproach_ || state_ == State::Landing;
     frame.state = state_;
     frame.speed = currentSpeed_;
