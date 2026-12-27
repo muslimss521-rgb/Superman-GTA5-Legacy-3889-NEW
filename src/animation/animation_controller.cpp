@@ -1,3 +1,4 @@
+#include "animation/flight_clips.h"
 #include "animation/animation_controller.h"
 
 #include <algorithm>
@@ -8,13 +9,6 @@ namespace superman {
 namespace {
 constexpr Hash kParachute = 0xFBAB5776u;
 constexpr int kHover = 0, kBoost = 1, kSuper = 2;
-struct Clip { const char* dict; const char* name; };
-constexpr Clip kClips[] = {
-    {"gtaxdev@hover_anim", "hover_anim"},
-    {"gtaxdev@boost_anim", "boost_anim"},
-    {"gtaxdev@superboost_anim", "superboost_anim"}
-};
-
 bool ready(int index) {
     return STREAMING::HAS_ANIM_DICT_LOADED(const_cast<char*>(kClips[index].dict)) != FALSE;
 }
@@ -120,8 +114,7 @@ void AnimationController::play(int index) {
         // позволяет зафиксировать нужный кадр, когда появится настоящая длительность.
         const float total = ENTITY::GET_ENTITY_ANIM_TOTAL_TIME(owner_,
             const_cast<char*>(clip.dict), const_cast<char*>(clip.name));
-        const float phase = std::isfinite(total) && total > 0.0001f ?
-            std::clamp(freezeSeconds_ / total, 0.0f, 0.999f) : 0.0f;
+        const float phase = posePhase(freezeSeconds_, total);
         ENTITY::SET_ENTITY_ANIM_CURRENT_TIME(owner_, const_cast<char*>(clip.dict),
                                             const_cast<char*>(clip.name), phase);
         ENTITY::SET_ENTITY_ANIM_SPEED(owner_, const_cast<char*>(clip.dict),

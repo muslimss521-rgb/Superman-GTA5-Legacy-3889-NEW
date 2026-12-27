@@ -63,3 +63,13 @@ if(FLIGHT_HOST_TESTS)
     add_test(NAME flight COMMAND flight_tests)
     add_test(NAME heat_vision COMMAND flight_tests heat)
 endif()
+
+# Single ASI profile with a fixed pose baked into the bundled YCD.
+set(FULL_ENGINE "" CACHE FILEPATH "User-supplied Superman.asi beside its original INI")
+if(FULL_ENGINE)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_custom_target(FullProfile
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/full_profile.py"
+                "${FULL_ENGINE}" "${CMAKE_CURRENT_BINARY_DIR}/FullProfile"
+        VERBATIM)
+endif()
