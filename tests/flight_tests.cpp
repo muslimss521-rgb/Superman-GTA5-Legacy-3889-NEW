@@ -35,6 +35,8 @@ struct Fake {
     bool superReady = true, core = true, activated = false, playing = false, shaking = false;
     int player = 1, chute = -1, clears = 0, moves = 0, starts = 0, plays = 0, stops = 0;
     int freezeCalls = 0, disabled = 0, flags = 0, dust = 0, flashes = 0, booms = 0;
+    int takeoffDust = 0, audioStarts = 0, windStarts = 0;
+    std::string shakeName;
     int camera = 0, released = 0, stoppedTrail = 0;
     float height = 50.0f, phase = -1.0f, duration = 2.0f, fov = 0.0f, shake = 0.0f;
     float playback = 0.0f;
@@ -150,14 +152,20 @@ PUINT64 nativeCall() {
     case 0x6C38AF3693A69A91ULL: /* _SET_PTFX_ASSET_NEXT_CALL */ CHECK(str(0) == "core"); sim.activated = true; break;
     case 0x25129531F77B9ED3ULL: /* START_PARTICLE_FX_NON_LOOPED_AT_COORD */
         CHECK(sim.core && sim.activated); sim.activated = false;
-        if (str(0) == "ent_dst_concrete_large") ++sim.dust; else ++sim.flashes;
+        if (str(0) == "ent_dst_concrete_large") ++sim.dust;
+        else if (str(0) == "ent_dst_dust") ++sim.takeoffDust;
+        else ++sim.flashes;
         sim.order += 'P'; break;
     case 0x1AE42C1660FD6517ULL: /* START_PARTICLE_FX_LOOPED_ON_ENTITY */
         CHECK(sim.core && sim.activated); sim.activated = false; return ret(42);
     case 0x74AFEF0D2E1E409BULL: /* DOES_PARTICLE_FX_LOOPED_EXIST */ return ret(1);
     case 0x8F75998877616996ULL: /* STOP_PARTICLE_FX_LOOPED */ ++sim.stoppedTrail; break;
     case 0xC5F68BE9613E2D18ULL: /* APPLY_FORCE_TO_ENTITY */ CHECK(f(4) > 0.0f); sim.pushed.push_back(num(0)); break;
-    case 0x67C540AA08E4A6F5ULL: /* PLAY_SOUND_FRONTEND */ if (str(1) == "FocusIn") ++sim.booms; break;
+    case 0x67C540AA08E4A6F5ULL: /* PLAY_SOUND_FRONTEND */
+        ++sim.audioStarts;
+        if (str(1) == "FocusIn") ++sim.booms;
+        if (str(1) == "WIND") ++sim.windStarts;
+        break;
     case 0x430386FE9BF80B45ULL: /* GET_SOUND_ID */ return ret(17);
     case 0x353FC880830B88FAULL: /* RELEASE_SOUND_ID */ ++sim.released; break;
     case 0x65019750A0324133ULL: /* GET_GAMEPLAY_CAM_FOV */ return ret(60.0f);
@@ -167,7 +175,8 @@ PUINT64 nativeCall() {
     case 0xA7A932170592B50EULL: /* DOES_CAM_EXIST */ return ret(int(num(0) == 12));
     case 0xB13C14F66A00D047ULL: /* SET_CAM_FOV */ CHECK(num(0) == 12); sim.fov = f(1); break;
     case 0x865908C81A2C22E9ULL: /* DESTROY_CAM */ CHECK(num(0) == 12); sim.camera = 0; break;
-    case 0xFD55E49555E017CFULL: /* SHAKE_GAMEPLAY_CAM */ sim.shaking = true; break;
+    case 0xFD55E49555E017CFULL: /* SHAKE_GAMEPLAY_CAM */
+        sim.shaking = true; sim.shakeName = str(0); break;
     case 0xA87E00932DB4D85DULL: /* SET_GAMEPLAY_CAM_SHAKE_AMPLITUDE */ sim.shake = f(0); break;
     case 0x016C090630DF1F89ULL: /* IS_GAMEPLAY_CAM_SHAKING */ return ret(int(sim.shaking));
     case 0x0EF93E9F3D08C178ULL: /* STOP_GAMEPLAY_CAM_SHAKING */ sim.shaking = false; break;
@@ -223,6 +232,10 @@ void configTest() {
     CHECK(c.doubleTapWindowMs == 2000 && !c.superboostExitOnRelease && !c.windEnabled);
     CHECK(c.toggleKey == VK_F1 + 11 && c.boostKey == VK_RSHIFT && c.superboostFreezeSeconds == 0);
     sim.values.clear();
+    CHECK(!FlightConfig::load(&sim).superboostExitOnRelease);
+    sim.values[L"Flight.ExitFlightOnSuperboostRelease"] = L"bad";
+    CHECK(!FlightConfig::load(&sim).superboostExitOnRelease);
+    sim.values[L"Flight.ExitFlightOnSuperboostRelease"] = L"true";
     CHECK(FlightConfig::load(&sim).superboostExitOnRelease);
 }
 
@@ -314,6 +327,8 @@ void inputTest() {
         sim.ms = first + delay - 10;
         sim.keys[VK_SHIFT] = true;
         CHECK(s.tick(0.01f).sonicBoom == (delay == 800));
+        sim.keys[VK_SHIFT] = false;
+        CHECK(s.tick().active() && !sim.gravity);
     }
     FlightConfig c;
     c.superboostDoubleTap = false;
@@ -323,23 +338,40 @@ void inputTest() {
     noTap.tick();
     sim.keys[VK_SHIFT] = true;
     CHECK(noTap.tick().state == S::Boost);
+    c.superboostDoubleTap = true;
+    c.superboostExitOnRelease = true;
     for (int key : {int('W'), int(VK_SHIFT)}) {
-        Scenario s;
+        Scenario s(c);
         s.super();
         sim.keys[key] = false;
         CHECK(s.tick().state == S::Grounded && sim.moves == 0 && sim.gravity);
         CHECK(sim.rotation.x == 0 && sim.rotation.y == 0 && sim.velocity.y == 0);
     }
-    c.superboostDoubleTap = true;
-    c.superboostExitOnRelease = false;
-    Scenario b(c);
-    b.super();
-    sim.keys[VK_SHIFT] = false;
-    CHECK(b.tick().state == S::Braking && !sim.gravity && sim.moves == 0);
-    CHECK(near(sim.velocity.y, 0.1f));
-    sim.keys['W'] = false;
-    for (int i = 0; i < 300; ++i) b.tick();
-    CHECK(b.frame.state == S::Hover && !sim.gravity);
+    // По умолчанию остаёмся в воздухе при любом порядке отпускания клавиш.
+    // Проверяем быстрый второй тап и отпускание после разгона на полной скорости.
+    for (int heldFrames : {0, 130}) {
+        for (int released : {1, 2, 3}) {
+            Scenario b;
+            b.super();
+            for (int i = 0; i < heldFrames; ++i) b.tick();
+            const int moves = sim.moves;
+            const float speed = b.frame.speed;
+            if (released & 1) sim.keys['W'] = false;
+            if (released & 2) sim.keys[VK_SHIFT] = false;
+            CHECK(b.tick().state == S::Braking && !sim.gravity && !sim.ragdoll);
+            CHECK(sim.moves == moves && near(sim.velocity.y, 0.1f) && b.frame.speed < speed);
+            for (int i = 0; i < 300; ++i) {
+                CHECK(b.tick().active() && !sim.gravity && !sim.ragdoll && !b.frame.sonicBoom);
+                if (b.frame.state == S::Hover) break;
+            }
+            CHECK(b.frame.state == S::Hover && near(b.frame.speed, 0.0f));
+            sim.keys['W'] = sim.keys[VK_SHIFT] = false;
+            sim.duckEdge = true;
+            CHECK(b.tick().state == S::Braking && sim.velocity.z < 0);
+            sim.height = 1.1f;
+            CHECK(b.tick().state == S::Landing && sim.gravity);
+        }
+    }
 }
 
 void collisionTest() {
@@ -526,6 +558,37 @@ void animationTest() {
     anim.shutdown();
 }
 
+void silentStartTest() {
+    // Проверяем настоящий порядок Runtime при старте с земли и из свободного падения.
+    for (bool air : {false, true}) {
+        sim = Fake{};
+        sim.air = air;
+        Runtime runtime;
+        runtime.initialize(&sim);
+        sim.keys['H'] = true;
+        runtime.update();
+        sim.keys['H'] = false;
+        if (!air) CHECK(sim.shakeName == "DAMPED_HAND_SHAKE");
+        for (int i = 0; i < 60; ++i) runtime.update();
+        CHECK(sim.audioStarts == 0 && sim.dust == 0 && sim.flashes == 0);
+        CHECK(sim.takeoffDust == (air ? 0 : 1));
+        sim.keys['W'] = sim.keys[VK_SHIFT] = true;
+        for (int i = 0; i < 6; ++i) runtime.update();
+        CHECK(sim.audioStarts == 0);
+        sim.keys[VK_SHIFT] = false;
+        runtime.update();
+        sim.keys[VK_SHIFT] = true;
+        runtime.update();
+        CHECK(sim.booms == 1 && sim.windStarts == 0);
+        for (int i = 0; i < 30; ++i) runtime.update();
+        CHECK(sim.audioStarts == 2 && sim.windStarts == 1 && sim.booms == 1);
+        sim.keys[VK_SHIFT] = sim.keys['W'] = false;
+        runtime.update();
+        CHECK(!sim.gravity && sim.released == 1 && sim.playing);
+        runtime.shutdown();
+    }
+}
+
 void effectsTest() {
     sim = Fake{};
     FlightEffectsController fx;
@@ -539,9 +602,12 @@ void effectsTest() {
     fx.update(frame);
     fx.update(frame);
     CHECK(sim.booms == 1 && sim.flashes == 1);
+    for (int i = 0; i < 18; ++i) fx.update(frame);
+    CHECK(sim.windStarts == 1);
     frame.state = S::Landing;
     fx.update(frame);
     CHECK(sim.dust == 1 && near(sim.shake, 0.65f) && sim.camera == 0);
+    CHECK(sim.shakeName == "SMALL_EXPLOSION_SHAKE");
     CHECK(sim.released == 1 && sim.stoppedTrail == 1);
     CHECK(sim.pushed == std::vector<int>({2, 3, 4}));
     frame.state = S::Grounded;
@@ -590,7 +656,8 @@ int main() {
     collisionTest();
     manualLandingTest();
     animationTest();
+    silentStartTest();
     effectsTest();
     runtimeTest();
-    std::printf("PASS: 9 groups, %d checks\n", checks);
+    std::printf("PASS: 10 groups, %d checks\n", checks);
 }

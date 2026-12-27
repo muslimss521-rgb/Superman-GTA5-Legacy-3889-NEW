@@ -103,7 +103,7 @@ FlightConfig FlightConfig::load(HMODULE module) {
     c.rightKey = f.binding(L"RightKey", c.rightKey);
     c.boostKey = f.binding(L"BoostKey", c.boostKey);
     c.superboostDoubleTap = f.flag(L"SuperboostDoubleTap", true);
-    c.superboostExitOnRelease = f.flag(L"ExitFlightOnSuperboostRelease", true);
+    c.superboostExitOnRelease = f.flag(L"ExitFlightOnSuperboostRelease", c.superboostExitOnRelease);
     c.superboostFreezeSeconds = f.number(L"SuperboostFrozenTimeSec", 1.0f, 0.0f, 3600.0f);
     const float legacySeconds = f.number(L"DoubleTapWindow", 0.8f, 0.1f, 2.0f);
     c.doubleTapWindowMs = static_cast<DWORD>(std::lround(

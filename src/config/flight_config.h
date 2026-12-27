@@ -11,7 +11,7 @@ struct FlightConfig {
     int leftKey = 'A', rightKey = 'D', boostKey = VK_SHIFT;
     bool superboostDoubleTap = true;
     DWORD doubleTapWindowMs = 800;
-    bool superboostExitOnRelease = true;
+    bool superboostExitOnRelease = false;
     float superboostFreezeSeconds = 1.0f;
 
     // Скорости в м/с, коэффициенты экспоненты в 1/с, расстояния в метрах.

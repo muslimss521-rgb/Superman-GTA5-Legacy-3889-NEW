@@ -14,7 +14,9 @@ inline void USE_PARTICLE_FX_ASSET(char* name) { _SET_PTFX_ASSET_NEXT_CALL(name);
 namespace superman {
 namespace {
 constexpr float kRadius = 7.5f;
-constexpr const char* kDust = "ent_dst_concrete_large";
+constexpr const char* kTakeoffDust = "ent_dst_dust";
+constexpr const char* kLandingDust = "ent_dst_concrete_large";
+constexpr float kWindStartDelay = 0.35f;
 constexpr const char* kFlash = "exp_grd_flare";
 
 void push(Entity entity, const Vector3& center, float power, bool pedestrian) {
@@ -41,6 +43,7 @@ void push(Entity entity, const Vector3& center, float power, bool pedestrian) {
 
 void FlightEffectsController::initialize(const FlightConfig& config) {
     config_ = config;
+    windDelay_ = kWindStartDelay;
     if (config.enabled) {
         STREAMING::REQUEST_NAMED_PTFX_ASSET(const_cast<char*>("core"));
         requested_ = true;
@@ -118,7 +121,8 @@ void FlightEffectsController::setShake(Shake kind, float intensity) {
         shake_ = kind;
     }
     if (kind == Shake::Off) return;
-    const char* name = kind == Shake::Dive ? "SKY_DIVING_SHAKE" : "SMALL_EXPLOSION_SHAKE";
+    const char* name = kind == Shake::Dive ? "SKY_DIVING_SHAKE" :
+                       kind == Shake::Lift ? "DAMPED_HAND_SHAKE" : "SMALL_EXPLOSION_SHAKE";
     if (!CAM::IS_GAMEPLAY_CAM_SHAKING()) {
         CAM::SHAKE_GAMEPLAY_CAM(const_cast<char*>(name), intensity);
         ownsShake_ = true;
@@ -139,7 +143,9 @@ void FlightEffectsController::updateWind(bool fast, float dt) {
         AUDIO::RELEASE_SOUND_ID(wind_);
         wind_ = -1;
     }
-    if (!fast) { windDelay_ = 0.0f; return; }
+    // Ветер только при устойчивом разгоне. Взлёт и короткий первый тап
+    // Shift не должны запускать или перезапускать звуковую дорожку.
+    if (!fast) { windDelay_ = kWindStartDelay; return; }
     if (wind_ == -1 && windDelay_ <= 0.0f) {
         wind_ = AUDIO::GET_SOUND_ID();
         if (wind_ >= 0)
@@ -190,21 +196,22 @@ void FlightEffectsController::updateParticles(const FlightFrame& frame, float ra
 void FlightEffectsController::update(const FlightFrame& frame) {
     if (!config_.enabled) return;
     const bool landing = frame.state == FlightState::Landing && config_.landingShockwaveEnabled;
-    const bool boom = frame.sonicBoom && config_.sonicBoomEnabled;
+    const bool boom = frame.state == FlightState::Superboost && frame.sonicBoom && config_.sonicBoomEnabled;
     if (frame.active()) impactTime_ = 0.0f;
     else impactTime_ = std::max(0.0f, impactTime_ - frame.dt);
     if ((frame.tookOff || landing || boom) && frame.player && ENTITY::DOES_ENTITY_EXIST(frame.player)) {
         const auto center = ENTITY::GET_ENTITY_COORDS(frame.player, TRUE);
         auto feet = center;
         feet.z -= 0.9f;
-        if (frame.tookOff) bursts_[0] = {kDust, feet, 0.9f, 0.5f};
+        // На старте только пыль. Разрушение бетона оставляем для удара о землю.
+        if (frame.tookOff) bursts_[0] = {kTakeoffDust, feet, 0.9f, 0.5f};
         if (boom) {
             AUDIO::PLAY_SOUND_FRONTEND(-1, const_cast<char*>("FocusIn"),
                                        const_cast<char*>("HintCamSounds"), TRUE);
             bursts_[1] = {kFlash, center, 1.2f, 0.5f};
         }
         if (landing) {
-            bursts_[2] = {kDust, feet, 1.8f, 0.5f};
+            bursts_[2] = {kLandingDust, feet, 1.8f, 0.5f};
             impactTime_ = 0.20f;
             shockwave(frame.player, center);
         }
