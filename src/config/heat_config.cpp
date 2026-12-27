@@ -62,6 +62,7 @@ int family(int vk) {
 }
 void bindings(Config& c, const FlightConfig& f) {
     bool used[256]{};
+    used[VK_F1 + 9] = true;
     if (f.enabled) {
         for (int vk : {f.forwardKey, f.backwardKey, f.leftKey, f.rightKey, f.boostKey, f.toggleKey, int(VK_CONTROL)})
             used[family(vk)] = true;

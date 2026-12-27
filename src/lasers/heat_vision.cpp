@@ -369,7 +369,9 @@ void HeatVisionController::update(const FlightFrame& frame) {
         if (changed && allowed) owner_ = 0;
         return;
     }
-    if (!input.fire) waitRelease_ = false;
+    // После первого прыжка режим недоступен. Разрешаем новое нажатие
+    // ровно на втором пробеле, но не переносим удерживаемый огонь из прыжка.
+    if (!input.fire || (frame.enteredHover && !previous.fire)) waitRelease_ = false;
     if (!owner_) {
         owner_ = ped;
         model_ = model;

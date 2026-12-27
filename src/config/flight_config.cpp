@@ -12,6 +12,11 @@ FlightConfig FlightConfig::load(HMODULE module) {
     c.enabled = f.flag(L"Enabled", true);
     c.safeToggleLanding = f.flag(L"SafeToggleLanding", true);
     c.toggleKey = f.binding(L"ToggleKey", c.toggleKey);
+    // Старый комплект поставлялся с H. Обновление одного ASI также
+    // должно включать двойной пробел. F10 зарезервирована за всем модом.
+    if (c.toggleKey == 'H' || c.toggleKey == VK_F1 + 9) c.toggleKey = VK_SPACE;
+    c.flightTapMs = static_cast<DWORD>(std::lround(
+        f.number(L"FlightDoubleTapMs",400.f,150.f,1000.f)));
     c.forwardKey = f.binding(L"ForwardKey", c.forwardKey);
     c.backwardKey = f.binding(L"BackwardKey", c.backwardKey);
     c.leftKey = f.binding(L"LeftKey", c.leftKey);

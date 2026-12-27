@@ -70,7 +70,13 @@ void Runtime::updateProtection(bool active, float dt) {
 }
 
 void Runtime::initialize(HMODULE module) {
-    if (initialized_) return;
+    if (module_) return;
+    module_ = module;
+    lastPower_ = FlightController::powerDown();
+}
+
+void Runtime::activate() {
+    const auto module = module_;
     const auto path = ini::iniPath(module);
     if (!path.empty() && !ini::Section(path, L"General").flag(L"Enabled", true)) return;
     const auto config = FlightConfig::load(module);
@@ -97,6 +103,27 @@ void Runtime::initialize(HMODULE module) {
 }
 
 void Runtime::update() {
+    if (!module_) return;
+    // До F10 не загружаем ресурсы и не перехватываем действия GTA.
+    const bool down = FlightController::powerDown();
+    const bool toggle = down && !lastPower_;
+    lastPower_ = down;
+    if (toggle) {
+        DWORD process = 0;
+        GetWindowThreadProcessId(GetForegroundWindow(), &process);
+        if (process == GetCurrentProcessId() && !UI::IS_PAUSE_MENU_ACTIVE()) {
+            const bool wasActive = initialized_;
+            if (wasActive) deactivate();
+            else activate();
+            if (wasActive != initialized_) {
+                UI::_SET_NOTIFICATION_TEXT_ENTRY(const_cast<char*>("STRING"));
+                UI::_ADD_TEXT_COMPONENT_STRING(const_cast<char*>(
+                    initialized_ ? "Superman ~g~ON" : "Superman ~r~OFF"));
+                UI::_DRAW_NOTIFICATION(FALSE, FALSE);
+            }
+            return;
+        }
+    }
     if (!initialized_) return;
     // Только контроллер полёта меняет автомат. Все потребители видят один и тот же
     // кадр, включая результаты коллизий, Landing и одноразовый переход на сверхзвук.
@@ -115,6 +142,11 @@ void Runtime::update() {
 }
 
 void Runtime::shutdown() noexcept {
+    deactivate();
+    module_ = nullptr;
+}
+
+void Runtime::deactivate() noexcept {
     if (!initialized_) return;
     releaseProtection();
     heat_.shutdown();

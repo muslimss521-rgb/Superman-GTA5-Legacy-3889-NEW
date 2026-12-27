@@ -16,7 +16,7 @@ struct FlightFrame {
     float speed = 0.0f, dt = 0.0f;
     bool tookOff = false, sonicBoom = false;
 
-    bool landingRequested = false;
+    bool landingRequested = false, enteredHover = false;
     float forward = 0.f, side = 0.f, horizontal = 0.f;
     const char* motion = "idle";
 
@@ -43,6 +43,7 @@ struct Vec3 {
 
 class FlightController {
 public:
+    static bool powerDown();
     static void keyboard(DWORD key, WORD, BYTE, BOOL, BOOL, BOOL, BOOL up);
     void initialize(const FlightConfig& config);
     FlightFrame update(float dt, bool aiming = false);
@@ -74,7 +75,8 @@ private:
     BOOL ragdoll_ = TRUE;
     bool lastToggle_ = false, lastBoost_ = false, primed_ = false;
     bool releaseBrake_ = false, blocked_ = false, sweptBrake_ = false;
-    DWORD tapTime_ = 0;
+    DWORD tapTime_ = 0, flightTapTime_ = 0;
+    Ped firstTapPed_ = 0;
     float timer_ = 0.0f, bob_ = 0.0f, drag_ = 0.0f;
     float pitch_ = 0.0f, roll_ = 0.0f, yaw_ = 0.0f, previousYaw_ = 0.0f;
     float currentSpeed_ = 0.0f;

@@ -19,7 +19,10 @@ private:
     float grace_ = 2.f, remaining_ = 0.f;
     void updateProtection(bool active, float dt);
     void releaseProtection() noexcept;
-    bool initialized_ = false;
+    HMODULE module_ = nullptr;
+    bool initialized_ = false, lastPower_ = false;
+    void activate();
+    void deactivate() noexcept;
     HeatVisionController heat_;
     FlightController flight_;
     AnimationController animation_;

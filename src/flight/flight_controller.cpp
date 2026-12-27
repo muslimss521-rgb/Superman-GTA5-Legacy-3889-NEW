@@ -30,6 +30,7 @@ float wrap(float angle) { return std::remainder(angle, 360.0f); }
 // В обработчике окна нельзя вызывать нативы. Храним только удержание
 // направлений. У экранной клавиатуры сообщения и AsyncKeyState могут расходиться.
 std::atomic<unsigned> held{0};
+std::atomic<bool> powerHeld{false}, spaceHeld{false};
 unsigned directionBit(int code) {
     switch (code) {
         case 'W': return 1u;
@@ -93,7 +94,13 @@ int poll(int handle, BOOL& hit, Vector3& point, Vector3& normal) {
 
 float flight_detail::Vec3::length() const { return std::sqrt(dot(*this)); }
 
+bool FlightController::powerDown() {
+    return powerHeld.load() || key(VK_F1 + 9);
+}
+
 void FlightController::keyboard(DWORD code, WORD, BYTE, BOOL, BOOL, BOOL, BOOL up) {
+    if (code == VK_F1 + 9) { powerHeld.store(!up); return; }
+    if (code == VK_SPACE) { spaceHeld.store(!up); return; }
     if (code > 255) return;
     const unsigned bit = directionBit(static_cast<int>(code));
     if (!bit) return;
@@ -105,13 +112,16 @@ void FlightController::initialize(const FlightConfig& config) {
     held.store(0);
     config_ = config;
     suspended_ = false;
-    lastToggle_ = key(config_.toggleKey);
+    firstTapPed_ = 0;
+    lastToggle_ = key(config_.toggleKey) || (config_.toggleKey == VK_SPACE &&
+        (spaceHeld.load() || pressed(ControlJump)));
     lastBoost_ = key(config_.boostKey);
 }
 
 FlightController::Input FlightController::sample() {
     Input input;
-    const bool toggle = key(config_.toggleKey);
+    const bool toggle = key(config_.toggleKey) || (config_.toggleKey == VK_SPACE &&
+        (spaceHeld.load() || pressed(ControlJump)));
     const bool flying = owner_ || toggle;
     input.boost = key(config_.boostKey) ||
         (flying && config_.boostKey == VK_SHIFT && pressed(ControlSprint));
@@ -159,6 +169,7 @@ void FlightController::disable(State next) noexcept {
         }
     }
     held.store(0);
+    firstTapPed_ = 0;
     owner_ = 0;
     state_ = next;
     currentVelocity_ = targetVelocity_ = {};
@@ -628,7 +639,7 @@ FlightFrame FlightController::update(float dt, bool aiming) {
     Input input = sample();
     frame.forward = input.forward;
     frame.side = input.side;
-    if (!owner_ && !input.toggleEdge) return frame;
+    if (!owner_ && !input.toggleEdge && !firstTapPed_) return frame;
 
     const Ped ped = PLAYER::PLAYER_PED_ID();
     DWORD process = 0;
@@ -637,6 +648,7 @@ FlightFrame FlightController::update(float dt, bool aiming) {
         STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() || !exists(ped) ||
         ENTITY::IS_ENTITY_DEAD(ped) || PED::IS_PED_IN_ANY_VEHICLE(ped, TRUE);
     if (interrupted || (owner_ && (owner_ != ped || ENTITY::GET_ENTITY_MODEL(ped) != model_))) {
+        firstTapPed_ = 0;
         suspended_ = false;
         if (owner_) disable();
         return frame;
@@ -653,6 +665,8 @@ FlightFrame FlightController::update(float dt, bool aiming) {
         !finite(vec(camera)) ? "camera" : nullptr;
     if (pause) {
         held.store(0);
+        firstTapPed_ = 0;
+        spaceHeld.store(false);
         frame.motion = pause;
         if (owner_) {
             stopAtObstacle();
@@ -668,6 +682,19 @@ FlightFrame FlightController::update(float dt, bool aiming) {
     if (suspended_) {
         input = {};
         suspended_ = false;
+    }
+    // Одно нажатие остаётся штатным прыжком. Считаем только два фронта
+    // с отпусканием между ними. Таймер Shift и таймер полёта независимы.
+    if (config_.toggleKey == VK_SPACE && (input.toggleEdge || firstTapPed_)) {
+        const DWORD now = GAMEPLAY::GET_GAME_TIMER();
+        if (firstTapPed_ != ped || now - flightTapTime_ > config_.flightTapMs)
+            firstTapPed_ = 0;
+        if (input.toggleEdge) {
+            input.toggleEdge = firstTapPed_ != 0;
+            firstTapPed_ = input.toggleEdge ? 0 : ped;
+            flightTapTime_ = now;
+        }
+        if (!owner_ && !input.toggleEdge) return frame;
     }
     const bool started = !owner_;
     bool requestDescent = false, cancelDescent = false;
@@ -688,6 +715,7 @@ FlightFrame FlightController::update(float dt, bool aiming) {
             (!PED::IS_PED_ON_FOOT(ped) || PED::IS_PED_RAGDOLL(ped))) return frame;
         enable(ped, camera.z);
         frame.tookOff = state_ == State::Takeoff;
+        frame.enteredHover = !wet_ && state_ == State::Hover;
     }
     frame.player = ped;
     frame.motion = "takeoff";

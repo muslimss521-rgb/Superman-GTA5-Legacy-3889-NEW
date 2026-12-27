@@ -7,7 +7,8 @@ namespace superman {
 // Снимок настроек на одну сессию скрипта. В тике нет чтения INI и разбора строк.
 struct FlightConfig {
     bool enabled = true, debugFlight = false;
-    int toggleKey = 'H', forwardKey = 'W', backwardKey = 'S';
+    DWORD flightTapMs = 400;
+    int toggleKey = VK_SPACE, forwardKey = 'W', backwardKey = 'S';
     int leftKey = 'A', rightKey = 'D', boostKey = VK_SHIFT;
     bool safeToggleLanding = true;
     bool superboostDoubleTap = true;

@@ -386,6 +386,24 @@ PUINT64 nativeCall() {
     return answer;
 }
 namespace {
+void power(Runtime& runtime) {
+    sim.keys[VK_F1+9] = true;
+    runtime.update();
+    sim.keys[VK_F1+9] = false;
+    runtime.update();
+}
+void firstSpace(Runtime& runtime) {
+    sim.keys[VK_SPACE] = true;
+    runtime.update();
+    sim.keys[VK_SPACE] = false;
+    sim.ms += 100;
+    runtime.update();
+}
+void prepareFlight(Runtime& runtime) {
+    runtime.initialize(&sim);
+    power(runtime);
+    firstSpace(runtime);
+}
 struct Scenario {
     FlightController flight;
     FlightFrame frame;
@@ -405,10 +423,15 @@ struct Scenario {
         sim.duckEdge = false;
         return frame;
     }
-    void start() {
-        sim.keys['H'] = true;
+    FlightFrame start() {
+        sim.keys[VK_SPACE] = true;
         tick();
-        sim.keys['H'] = false;
+        sim.keys[VK_SPACE] = false;
+        tick();
+        sim.keys[VK_SPACE] = true;
+        tick();
+        sim.keys[VK_SPACE] = false;
+        return frame;
     }
     void boost() {
         start();
@@ -472,8 +495,7 @@ void movementTest() {
     CHECK(s.tick().state == S::Braking && s.frame.speed > 9.0f);
     for (int i = 0; i < 150; ++i) s.tick();
     CHECK(s.frame.state == S::Hover && near(sim.rotation.x, 0.0f));
-    sim.keys['H'] = true;
-    CHECK(s.tick().state == S::Grounded && sim.gravity && sim.ragdoll);
+    CHECK(s.start().state == S::Grounded && sim.gravity && sim.ragdoll);
     CHECK(sim.rotation.x == 0 && sim.rotation.y == 0);
 
     Scenario a;
@@ -797,12 +819,10 @@ void manualLandingTest() {
     interrupted.start();
     sim.duckEdge = true;
     interrupted.tick();
-    sim.keys['H'] = true;
-    CHECK(interrupted.tick().state == S::Hover && !sim.gravity && sim.velocity.z == 0);
-    sim.keys['H'] = false;
+    CHECK(interrupted.start().state == S::Hover && !sim.gravity && sim.velocity.z == 0);
+    sim.keys[VK_SPACE] = false;
     interrupted.tick();
-    sim.keys['H'] = true;
-    CHECK(interrupted.tick().landingRequested && !sim.gravity && sim.velocity.z < 0);
+    CHECK(interrupted.start().landingRequested && !sim.gravity && sim.velocity.z < 0);
     sim.height = 1.1f;
     CHECK(interrupted.tick().state == S::Landing && sim.gravity);
 
@@ -820,11 +840,11 @@ void manualLandingTest() {
     sim = Fake{};
     Runtime runtime;
     sim.values[L"HeatVision.Enabled"] = L"false";
-    runtime.initialize(&sim);
-    sim.keys['H'] = true;
+    prepareFlight(runtime);
+    sim.keys[VK_SPACE] = true;
     runtime.update();
     CHECK(sim.disabled == 19);
-    sim.keys['H'] = false;
+    sim.keys[VK_SPACE] = false;
     sim.duckEdge = true;
     runtime.update();
     CHECK(sim.velocity.z < 0 && sim.pushed.empty() && sim.dust == 0);
@@ -926,8 +946,7 @@ void waterTest() {
     sim.height = 10;
     CHECK(s.tick().state == S::Boost && !sim.gravity);
     sim.wet = true;
-    sim.keys['H'] = true;
-    CHECK(!s.tick().active() && sim.gravity);
+    CHECK(!s.start().active() && sim.gravity);
 }
 void handoffTest() {
     for (float dt : {1.f/30,1.f/60,1.f/120}) {
@@ -1013,10 +1032,10 @@ void silentStartTest() {
         sim.air = air;
         Runtime runtime;
         sim.values[L"HeatVision.Enabled"] = L"false";
-        runtime.initialize(&sim);
-        sim.keys['H'] = true;
+        prepareFlight(runtime);
+        sim.keys[VK_SPACE] = true;
         runtime.update();
-        sim.keys['H'] = false;
+        sim.keys[VK_SPACE] = false;
         if (!air) CHECK(sim.shakeName == "DAMPED_HAND_SHAKE");
         for (int i = 0; i < 60; ++i) runtime.update();
         CHECK(sim.audioStarts == 0 && sim.dust == 0 && sim.flashes == 0);
@@ -1088,15 +1107,15 @@ void protectionTest() {
         if (mode == 3) sim.values[L"Protection.Explosion"] = L"false";
         sim.proofs[1] = sim.proofs[6] = TRUE;
         const auto initial = sim.proofs;
-        runtime.initialize(&sim);
-        sim.keys['H'] = true;
+        prepareFlight(runtime);
+        sim.keys[VK_SPACE] = true;
         runtime.update();
         CHECK(!sim.legIK && sim.blastGuard == (mode != 1));
         if (mode == 0 || mode == 3) {
             CHECK(sim.proofs[2] == (mode == 0) && sim.proofs[3] && !sim.proofs[0]);
             CHECK(sim.proofs[1] && sim.proofs[6] && sim.proofWrites == 1);
         } else CHECK(sim.proofs == initial && !sim.proofWrites);
-        sim.keys['H'] = false;
+        sim.keys[VK_SPACE] = false;
         sim.height = 1.f;
         sim.duckEdge = true;
         runtime.update();
@@ -1134,12 +1153,54 @@ void protectionTest() {
     CHECK(sim.velocity.x < 0);
 }
 void runtimeTest() {
+    {
+        sim = Fake{};
+        Runtime gate;
+        sim.values[L"Flight.ToggleKey"] = L"H";
+        gate.initialize(&sim);
+        firstSpace(gate);
+        firstSpace(gate);
+        CHECK(sim.gravity && !sim.disabled && !sim.playing && !sim.starts);
+        power(gate);
+        sim.keys['H'] = true;
+        gate.update();
+        CHECK(sim.gravity);
+        sim.keys['H'] = false;
+        firstSpace(gate);
+        sim.ms += 301;
+        sim.keys[VK_SPACE] = true;
+        gate.update();
+        CHECK(sim.gravity);
+        for (int i=0;i<5;++i) gate.update();
+        CHECK(sim.gravity);
+        sim.keys[VK_SPACE] = false;
+        gate.update();
+        sim.ms += 400;
+        sim.keys[VK_SPACE] = true;
+        gate.update();
+        CHECK(!sim.gravity && sim.playing);
+        sim.keys[VK_SPACE] = false;
+        sim.keys[VK_F1+9] = true;
+        gate.update();
+        CHECK(sim.gravity && sim.ragdoll && !sim.playing && !sim.blastGuard);
+        const int disabled = sim.disabled;
+        firstSpace(gate);
+        firstSpace(gate);
+        CHECK(sim.gravity && sim.disabled == disabled);
+        sim.keys[VK_F1+9] = false;
+        gate.update();
+        power(gate);
+        firstSpace(gate);
+        firstSpace(gate);
+        CHECK(!sim.gravity);
+        gate.shutdown();
+    }
     sim = Fake{};
     sim.air = false;
     Runtime runtime;
     sim.values[L"HeatVision.Enabled"] = L"false";
-    runtime.initialize(&sim);
-    sim.keys['H'] = true;
+    prepareFlight(runtime);
+    sim.keys[VK_SPACE] = true;
     runtime.update();
     CHECK(sim.order == "VAP");
     runtime.shutdown();
@@ -1155,7 +1216,7 @@ void runtimeTest() {
         if (i == 0 || i == 4) {
             CHECK(s.tick().state == S::Hover && !sim.gravity && !sim.ragdoll);
             sim.focus = sim.control = true;
-            sim.keys['H'] = true;
+            sim.keys[VK_SPACE] = true;
             CHECK(s.tick().state == S::Hover && !sim.gravity);
             s.flight.shutdown();
             CHECK(sim.gravity && sim.ragdoll);

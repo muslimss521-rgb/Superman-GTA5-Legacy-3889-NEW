@@ -23,7 +23,7 @@ inline void flight(const FlightFrame& f) {
     if (!record || !f.player) return;
     char* now = record + sizeof(header)-1;
     char* last = now + rowSize;
-    if (f.tookOff) std::memset(last, ' ', rowSize);
+    if (f.tookOff || f.enteredHover) std::memset(last, ' ', rowSize);
     auto write = [&](char* row, const char* title) {
         char buf[rowSize]{};
         std::snprintf(buf,sizeof(buf),"%s mode=%s F=%.2f side=%.2f speed=%.2f xy=%.2f dt=%.4f",
