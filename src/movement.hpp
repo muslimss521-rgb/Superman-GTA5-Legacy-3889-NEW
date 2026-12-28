@@ -32,6 +32,16 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
     float fall;
     bool ownsBody()const{return air||landingState(current)||current==S::TakeOff;}
     bool protectedAction()const{return ownsBody()&&priority>=85;}
+    void guardFlight()const{
+        if(!air)return;
+        // Reset flags expire each frame. Never edit inventory or persistent ped config.
+        constexpr int disableParachuting=217, disableHeadSolver=135, disableBodyLookSolver=186;
+        call(SET_PED_RESET_FLAG,frame.hero,disableParachuting,1);
+        call(SET_PED_RESET_FLAG,frame.hero,disableHeadSolver,1);
+        call(SET_PED_RESET_FLAG,frame.hero,disableBodyLookSolver,1);
+        call(DISABLE_CONTROL_ACTION,0,144,1); // parachute deploy
+        call(DISABLE_CONTROL_ACTION,0,145,1); // parachute detach
+    }
     void sonic(bool active){
         if(fast==active)return;
         fast=active;

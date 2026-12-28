@@ -110,8 +110,16 @@
     interrupted=false;step(50);assert(resumes&&flight.air);
     for(int i=0;i<250;i++)step();
     assert(animations.watch.attempts==0);
-    falling=true;step();step(170);falling=false;step();
-    assert(plays==steady+2);
+    falling=true;
+    for(int i=0;i<400;++i)step();
+    assert(plays==steady+1&&flight.air&&!gravity&&forcedStarts==0);
+    interrupted=true;gravity=1;step();step(170);
+    assert(plays==steady+2&&forcedStarts==1&&!gravity);
+    interrupted=false;step();
+    for(int i=0;i<220;++i)step();
+    assert(flight.air&&plays==steady+2&&animations.watch.attempts==0);
+    falling=false;
+    puts("PASS scoped parachute guard, lingering freefall, confirmed takeover and return to hover");
     stall=true;step(300);step(1150);step(170);stall=false;step();
     assert(plays==steady+3);
     stopAir();takeoff();

@@ -38,7 +38,7 @@ void enable(){
     for(auto& list:pool)list.loaded=false;
     enabled=true;notify("BlackWhite ON");
 }
-void tick(bool startup){
+void updateMod(bool startup){
     int hero=call(PLAYER_PED_ID);
     if(enabled&&(frame.hero!=hero||!living(hero)||heroModel!=call(GET_ENTITY_MODEL,hero))){
         logLine("Disabling",frame.hero!=hero?"ped changed":!living(hero)?"death":"model changed");
@@ -111,6 +111,11 @@ void tick(bool startup){
     vision.tick(free&&input.down[HeatVision]&&!slow,combat.target,flight.ownsBody());
     powers.tick(free&&!vision.active&&!slow);
     drawHud();
+}
+void tick(bool startup){
+    updateMod(startup);
+    // Use the final ownership decision, including takeoff, reload and loss of focus.
+    if(enabled)flight.guardFlight();
 }
 #ifndef BW_TEST
 void script(){

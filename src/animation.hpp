@@ -71,10 +71,12 @@ struct AnimationManager {
         if(main.owner==Layer::Combat)stop();
         if(exists(victim))call(STOP_ANIM_TASK,victim,d,other,-5.f);
     }
-    void launch(int blend){
+    void launch(int blend,bool reclaim=false){
         main.start=now;main.blend=blend;main.playing=false;
         // Hold the final sample of one-shots until the next task blends over it.
-        issue(frame.hero,main.dict,main.name,-1,main.loop?1:2,blend,cfg.AnimationBlending.DefaultMs);
+        constexpr int forceStart=131072; // AF_FORCE_START only on confirmed loss to falling
+        int flags=(main.loop?1:2)|(reclaim?forceStart:0);
+        issue(frame.hero,main.dict,main.name,-1,flags,blend,cfg.AnimationBlending.DefaultMs);
         watch.resetWatch();
     }
     bool request(Text d,Text a,bool loop,int blend){
@@ -103,8 +105,6 @@ struct AnimationManager {
         auto& r=cfg.AnimationRecovery;
         bool ready=loaded(main.dict);
         main.playing=ready&&main.active();
-        bool falling=air&&(call(IS_PED_IN_PARACHUTE_FREE_FALL,frame.hero)||
-            (!main.playing&&call(IS_PED_FALLING,frame.hero)));
         bool stuck=false;
         if(main.playing){
             float phase=clamp(real(GET_ENTITY_ANIM_CURRENT_TIME,frame.hero,main.dict,main.name),0,1);
@@ -119,7 +119,8 @@ struct AnimationManager {
             main.progress=phase;stuck=!watch.stall.busy();
         }
         if(done()||main.age()<cfg.Animation.StartGraceMs)return;
-        if(main.playing&&!falling&&!stuck){
+        // GTA can still report free fall while the scripted clip advances.
+        if(main.playing&&!stuck){
             watch.confirm={};
             if(!watch.stable.running)watch.stable.set(r.StableMs);
             if(!watch.stable.busy())watch.attempts=0;
@@ -132,9 +133,11 @@ struct AnimationManager {
         if(watch.confirm.busy()||watch.retry.busy())return;
         if(watch.attempts>=r.MaxAttempts){failed=true;logLine("Recovery exhausted",main.name);return;}
         ++watch.attempts;++watch.count;watch.retry.set(r.RetryMs);
+        bool falling=air&&(call(IS_PED_IN_PARACHUTE_FREE_FALL,frame.hero)||call(IS_PED_FALLING,frame.hero));
         logLine(!ready?"Dictionary unloaded":falling?"Freefall":stuck?"Phase stalled":"Clip interrupted",main.name);
         if(!ready||real(GET_ANIM_DURATION,main.dict,main.name)<=0)return;
-        watch.resume=main.progress;launch(main.blend);
+        if(falling)call(SET_ENTITY_HAS_GRAVITY,frame.hero,0);
+        watch.resume=main.progress;launch(main.blend,falling);
         watch.restoring=true;++watch.restarts;
     }
 } animations;
