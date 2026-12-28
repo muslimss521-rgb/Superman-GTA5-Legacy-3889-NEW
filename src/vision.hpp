@@ -202,18 +202,40 @@ struct Vision {
         call(SHOOT_IGNORE_ENTITY,a,b,l.BulletDamage>0?l.BulletDamage:-1,1,hash,
              frame.hero,!settings.hidden,settings.hidden,1000.f,frame.hero,0);
     }
+    // Integrate one pulse period per bolt, regardless of render frame length.
+    float damageTime(const Beam& l)const{
+        return l.Mode==1?clamp(l.PulseMs,50,60000)*.001f:seconds;
+    }
+    int lastEntity,lastProfile;
+    float fraction;
+    void directDamage(int e,const Beam& l){
+        if(!e||l.PedDamagePerSecond<=0)return;
+        bool ped=person(e);
+        if(!ped&&(!call(IS_ENTITY_AN_OBJECT,e)||call(IS_ENTITY_A_MISSION_ENTITY,e)))return;
+        if(lastEntity!=e||lastProfile!=index)fraction=0;
+        lastEntity=e;lastProfile=index;
+        float budget=clamp(l.PedDamagePerSecond*damageTime(l)+fraction,0,100000);
+        int amount=int(budget);
+        fraction=budget-amount;
+        if(!amount)return;
+        if(ped)call(APPLY_DAMAGE_TO_PED,e,amount,1);
+        else{
+            int health=call(GET_ENTITY_HEALTH,e);
+            if(health>0)call(SET_ENTITY_HEALTH,e,health>amount?health-amount:0,0);
+        }
+    }
     void damageCar(int id,V p,const Beam& l){
-        float loss=clamp(l.VehicleDamagePerSecond,300,1000000)*l.VehicleDamageMult*seconds;
+        float loss=clamp(l.VehicleDamagePerSecond*l.VehicleDamageMult,0,1000000)*damageTime(l);
+        if(loss<=0)return;
         V local=vector(GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS,id,p);
         if(l.VehicleDeform)
             call(SET_VEHICLE_DAMAGE,id,local,loss*(l.StructuralOnly?.9f:.5f),l.StructuralOnly?160.f:120.f,1);
         if(l.DamageMode==1)return;
         float hp=real(GET_VEHICLE_ENGINE_HEALTH,id);
-        int body=call(GET_ENTITY_HEALTH,id);
+        float body=real(GET_VEHICLE_BODY_HEALTH,id);
+        float remaining=body>loss?body-loss:0.f;
+        if(body>0)call(SET_VEHICLE_BODY_HEALTH,id,remaining);
         if(l.StructuralOnly){
-            call(SET_VEHICLE_BODY_HEALTH,id,clamp(body-loss,2,100000));
-
-            call(SET_ENTITY_HEALTH,id,int(clamp(body-.3f*loss,2,100000)),0);
             if(parts.every(421)){
                 call(SMASH_VEHICLE_WINDOW,id,random(8));
                 call(SET_VEHICLE_TYRE_BURST,id,random(6),1,1000.f);
@@ -221,11 +243,9 @@ struct Vision {
                 call(SET_VEHICLE_UNDRIVEABLE,id,1);call(SET_VEHICLE_ENGINE_ON,id,0,1,1);
             }
         }else{
-            int health=int(clamp(body-.6f*loss,0,100000));
-            call(SET_VEHICLE_ENGINE_HEALTH,id,hp-loss);
-            call(SET_ENTITY_HEALTH,id,health,0);
+            if(hp> -4000.f)call(SET_VEHICLE_ENGINE_HEALTH,id,clamp(hp-loss,-4000.f,hp));
             if((l.StartFires||is(l.Effect,"incinerate"))&&!call(IS_ENTITY_ON_FIRE,id))call(START_ENTITY_FIRE,id);
-            if(l.VehicleExplode&&(hp<=loss||!health))call(EXPLODE_VEHICLE,id,1,0);
+            if(l.VehicleExplode&&(hp<=loss||remaining<=0))call(EXPLODE_VEHICLE,id,1,0);
         }
     }
     void melt(int e,V p,const Beam& l){
@@ -262,8 +282,8 @@ struct Vision {
     void applyLaserEffect(const Beam& l,int e,V p){
         if(e&&vehicle(e))damageCar(e,p,l);
         if(is(l.Effect,"melt")&&e)melt(e,p,l);
-        if(l.DamageMode!=1&&is(l.Effect,"explosive")&&(l.Mode==1||blast.every(l.PulseMs>0?l.PulseMs:250)))
-            call(ADD_OWNED_EXPLOSION,frame.hero,p,l.ExplosionType<0?5:l.ExplosionType,1.f,1,0,.4f);
+        if(l.DamageMode!=1&&l.ExplosionType>=0&&is(l.Effect,"explosive")&&(l.Mode==1||blast.every(l.PulseMs>0?l.PulseMs:250)))
+            call(ADD_OWNED_EXPLOSION,frame.hero,p,l.ExplosionType,1.f,1,0,.4f);
         if(is(l.Effect,"incinerate")&&e&&!call(IS_ENTITY_ON_FIRE,e))call(START_ENTITY_FIRE,e);
         if(is(l.Effect,"chain")&&arc.every(90)){
             int chosen[32],usedTargets=0;
@@ -339,8 +359,7 @@ struct Vision {
             if(l.ExplosionType>=0&&!is(l.Effect,"explosive")&&
                (l.Mode==1||blast.every(int(clamp(l.ExplosionIntervalMs,30,60000))+1)))
                 call(ADD_OWNED_EXPLOSION,frame.hero,p,l.ExplosionType,l.Mode==1?1.f:.6f,1,0,l.Mode==1?.3f:0.f);
-            if(e&&person(e)&&l.PedDamagePerSecond>0)
-                call(APPLY_DAMAGE_TO_PED,e,int(clamp(l.PedDamagePerSecond*(l.Mode==1?1.f:seconds),1,100000)),1);
+            directDamage(e,l);
         }
         if(is(l.Effect,"freeze"))ice(l,e,p);
         else applyLaserEffect(l,e,p);

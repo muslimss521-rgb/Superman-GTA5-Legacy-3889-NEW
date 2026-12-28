@@ -15,6 +15,7 @@ Word code,args[40],response[4];
 int argc,current=12,bullets,explosions,frozen,lights,damaged,lines,shotsByMode[5],invincible,gravity=1;
 float altitude=15;
 bool hitWorld=true,weaponReady=true;
+int pedLoss,objectLoss,bodyHits,engineHits;
 int removed,requests,arcs,shotsLeft,shotsRight,owned,carDents,screenLights;
 float value(Word w){float f;memcpy(&f,&w,4);return f;}
 bool loadedDict=true,missingClip=false;int probes,wallProbe;
@@ -44,6 +45,13 @@ Word* finish(){
     case GET_ENTITY_COORDS:if(args[0]!=1)fp(2,1);break;
     case GET_ASPECT_RATIO:fp(1.7f);break;
     case GET_GAMEPLAY_CAM_FOV:fp(55);break;
+    case GET_ENTITY_HEALTH:response[0]=1000;break;
+    case IS_ENTITY_AN_OBJECT:response[0]=args[0]==33;break;
+    case SET_ENTITY_HEALTH:if(args[0]==33)objectLoss+=1000-int(args[1]);break;
+    case SET_VEHICLE_BODY_HEALTH:assert(args[0]==22&&value(args[1])<1000);++bodyHits;break;
+    case SET_VEHICLE_ENGINE_HEALTH:assert(args[0]==22&&value(args[1])<1000);++engineHits;break;
+    case EXPLODE_VEHICLE:++explosions;break;
+    case GET_VEHICLE_BODY_HEALTH:
     case GET_VEHICLE_ENGINE_HEALTH:fp(1000);break;
     case CREATE_CAM:response[0]=27;break;
     case PLAYER_PED_ID:case KEYBOARD:
@@ -51,7 +59,7 @@ Word* finish(){
     case HAS_NAMED_PTFX_ASSET_LOADED:response[0]=1;break;
     case GET_ANIM_DURATION:fp(missingClip&&is(Text(args[0]),"gtaxdev@flight")?0.f:1.f);break;
     case HAS_ANIM_DICT_LOADED:response[0]=loadedDict;break;
-    case IS_ENTITY_A_PED:response[0]=args[0]!=22;break;
+    case IS_ENTITY_A_PED:response[0]=args[0]!=22&&args[0]!=33;break;
     case IS_ENTITY_A_VEHICLE:response[0]=args[0]==22;break;
     case PROBE:++probes;assert(argc==9);response[0]=99;break;
     case _GET_RAYCAST_RESULT:
@@ -70,7 +78,7 @@ Word* finish(){
     case ADD_EXPLOSION:++explosions;break;
     case FREEZE_ENTITY_POSITION:frozen+=args[1]?1:-1;break;
     case SET_VEHICLE_LIGHTS:lights=args[1];break;
-    case APPLY_DAMAGE_TO_PED:++damaged;break;
+    case APPLY_DAMAGE_TO_PED:if(args[0]==12)pedLoss+=int(args[1]);++damaged;break;
     case DRAW_LINE:++lines;
         if(args[6]==40&&args[7]==210&&args[8]==255&&args[9]==220)arcs++;
         break;
@@ -94,6 +102,22 @@ int main(){
     assert(is(cfg.Reticle.Style,"shield")&&cfg.Overheat.LaserMaxMs==5000&&cfg.Overheat.LaserCooldownMs==4000);
     press(121);assert(enabled&&invincible);
     cfg.Overheat.Enabled=false;
+    for(int mode=0;mode<5;mode++){
+        press(97+mode);
+        assert(cfg.laser[mode].DamageMode==0);
+        int ped=pedLoss,obj=objectLoss,body=bodyHits,engine=engineHits;
+        for(int id=12;id<=33;id+=id==12?10:11){
+            current=id;held['R']=true;step(16);held['R']=false;step(340);
+        }
+        assert(!bullets&&!requests&&!explosions);
+        assert((pedLoss>ped)==(mode<4)&&(objectLoss>obj)==(mode<4));
+        assert(bodyHits-body==(mode<4)&&engineHits-engine==(mode<4));
+        if(mode==3)assert(pedLoss-ped==320);
+    }
+    puts("PASS shipped profile: direct ped, prop, body and engine damage, no shots/explosions, cryo safe");
+    current=12;press(121);press(121);cfg.Overheat.Enabled=false;
+    // Keep regression coverage for optional weapon mode.
+    for(int i=0;i<4;i++)cfg.laser[i].DamageMode=1;
     for(int fps=30;fps<=144;fps=fps==30?60:fps==60?144:200){
         press(100);held['R']=true;int old=bullets;
         int previous=0;
@@ -185,7 +209,7 @@ int main(){
     settings.unlimited=true;
     held['R']=true;int startShots=bullets;
     for(int i=0;i<150;++i){step(100);assert(vision.active);}
-    assert(bullets-startShots==150);
+    assert(bullets==startShots);
     held['R']=false;step();held['G']=true;step();step(6000);assert(!powers.mode);
     held['G']=false;step();
     missingClip=true;flight.touch(0);assert(is(lastAnim,"land_bend_knees"));missingClip=false;
@@ -196,12 +220,12 @@ int main(){
         assert(fabs(v-45*(1-pow(.94,60)))<.001);
         for(int i=0;i<fps;i++)v-=v*smoothGain(.12f,1.f/fps);
         assert(fabs(v-45*(1-pow(.94,60))*pow(.88,60))<.001);
-        press(121);settings.unlimited=true;held['R']=true;
-        int previous=0,start=bullets;
+        press(121);settings.unlimited=true;press(98);held['R']=true;
+        int previous=0,start=pedLoss;
         for(int i=0;i<3*fps;i++){
             int t=i*1000/fps;step(i?t-previous:16);previous=t;
         }
-        assert(bullets-start==30);
+        assert(pedLoss-start>=740&&pedLoss-start<=755);
         held['R']=false;step();press(121);
     }
     puts("PASS reload, 249/250 ms, single landing wave, fallback, 15 s eyes, 30/60/120 FPS");
