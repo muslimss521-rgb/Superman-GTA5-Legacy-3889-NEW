@@ -13,7 +13,8 @@ unsigned mciSendStringA(Text,char*,unsigned,void*){return 0;}
 namespace BW {
 Word code,args[40],response[4];
 int argc,current=12,bullets,explosions,frozen,lights,damaged,lines,shotsByMode[5],invincible,gravity=1;
-float altitude=15;
+float altitude=15,carBody=1000,carEngine=1000;
+int shakes;bool simulateDamage;
 bool hitWorld=true,weaponReady=true;
 int pedLoss,objectLoss,bodyHits,engineHits;
 int removed,requests,arcs,shotsLeft,shotsRight,owned,carDents,screenLights;
@@ -48,11 +49,12 @@ Word* finish(){
     case GET_ENTITY_HEALTH:response[0]=1000;break;
     case IS_ENTITY_AN_OBJECT:response[0]=args[0]==33;break;
     case SET_ENTITY_HEALTH:if(args[0]==33)objectLoss+=1000-int(args[1]);break;
-    case SET_VEHICLE_BODY_HEALTH:assert(args[0]==22&&value(args[1])<1000);++bodyHits;break;
-    case SET_VEHICLE_ENGINE_HEALTH:assert(args[0]==22&&value(args[1])<1000);++engineHits;break;
-    case EXPLODE_VEHICLE:++explosions;break;
-    case GET_VEHICLE_BODY_HEALTH:
-    case GET_VEHICLE_ENGINE_HEALTH:fp(1000);break;
+    case SET_VEHICLE_BODY_HEALTH:assert(args[0]==22&&value(args[1])<1000);if(simulateDamage)carBody=value(args[1]);++bodyHits;break;
+    case SET_VEHICLE_ENGINE_HEALTH:assert(args[0]==22&&value(args[1])<1000);if(simulateDamage)carEngine=value(args[1]);++engineHits;break;
+    case SHAKE_GAMEPLAY_CAM:++shakes;break;
+    case EXPLODE_VEHICLE:assert(args[0]==22);++explosions;break;
+    case GET_VEHICLE_BODY_HEALTH:fp(carBody);break;
+    case GET_VEHICLE_ENGINE_HEALTH:fp(carEngine);break;
     case CREATE_CAM:response[0]=27;break;
     case PLAYER_PED_ID:case KEYBOARD:
     case DOES_ENTITY_EXIST:case HAS_ENTITY_CLEAR_LOS_TO_ENTITY:case CAN_PED_RAGDOLL:
@@ -98,7 +100,7 @@ int main(){
     assert(configure("BlackWhite-Reference.ini")&&!settings.hidden);
     assert(!configure("README.md")&&!settings.hidden);
     save(path,"BlackWhite.ini");assert(configure(path));assert(count==516);
-    assert(settings.hidden&&!settings.unlimited&&settings.interval==100);
+    assert(settings.hidden&&settings.unlimited&&settings.interval==100);
     assert(is(cfg.Reticle.Style,"shield")&&cfg.Overheat.LaserMaxMs==5000&&cfg.Overheat.LaserCooldownMs==4000);
     press(121);assert(enabled&&invincible);
     cfg.Overheat.Enabled=false;
@@ -115,6 +117,22 @@ int main(){
         if(mode==3)assert(pedLoss-ped==320);
     }
     puts("PASS shipped profile: direct ped, prop, body and engine damage, no shots/explosions, cryo safe");
+    simulateDamage=true;current=22;
+    for(int mode=0;mode<5;mode++){
+        press(121);press(121);press(97+mode);
+        carBody=carEngine=1000;int before=explosions;
+        assert(!*cfg.laser[mode].PostFx&&cfg.laser[mode].CameraShake==0);
+        held['R']=true;
+        for(int i=0;i<150;i++){
+            step(100);assert(vision.active);
+            if(i==0)assert(explosions==before);
+            if(i==19)assert(explosions==before+(mode<4));
+        }
+        assert(explosions==before+(mode<4)&&!shakes&&!bullets&&!owned);
+        held['R']=false;step();
+    }
+    puts("PASS 15 seconds per beam, no shake or cooldown, single vehicle detonation for 1-4 only");
+    carBody=carEngine=1000;simulateDamage=false;
     current=12;press(121);press(121);cfg.Overheat.Enabled=false;
     // Keep regression coverage for optional weapon mode.
     for(int i=0;i<4;i++)cfg.laser[i].DamageMode=1;
@@ -159,7 +177,7 @@ int main(){
     weaponReady=true;current=22;step();assert(carDents&&bullets==prior+1);
     current=12;held['R']=false;step();
     puts("PASS reference weapons, RGB, two eye origins, pulse, chain, EMP, freeze, vehicle, misses");
-    cfg.Overheat.Enabled=true;held['R']=true;
+    settings.unlimited=false;cfg.Overheat.Enabled=true;held['R']=true;
     for(int j=0;j<20;++j)step(50);
     held['R']=false;step(100);assert(fabs(vision.heat.ms-840)<.1f);
     held['R']=true;

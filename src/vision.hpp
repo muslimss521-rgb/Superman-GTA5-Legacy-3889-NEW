@@ -6,7 +6,7 @@ void halo(V p,float size,int r,int g,int b,int a){
 }
 void boom(V p,int type){if(type>=0)call(ADD_EXPLOSION,p,type,1.f,1,0,0.f,0);}
 struct Status {
-    int id,model; Timer ice,emp,ash;
+    int id,model; Timer ice,emp,ash,detonation;
     bool permanent,engine; int alpha;
     bool driveable,siren;float heat;
     void release(bool clear){
@@ -22,8 +22,8 @@ struct Status {
             emp={};
         }
         if(ash.running&&(clear||!ash.busy())){call(SET_ENTITY_ALPHA,id,alpha,0);ash={};}
-        if(clear)heat=0;
-        if(!ice.running&&!emp.running&&!ash.running&&heat<=0)id=0;
+        if(clear){heat=0;detonation={};}
+        if(!ice.running&&!emp.running&&!ash.running&&!detonation.busy()&&heat<=0)id=0;
     }
 } effects[256];
 Status* status(int id){
@@ -32,7 +32,7 @@ Status* status(int id){
         if(s.id==id)return &s;
         if(!s.id)empty=&s;
     }
-    if(empty)*empty={id,call(GET_ENTITY_MODEL,id),{},{},{},false,false,0,false,false,0};
+    if(empty)*empty={id,call(GET_ENTITY_MODEL,id),{},{},{},{},false,false,0,false,false,0};
     return empty;
 }
 void freeze(int id,bool permanent,bool limb,V point){
@@ -225,6 +225,9 @@ struct Vision {
         }
     }
     void damageCar(int id,V p,const Beam& l){
+        if(!living(id))return;
+        Status* state=l.VehicleExplode&&l.DamageMode==0&&!l.StructuralOnly?status(id):nullptr;
+        if(state&&state->detonation.busy()){state->detonation.set(10000);return;}
         float loss=clamp(l.VehicleDamagePerSecond*l.VehicleDamageMult,0,1000000)*damageTime(l);
         if(loss<=0)return;
         V local=vector(GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS,id,p);
@@ -245,7 +248,11 @@ struct Vision {
         }else{
             if(hp> -4000.f)call(SET_VEHICLE_ENGINE_HEALTH,id,clamp(hp-loss,-4000.f,hp));
             if((l.StartFires||is(l.Effect,"incinerate"))&&!call(IS_ENTITY_ON_FIRE,id))call(START_ENTITY_FIRE,id);
-            if(l.VehicleExplode&&(hp<=loss||remaining<=0))call(EXPLODE_VEHICLE,id,1,0);
+            if(l.VehicleExplode&&(hp<=loss||remaining<=0)&&living(id)){
+                // Debounce even if the game reports the wreck as alive for a few frames.
+                if(state)state->detonation.set(10000);
+                call(EXPLODE_VEHICLE,id,1,0);
+            }
         }
     }
     void melt(int e,V p,const Beam& l){
@@ -312,9 +319,10 @@ struct Vision {
             });
         }
         if(electrical&&l.EmpRadius>0&&discharge.every(601)){
-            spark("core","exp_air_blimp",p,1.4f);
+            spark("core","bul_carmetal",p,.55f);
             call(PLAY_SOUND_FRONTEND,-1,"Zap","LOCAL_SNDS",1);
             around(p,l.EmpRadius,2,[&](int v,V d,int){
+                if(!living(v))return;
                 emp(v,l.EmpDurationMs);
                 call(SET_VEHICLE_UNDRIVEABLE,v,1);call(SET_VEHICLE_INTERIORLIGHT,v,0);
                 call(SET_VEHICLE_SIREN,v,0);
@@ -422,7 +430,9 @@ struct Vision {
             return;
         }
         V eye=head(frame.hero),dir=(impact.point-eye).normal();
-        if(!inFlight)call(SET_ENTITY_HEADING,frame.hero,real(GET_HEADING_FROM_VECTOR_2D,dir.x,dir.y));
+        // Do not steer the camera from the animated head position or a bouncing impact.
+        if(!inFlight&&frame.dir.x*frame.dir.x+frame.dir.y*frame.dir.y>.001f)
+            call(SET_ENTITY_HEADING,frame.hero,real(GET_HEADING_FROM_VECTOR_2D,frame.dir.x,frame.dir.y));
         V center=eye+dir*l.EyeForward+up*.03f;
         V right=eyeAxis(dir);
         V offset=right*(l.EyeSeparation*.5f);
