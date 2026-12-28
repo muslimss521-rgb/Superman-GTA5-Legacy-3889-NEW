@@ -23,22 +23,22 @@ struct Heat {
     }
 };
 struct Input {
-    bool down[Actions],tap[Actions],mouse,attack;
+    bool down[Actions],tap[Actions],released[Actions],mouse,attack;
     float x,y;
     bool key(int k){return k>0&&k<256&&(GetAsyncKeyState(k)&0x8000);}
-    void poll(bool focused,bool enabled){
+    void poll(bool focused,bool enabled,bool airborne){
         bool pad=focused&&enabled&&!call(KEYBOARD,0);
         for(int i=0;i<Actions;i++){
             bool active=focused&&key(keys[i]);
             if(pad&&pads[i]>=0){
                 call(DISABLE_CONTROL_ACTION,0,pads[i],1);
-                active|=bool(call(IS_DISABLED_CONTROL_PRESSED,0,pads[i]));
+                bool pressed=call(IS_DISABLED_CONTROL_PRESSED,0,pads[i]);
+                if(pads[LaserCycle]==pads[XRayVision]&&
+                   ((i==LaserCycle&&!down[HeatVision])||(i==XRayVision&&down[HeatVision])))pressed=false;
+                if(i==Takedown&&airborne&&pads[i]==pads[Descend])pressed=false;
+                active|=pressed;
             }
-            if(pad&&pads[LaserCycle]==pads[XRayVision]){
-                if(i==LaserCycle&&!down[HeatVision])active=false;
-                if(i==XRayVision&&down[HeatVision])active=false;
-            }
-            tap[i]=active&&!down[i];down[i]=active;
+            released[i]=down[i]&&!active;tap[i]=active&&!down[i];down[i]=active;
         }
         bool left=focused&&(key(1)||(pad&&call(IS_DISABLED_CONTROL_PRESSED,0,24)));
         attack=left&&!mouse;mouse=left;
@@ -94,7 +94,7 @@ Contact trace(V from,V to){
 }
 struct List {
     int id[512],size;
-    bool loaded;
+    bool loaded;Timer refresh;
 };
 List pool[3];
 #ifdef BW_TEST
@@ -105,7 +105,9 @@ int enumerate(int type,int* out,int n){return (type==0?api.peds:type==1?api.cars
 template<class Fn> void around(V center,float radius,int mask,Fn fn){
     for(int type=0;type<3;++type)if(mask&(1<<type)){
         auto& l=pool[type];
-        if(!l.loaded){l.size=enumerate(type,l.id,512);l.loaded=true;}
+        if(!l.loaded||!l.refresh.busy()){
+            l.refresh.set(65);l.size=enumerate(type,l.id,512);l.loaded=true;
+        }
         for(int i=0;i<l.size&&i<512;++i){
             int id=l.id[i];
             if(id==frame.hero||!exists(id))continue;
@@ -161,7 +163,7 @@ struct Track {
         name[0]=0;
     }
     bool play(Text d,Text a,int ms,int flags){
-        if(!*a||!loaded(d))return false;
+        if(!*a||!loaded(d)||real(GET_ANIM_DURATION,d,a)<=0)return false;
         if(is(name,a)&&is(dict,d)&&(retry.busy()||call(IS_ENTITY_PLAYING_ANIM,frame.hero,d,a,3)))return true;
         stop();save(dict,d);save(name,a);retry.set(180);
         animate(frame.hero,d,a,ms,flags);return true;

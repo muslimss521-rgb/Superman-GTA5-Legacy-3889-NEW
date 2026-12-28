@@ -463,10 +463,10 @@ struct Beam {
     int ColorB;
     int Layers;
     float Spread;
-    int Range;
+    float Range;
     int PedDamagePerSecond;
     int VehicleDamagePerSecond;
-    int Knockback;
+    float Knockback;
     int ExplosionType;
     int ExplosionIntervalMs;
     int PulseMs;
@@ -493,9 +493,9 @@ struct Beam {
     float EyeSeparation;
     float EyeForward;
     bool Converge;
-    int ConvergeDistance;
+    float ConvergeDistance;
     float ImpactGlowScale;
-    int MuzzleGlowScale;
+    float MuzzleGlowScale;
     char Effect[256];
     float ChainRange;
     int ChainTargets;
@@ -503,7 +503,7 @@ struct Beam {
     bool VehicleDeform;
     bool VehicleExplode;
     bool StructuralOnly;
-    int EmpRadius;
+    float EmpRadius;
     int EmpDurationMs;
     bool FreezePermanent;
     bool FreezeLimbs;

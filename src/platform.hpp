@@ -88,9 +88,20 @@ Text get(Text group,Text key){
     complete=false;
     return "";
 }
-void read(Text s,Text k,bool& x){Text v=get(s,k);x=is(v,"true")||is(v,"1")||is(v,"TRUE");}
-void read(Text s,Text k,int& x){x=int(strtol(get(s,k),nullptr,0));}
-void read(Text s,Text k,float& x){x=float(atof(get(s,k)));}
+void read(Text s,Text k,bool& x){
+    Text v=get(s,k);
+    x=is(v,"true")||is(v,"1")||is(v,"TRUE")||is(v,"True");
+    if(!x&&!is(v,"false")&&!is(v,"0")&&!is(v,"FALSE")&&!is(v,"False"))complete=false;
+}
+void read(Text s,Text k,int& x){Text v=get(s,k);char* end=nullptr;
+    x=int(strtol(v,&end,0));if(end==v||*end)complete=false;}
+void read(Text s,Text k,float& x){Text v=get(s,k);bool dot=false,digit=false;
+    for(Text p=v+(*v=='-'||*v=='+');*p;++p){
+        if(*p=='.'&&!dot)dot=true;
+        else if(*p>='0'&&*p<='9')digit=true;
+        else complete=false;
+    }
+    x=float(atof(v));if(!digit||!(x>=-1e8f&&x<=1e8f))complete=false;}
 template<size_t N> void read(Text s,Text k,char (&x)[N]){save(x,get(s,k));}
 #include "options.hpp"
 Profile cfg,candidate;
@@ -107,16 +118,37 @@ void logLine(Text note,Text detail=""){
     (void)note;(void)detail;
 #endif
 }
-bool configure(Text path){
+struct Settings {bool hidden,unlimited;int interval;} settings,staged;
+bool prepare(Text path){
     FILE* file=fopen(path,"rb");
     if(!file)return false;
     size_t n=fread(ini,1,sizeof(ini)-1,file);fclose(file);ini[n]=0;
     complete=true;
     if(n==sizeof(ini)-1||!parse(ini))return false;
     candidate.load();
-    if(!complete)return false;
+    staged={true,false,100};
+    for(int i=0;i<count;++i)if(is(fields[i].section,"BlackWhite")){
+        Text k=fields[i].key;
+        if(is(k,"HiddenShots"))read("BlackWhite",k,staged.hidden);
+        if(is(k,"UnlimitedEyes"))read("BlackWhite",k,staged.unlimited);
+        if(is(k,"ShotIntervalMs"))read("BlackWhite",k,staged.interval);
+    }
+    if(!complete||staged.interval<16||staged.interval>5000||candidate.Keys.TapHoldMs<1){
+        logLine("Missing field, invalid number/boolean, or timer out of range",path);return false;
+    }
+    for(auto& beam:candidate.laser)if(beam.Range<=0||beam.Mode<0||beam.Mode>2){
+        logLine("Invalid laser range or mode",beam.Name);return false;
+    }
+    return true;
+}
+void commitSettings(){
+    settings=staged;
     cfg=candidate;
     bindings(cfg,keys,pads);
+}
+bool configure(Text path){
+    if(!prepare(path))return false;
+    commitSettings();
     return true;
 }
 #ifndef BW_TEST

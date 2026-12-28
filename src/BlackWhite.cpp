@@ -7,6 +7,7 @@
 #include "hud.hpp"
 
 namespace BW {
+int heroModel;
 bool enabled,wasInvincible,wasRagdoll;
 char path[610];
 void disable(){
@@ -24,6 +25,7 @@ void disable(){
     enabled=false;
 }
 void enable(){
+    heroModel=call(GET_ENTITY_MODEL,frame.hero);
     wasInvincible=call(GET_PLAYER_INVINCIBLE,frame.player);
     wasRagdoll=call(CAN_PED_RAGDOLL,frame.hero);
     combat={};combat.enabled=true;
@@ -32,16 +34,47 @@ void enable(){
     frame.rx=frame.ry=.5f;
     if(cfg.General.Invincible)call(SET_PLAYER_INVINCIBLE,frame.player,1);
     if(cfg.General.NoRagdoll)call(SET_PED_CAN_RAGDOLL,frame.hero,0);
+    for(auto& list:pool)list.loaded=false;
     enabled=true;notify("BlackWhite ON");
 }
 void tick(bool startup){
     int hero=call(PLAYER_PED_ID);
-    if(enabled&&(frame.hero!=hero||!living(hero)))disable();
+    if(enabled&&(frame.hero!=hero||!living(hero)||heroModel!=call(GET_ENTITY_MODEL,hero)))disable();
     frame.hero=hero;frame.player=call(PLAYER_ID);
     DWORD process=0;GetWindowThreadProcessId(GetForegroundWindow(),&process);
     bool focus=process==GetCurrentProcessId()&&!call(IS_PAUSE_MENU_ACTIVE);
-    input.poll(focus,enabled);
+    input.poll(focus,enabled,flight.air);
     if(!living(hero))return;
+    if(input.tap[Toggle]&&input.key(162)){
+        if(!prepare(path)){
+            logLine("Reload failed, retaining active profile",path);notify("INI error");
+        }else{
+            bool active=enabled;
+            auto heat=vision.heat;auto breath=powers.breath;
+            int index=vision.index;
+            bool flying=flight.air;
+            V velocity=flight.velocity;
+            auto grace=flight.grace;
+            auto shot=vision.shot;auto pulse=vision.pulse;
+            bool fighting=combat.enabled;
+            Timer remaining[Actions];
+            memcpy(remaining,cooldown,sizeof(cooldown));
+            disable();commitSettings();
+            if(active){
+                enable();vision.index=index;vision.heat=heat;powers.breath=breath;
+                memcpy(cooldown,remaining,sizeof(cooldown));
+                vision.shot=shot;vision.pulse=pulse;combat.enabled=fighting;
+                if(flying){
+                    flight.air=true;flight.velocity=velocity;flight.grace=grace;
+                    flight.phase=Flight::Hover;
+                    call(SET_ENTITY_HAS_GRAVITY,hero,0);
+                    audio(1,"flight_loop",cfg.Sound.FlightVolume);
+                }
+            }
+            notify("BlackWhite INI OK");
+        }
+        return;
+    }
     if(input.tap[Toggle]){
         if(enabled){disable();notify("BlackWhite OFF");}
         else {
@@ -55,10 +88,11 @@ void tick(bool startup){
     }
     if(!focus){
         vision.stop();powers.change(0);senses.close();senses.timeMode(false);
+        flight.charging=false;combat.cancel();
         if(flight.air)move(hero,{});
         return;
     }
-    for(auto& list:pool)list.loaded=false;
+
     for(auto& s:effects)if(s.id)s.release(false);
     if(cfg.General.InfiniteStamina)call(RESTORE_PLAYER_STAMINA,frame.player,1.f);
     if(cfg.General.NoWantedLevel)call(CLEAR_PLAYER_WANTED_LEVEL,frame.player);

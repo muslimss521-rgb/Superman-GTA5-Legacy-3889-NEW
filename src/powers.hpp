@@ -120,7 +120,10 @@ struct Perception {
         if(cfg.Deflection.BulletSparks&&!slow&&call(HAS_ENTITY_BEEN_DAMAGED_BY_ANY_PED,frame.hero)&&deflection.every(130)){
             deflect(frame.pos+up*.4f);call(CLEAR_ENTITY_LAST_DAMAGE_ENTITY,frame.hero);
         }
-        if(input.tap[BulletTime]&&(slow||ready(BulletTime,cfg.Cooldowns.BulletTimeMs)))timeMode(!slow);
+        if(input.tap[BulletTime]){
+            if(slow){timeMode(false);if(cfg.Cooldowns.Enabled)cooldown[BulletTime].set(cfg.Cooldowns.BulletTimeMs);}
+            else if(!cfg.Cooldowns.Enabled||!cooldown[BulletTime].busy())timeMode(true);
+        }
         if(!slow)return;
         call(SET_TIME_SCALE,clamp(t.TimeScale,.05f,1));
         if(t.PlayerMovesNormally)call(SET_PED_MOVE_RATE_OVERRIDE,frame.hero,rate());

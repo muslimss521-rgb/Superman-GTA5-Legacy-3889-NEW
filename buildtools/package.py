@@ -17,7 +17,7 @@ require(asi[:2]==b'MZ' and asi[pe:pe+6]==b'PE\x00\x00\x64\x86','Expected a Windo
 require(b'ScriptHookV.dll' in asi and b'BlackWhite.ini' in asi,'Missing imports/profile')
 config=configparser.ConfigParser(interpolation=None,inline_comment_prefixes=(';',))
 config.read('BlackWhite.ini',encoding='utf-8')
-require(len(config.sections())==31 and sum(len(config[s]) for s in config.sections())==513,'Unexpected profile')
+require(len(config.sections())==32 and sum(len(config[s]) for s in config.sections())==516,'Unexpected profile')
 anim=Path('anims/gtaxdev@flight.ycd').read_bytes()
 data=zlib.decompress(anim[16:],-15)
 clips={n.decode() for n in re.findall(rb'pack:/([a-z_]+)\.clip\x00',data)}
@@ -27,7 +27,8 @@ for key in ('Hover','Fly','Supersonic'):
 for key in ('Takeoff','Landing','SuperJump'):
     d,name,ms=config['Animations'][key].split('|')
     require(d=='gtaxdev@flight' and name in clips,key)
-files={'GTA5/BlackWhite.asi':asi,'GTA5/BlackWhite.ini':Path('BlackWhite.ini').read_bytes(),
+files={'presets/BlackWhite-Reference.ini':Path('BlackWhite-Reference.ini').read_bytes(),
+       'GTA5/BlackWhite.asi':asi,'GTA5/BlackWhite.ini':Path('BlackWhite.ini').read_bytes(),
        'anims/gtaxdev@flight.ycd':anim,'README_RU.md':Path('README.md').read_bytes()}
 out=Path('dist/BlackWhite.zip')
 with zipfile.ZipFile(out,'w') as archive:

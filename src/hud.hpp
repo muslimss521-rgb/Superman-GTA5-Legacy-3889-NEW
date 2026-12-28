@@ -56,7 +56,7 @@ void drawHud(){
     auto row=[&](Text s){label(s,x,y,g.HudScale);y+=.031f;};
     row("~b~BlackWhite");row(cfg.laser[vision.index].Name);
     if(combat.enabled)row("Combat");
-    if(flight.air)row(flight.fast?"Supersonic":"Flight");
+    if(flight.air)row(flight.fast?"Supersonic":flight.phase==Flight::Hover?"Hover":"Flight");
     if(slow)row("Bullet time");
     auto meter=[&](float elapsed,Timer rest,int maxMs,int wait){
         if(!cfg.Overheat.Enabled||maxMs<=0||(elapsed<=0&&!rest.busy()))return;

@@ -28,6 +28,7 @@ struct CombatState {
         return best;
     }
     void cancel(){
+        if(phase==Close&&exists(frame.hero))move(frame.hero,{});
         if(pinned)detach(victim);
         if(phase==Rise||phase==Slam){
             if(exists(frame.hero)){call(SET_ENTITY_HAS_GRAVITY,frame.hero,1);move(frame.hero,{});}
@@ -42,6 +43,7 @@ struct CombatState {
         int n=1;
         for(Text q=list;*q;q++)if(*q==',')++n;
         for(int i=int(now%n);i>0;i--)list=strchr(list,',')+1;
+        while(*list==' ')++list;
         list=token(list,dict,128);list=token(list,ours,128);token(list,theirs,128);
     }
     void strike(){
@@ -62,7 +64,7 @@ struct CombatState {
         if(input.tap[CombatMode]){enabled=!enabled;target=0;cancel();}
         if(!enabled)return false;
         if(target&&(!living(target)||(where(target)-frame.pos).length()>c.LockRange*1.4f))target=0;
-        if(phase!=Idle&&!living(victim)){cancel();return false;}
+        if(phase!=Idle&&(!living(victim)||call(IS_PED_IN_ANY_VEHICLE,victim,0)||input.tap[LockTarget]||(phase==Close&&!target))){cancel();return false;}
         if(phase==Idle){
             if(c.LockOn&&input.tap[LockTarget])target=target?0:acquire();
             if(c.LockOn&&!target&&input.mouse)target=acquire();
@@ -71,7 +73,7 @@ struct CombatState {
                 if(vehicle(e)){move(e,frame.dir*cfg.Strength.VehiclePunchForce+up*cfg.Strength.PunchLift);return false;}
                 if(!target&&person(e))target=e;
             }
-            if(!target||carry.id)return false;
+            if(!target||carry.id||call(IS_PED_IN_ANY_VEHICLE,target,0))return false;
             if(input.tap[Piledrive]&&ready(Piledrive,cd.PiledriveMs))action=Piledrive;
             else if(input.tap[Takedown]&&ready(Takedown,cd.TakedownMs))action=Takedown;
             else if((input.tap[UppercutLaunch]||(input.attack&&input.down[UppercutLaunch]))&&ready(UppercutLaunch,cd.UppercutMs))action=UppercutLaunch;
