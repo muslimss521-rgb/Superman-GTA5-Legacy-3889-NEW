@@ -27,9 +27,7 @@ for key in ('Hover','Fly','Supersonic'):
 for key in ('Takeoff','Landing','SuperJump'):
     d,name,ms=config['Animations'][key].split('|')
     require(d=='gtaxdev@flight' and name in clips,key)
-files={'presets/BlackWhite-Reference.ini':Path('BlackWhite-Reference.ini').read_bytes(),
-       'GTA5/BlackWhite.asi':asi,'GTA5/BlackWhite.ini':Path('BlackWhite.ini').read_bytes(),
-       'anims/gtaxdev@flight.ycd':anim,'README_RU.md':Path('README.md').read_bytes()}
+files={'BlackWhite.asi':asi,'BlackWhite.ini':Path('BlackWhite.ini').read_bytes()}
 out=Path('dist/BlackWhite.zip')
 with zipfile.ZipFile(out,'w') as archive:
     for name,value in files.items():
