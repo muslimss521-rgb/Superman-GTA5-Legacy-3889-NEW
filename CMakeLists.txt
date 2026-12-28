@@ -31,12 +31,11 @@ if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "Configure the project for x64.")
 endif()
 if(WIN32 AND MSVC)
-    enable_language(RC)
-    add_library(Superman SHARED src/effects/landing.rc src/core/dllmain.cpp ${FLIGHT_SOURCES})
+    add_library(Superman SHARED src/blackwhite/blackwhite.cpp)
     configure_flight(Superman)
-    target_include_directories(Superman PRIVATE src/effects)
-    target_compile_definitions(Superman PRIVATE SUPERMAN_LANDING_AUDIO)
-    target_compile_definitions(Superman PRIVATE SUPERMAN_HEAT_TRACE)
+    target_compile_definitions(Superman PRIVATE _CRT_SECURE_NO_WARNINGS)
+    add_custom_command(TARGET Superman POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/Superman.ini" "$<TARGET_FILE_DIR:Superman>/Superman.ini")
     target_link_libraries(Superman PRIVATE "${SCRIPHOOKV_SDK_DIR}/lib/ScriptHookV.lib" user32 winmm)
     set_target_properties(Superman PROPERTIES PREFIX "" SUFFIX ".asi")
 elseif(NOT FLIGHT_HOST_TESTS)
@@ -45,6 +44,10 @@ endif()
 
 if(FLIGHT_HOST_TESTS)
     enable_testing()
+    add_executable(blackwhite_tests tests/blackwhite.cpp)
+    target_compile_features(blackwhite_tests PRIVATE cxx_std_17)
+    target_compile_definitions(blackwhite_tests PRIVATE _CRT_SECURE_NO_WARNINGS)
+    add_test(NAME blackwhite COMMAND blackwhite_tests)
     add_executable(flight_tests tests/flight_tests.cpp ${FLIGHT_SOURCES})
     # Only the test target substitutes the external DLL. Never change the installed SDK.
     if(MSVC)
@@ -64,12 +67,3 @@ if(FLIGHT_HOST_TESTS)
     add_test(NAME heat_vision COMMAND flight_tests heat)
 endif()
 
-# Single ASI profile with a fixed pose baked into the bundled YCD.
-set(FULL_ENGINE "" CACHE FILEPATH "User-supplied Superman.asi beside its original INI")
-if(FULL_ENGINE)
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
-    add_custom_target(FullProfile
-        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/full_profile.py"
-                "${FULL_ENGINE}" "${CMAKE_CURRENT_BINARY_DIR}/FullProfile"
-        VERBATIM)
-endif()
