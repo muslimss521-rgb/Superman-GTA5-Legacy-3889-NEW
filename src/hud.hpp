@@ -39,7 +39,24 @@ void marker(int e,bool locked){
 Timer notice;
 Text message;
 void notify(Text s){message=s;notice.set(1650);}
+void diagnostics(){
+    if(!cfg.Debug.Enabled)return;
+    auto& t=animations.main;
+    char line[360];
+    float y=cfg.Debug.Y;
+    auto row=[&](){label(line,cfg.Debug.X,y,.30f);y+=.023f;};
+    sprintf(line,"State %s (%d)   %u ms",title(flight.current),flight.priority,now-flight.entered);row();
+    sprintf(line,"Previous %s   Request %s",title(flight.previous),title(flight.requested));row();
+    sprintf(line,"Dict %.70s",t.dict);row();
+    sprintf(line,"Clip %.56s   %.2f   %s",t.name,t.progress,t.playing?"playing":"waiting");row();
+    sprintf(line,"Blend %d ms   speed %.2f",t.blend,AnimationBlending::speed(t.blend));row();
+    V v=vector(GET_ENTITY_VELOCITY,frame.hero);
+    sprintf(line,"Speed %.1f   Vz %.1f   Ground %.2f m",v.length(),v.z,flight.air?flight.ground.distance:frame.height);row();
+    sprintf(line,"Pitch %.1f   Roll %.1f   Yaw %.1f",flight.rotation.pitch,flight.rotation.roll,flight.rotation.yaw);row();
+    sprintf(line,"Recoveries %d   Restarts %d   %.0f FPS",animations.watch.count,animations.watch.restarts,1.f/dt);row();
+}
 void drawHud(){
+    diagnostics();
     if(cfg.General.Notifications&&notice.busy())label(message,.39f,.83f,.44f);
     reticle();
     if(combat.target&&cfg.Combat.ShowTargetMarker)marker(combat.target,true);
@@ -56,7 +73,7 @@ void drawHud(){
     auto row=[&](Text s){label(s,x,y,g.HudScale);y+=.031f;};
     row("~b~BlackWhite");row(cfg.laser[vision.index].Name);
     if(combat.enabled)row("Combat");
-    if(flight.air)row(flight.fast?"Supersonic":flight.phase==Flight::Hover?"Hover":"Flight");
+    if(flight.air)row(flight.fast?"Supersonic":hovering(flight.current)?"Hover":"Flight");
     if(slow)row("Bullet time");
     auto meter=[&](float elapsed,Timer rest,int maxMs,int wait){
         if(!cfg.Overheat.Enabled||maxMs<=0||(elapsed<=0&&!rest.busy()))return;

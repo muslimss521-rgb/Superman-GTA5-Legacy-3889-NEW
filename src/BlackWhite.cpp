@@ -1,5 +1,6 @@
 #include "platform.hpp"
 #include "core.hpp"
+#include "animation.hpp"
 #include "vision.hpp"
 #include "movement.hpp"
 #include "combat.hpp"
@@ -13,7 +14,7 @@ char path[610];
 void disable(){
     if(!enabled)return;
     vision.stop();vision.clearFires();powers.change(0);carry.drop();combat.cancel();flight.stop();senses.reset();
-    hands.stop();body.stop();
+    animations.clearUpper();
     for(auto& s:effects)if(s.id)s.release(true);
     for(int i=0;i<4;i++)audio(i);
     if(exists(frame.hero)){
@@ -39,7 +40,10 @@ void enable(){
 }
 void tick(bool startup){
     int hero=call(PLAYER_PED_ID);
-    if(enabled&&(frame.hero!=hero||!living(hero)||heroModel!=call(GET_ENTITY_MODEL,hero)))disable();
+    if(enabled&&(frame.hero!=hero||!living(hero)||heroModel!=call(GET_ENTITY_MODEL,hero))){
+        logLine("Disabling",frame.hero!=hero?"ped changed":!living(hero)?"death":"model changed");
+        disable();
+    }
     frame.hero=hero;frame.player=call(PLAYER_ID);
     DWORD process=0;GetWindowThreadProcessId(GetForegroundWindow(),&process);
     bool focus=process==GetCurrentProcessId()&&!call(IS_PAUSE_MENU_ACTIVE);
@@ -66,7 +70,7 @@ void tick(bool startup){
                 vision.shot=shot;vision.pulse=pulse;combat.enabled=fighting;
                 if(flying){
                     flight.air=true;flight.velocity=velocity;flight.grace=grace;
-                    flight.phase=Flight::Hover;
+                    flight.rotation.start();
                     call(SET_ENTITY_HAS_GRAVITY,hero,0);
                     audio(1,"flight_loop",cfg.Sound.FlightVolume);
                 }
@@ -88,7 +92,8 @@ void tick(bool startup){
     }
     if(!focus){
         vision.stop();powers.change(0);senses.close();senses.timeMode(false);
-        flight.charging=false;combat.cancel();
+        if(flight.charging){flight.charging=false;flight.request(State::Grounded);}
+        combat.cancel();
         if(flight.air)move(hero,{});
         return;
     }
@@ -101,8 +106,9 @@ void tick(bool startup){
     if(combat.enabled||input.down[HeatVision])call(DISABLE_PLAYER_FIRING,frame.player,1);
     bool busy=combat.tick();
     if(!busy){flight.tick();carry.tick();}
+    else if(flight.current!=State::SpecialAction)flight.OnEnter(State::SpecialAction);
     bool free=!busy&&!carry.id;
-    vision.tick(free&&input.down[HeatVision]&&!slow,combat.target,flight.air);
+    vision.tick(free&&input.down[HeatVision]&&!slow,combat.target,flight.ownsBody());
     powers.tick(free&&!vision.active&&!slow);
     drawHud();
 }

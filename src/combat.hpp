@@ -34,8 +34,7 @@ struct CombatState {
             if(exists(frame.hero)){call(SET_ENTITY_HAS_GRAVITY,frame.hero,1);move(frame.hero,{});}
         }
         if(phase==Pair){
-            if(exists(frame.hero))call(STOP_ANIM_TASK,frame.hero,dict,ours,-5.f);
-            if(exists(victim))call(STOP_ANIM_TASK,victim,dict,theirs,-5.f);
+            animations.endPair(victim,dict,theirs);
         }
         phase=Idle;pinned=false;victim=0;
     }
@@ -66,6 +65,7 @@ struct CombatState {
         if(target&&(!living(target)||(where(target)-frame.pos).length()>c.LockRange*1.4f))target=0;
         if(phase!=Idle&&(!living(victim)||call(IS_PED_IN_ANY_VEHICLE,victim,0)||input.tap[LockTarget]||(phase==Close&&!target))){cancel();return false;}
         if(phase==Idle){
+            if(flight.protectedAction())return false;
             if(c.LockOn&&input.tap[LockTarget])target=target?0:acquire();
             if(c.LockOn&&!target&&input.mouse)target=acquire();
             if(input.attack){
@@ -102,7 +102,7 @@ struct CombatState {
             else if(loaded(dict)){
                 call(SET_ENTITY_HEADING,frame.hero,real(GET_HEADING_FROM_VECTOR_2D,d.x,d.y));
                 attach(victim,{0,.85f,c.TakedownZOffset});pinned=true;
-                animate(frame.hero,dict,ours,c.HitMoveMs,0);animate(victim,dict,theirs,c.HitMoveMs,0);
+                animations.pair(victim,dict,ours,theirs,c.HitMoveMs);
                 phase=Pair;hit.set(c.HitImpactMs);
             }
         }

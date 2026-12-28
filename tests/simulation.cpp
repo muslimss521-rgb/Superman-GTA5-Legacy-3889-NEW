@@ -19,6 +19,17 @@ bool hitWorld=true,weaponReady=true;
 int pedLoss,objectLoss,bodyHits,engineHits;
 int removed,requests,arcs,shotsLeft,shotsRight,owned,carDents,screenLights;
 float value(Word w){float f;memcpy(&f,&w,4);return f;}
+struct Timing {Text name;int ms;};
+constexpr Timing timings[]={
+#include "durations.inc"
+};
+int clipMs(Text name){
+    for(auto t:timings)if(is(t.name,name))return t.ms;
+    return 0;
+}
+int model,player=1,plays,resumes;Time started;
+float cameraPitch,cameraYaw,surfaceNormal=1,phaseOffset;
+bool dead,interrupted,falling,stall;
 bool loadedDict=true,missingClip=false;int probes,wallProbe;
 char lastWeapon[80],lastAnim[100];
 int enumerate(int type,int* out,int){
@@ -37,6 +48,21 @@ Word* finish(){
         if(vision.active&&is(Text(args[0]),"bul_carmetal"))assert(vision.index==1);
         break;
     case START_ENTITY_FIRE:if(simulateDamage)assert(args[0]!=22);break;
+    case GET_ENTITY_MODEL:if(args[0]==Word(player))response[0]=model;break;
+    case IS_ENTITY_DEAD:response[0]=args[0]==Word(player)&&dead;break;
+    case GET_GAMEPLAY_CAM_ROT:fp(cameraPitch);fp(cameraYaw,2);break;
+    case IS_PED_IN_PARACHUTE_FREE_FALL:response[0]=falling;break;
+    case IS_ENTITY_PLAYING_ANIM:response[0]=!interrupted;break;
+    case GET_ENTITY_ANIM_CURRENT_TIME:{
+        float phase=stall?.3f:float(now-started)/animations.main.length+phaseOffset;
+        fp(animations.main.loop?phase-int(phase):clamp(phase,0,1));break;
+    }
+    case SET_ENTITY_ANIM_CURRENT_TIME:++resumes;phaseOffset=value(args[3]);break;
+    case SET_ENTITY_QUATERNION:{
+        float q=0;
+        for(int k=1;k<=4;k++)q+=value(args[k])*value(args[k]);
+        assert(fabs(q-1)<.0001f);break;
+    }
     case GET_HASH_KEY:save(lastWeapon,Text(args[0]));response[0]=124+vision.index;break;
     case DELETE_ENTITY:assert(*reinterpret_cast<int*>(args[0])==12);++removed;break;
     case GET_WEAPON_DAMAGE:assert(false);break;
@@ -61,15 +87,23 @@ Word* finish(){
     case GET_VEHICLE_BODY_HEALTH:fp(carBody);break;
     case GET_VEHICLE_ENGINE_HEALTH:fp(carEngine);break;
     case CREATE_CAM:response[0]=27;break;
-    case PLAYER_PED_ID:case KEYBOARD:
+    case PLAYER_PED_ID:response[0]=player;break;
+    case KEYBOARD:
     case DOES_ENTITY_EXIST:case HAS_ENTITY_CLEAR_LOS_TO_ENTITY:case CAN_PED_RAGDOLL:
     case HAS_NAMED_PTFX_ASSET_LOADED:response[0]=1;break;
-    case GET_ANIM_DURATION:fp(missingClip&&is(Text(args[0]),"gtaxdev@flight")?0.f:1.f);break;
+    case GET_ANIM_DURATION:
+        fp(is(Text(args[0]),"gtaxdev@flight")?(missingClip?0.f:clipMs(Text(args[1]))*.001f):1.f);break;
     case HAS_ANIM_DICT_LOADED:response[0]=loadedDict;break;
     case IS_ENTITY_A_PED:response[0]=args[0]!=22&&args[0]!=33;break;
     case IS_ENTITY_A_VEHICLE:response[0]=args[0]==22;break;
-    case PROBE:++probes;assert(argc==9);response[0]=99;break;
+    case PROBE:if(args[6]==19){response[0]=199;break;}++probes;assert(argc==9);response[0]=99;break;
     case _GET_RAYCAST_RESULT:
+        if(args[0]==199){
+            *reinterpret_cast<int*>(args[1])=1;
+            reinterpret_cast<Slots*>(args[2])->z=-altitude;
+            reinterpret_cast<Slots*>(args[3])->z=surfaceNormal;
+            response[0]=2;break;
+        }
         *reinterpret_cast<int*>(args[1])=hitWorld;reinterpret_cast<Slots*>(args[2])->y=2;
         *reinterpret_cast<int*>(args[4])=probes==wallProbe?0:current;response[0]=2;break;
     case 0x867654CBC7606F2CULL:assert(false);break;
@@ -90,7 +124,8 @@ Word* finish(){
         if(args[6]==40&&args[7]==210&&args[8]==255&&args[9]==220)arcs++;
         break;
     case TASK_PLAY_ANIM:
-        assert(argc==11);
+        assert(argc==11&&value(args[3])<=12&&value(args[3])>0&&value(args[4])<0);
+        if(is(Text(args[1]),"gtaxdev@flight")){plays++;started=now;phaseOffset=0;}
         if(missingClip)save(lastAnim,Text(args[2]));else assert(!strstr(Text(args[1]),"skydive"));
         if(is(Text(args[1]),"gtaxdev@flight"))save(lastAnim,Text(args[2]));
         break;
@@ -104,7 +139,7 @@ void press(int key){held[key]=1;step();held[key]=0;step();}
 int main(){
     assert(configure("BlackWhite-Reference.ini")&&!settings.hidden);
     assert(!configure("README.md")&&!settings.hidden);
-    save(path,"BlackWhite.ini");assert(configure(path));assert(count==516);
+    save(path,"BlackWhite.ini");assert(configure(path));assert(count==586);
     assert(settings.hidden&&settings.unlimited&&settings.interval==100);
     assert(is(cfg.Reticle.Style,"shield")&&cfg.Overheat.LaserMaxMs==5000&&cfg.Overheat.LaserCooldownMs==4000);
     press(121);assert(enabled&&invincible);
@@ -199,53 +234,10 @@ int main(){
     assert(vision.active);step(10);assert(!vision.active);
     step(3999);assert(!vision.active);step(1);assert(vision.active);
     held['R']=false;step();
-    puts("PASS 516 options, heat carryover, 5 s limit, 4 s cooldown");
+    puts("PASS 586 options, heat carryover, 5 s limit, 4 s cooldown");
     held[32]=true;step();assert(is(lastAnim,"charge"));held[32]=false;step(249);
     assert(!flight.air&&is(lastAnim,"launch"));step(700);
-    loadedDict=false;held[32]=true;step();step(250);assert(flight.air&&!gravity);
-    loadedDict=true;step();assert(is(lastAnim,"takeoff"));
-    held[32]=false;step(720);assert(is(lastAnim,"hover"));
-    auto check=[](Text name,int delay=16){
-        step(delay);
-        if(!is(lastAnim,name))fprintf(stderr,"expected %s got %s\n",name,lastAnim);
-        assert(is(lastAnim,name));
-    };
-    held['A']=true;check("hover_left");held['A']=false;
-    held['D']=true;check("hover_right");held['D']=false;
-    held[32]=true;check("hover_up");held[32]=false;
-    held[162]=true;check("hover_down");held[162]=false;
-    held['S']=true;check("hover_back");held['S']=false;
-    held['W']=true;check("hover_forward");check("hover_to_flight",170);check("flight",250);
-    held['A']=true;check("flight_left");held['A']=false;
-    held['D']=true;check("flight_right");held['D']=false;
-    held[32]=true;check("flight_climb");held[32]=false;
-    held[162]=true;check("flight_dive");held[162]=false;
-    held['W']=false;check("flight_brake");check("hover",310);
-    held[160]=true;check("boost_in");check("boost",200);
-    held['A']=true;check("boost_left");held['A']=false;
-    held['D']=true;check("boost_right");held['D']=false;
-    held[32]=true;check("boost_climb");held[32]=false;
-    held[162]=true;check("boost_dive");held[162]=false;
-    held['S']=true;check("boost_brake");held['S']=false;
-    check("boost_in");held[160]=false;check("boost_out");
-    held[160]=true;check("boost_in");check("superboost_in",660);check("superboost",220);
-    held['A']=true;check("superboost_left");held['A']=false;
-    held['D']=true;check("superboost_right");held['D']=false;
-    held[32]=true;check("superboost_climb");held[32]=false;
-    held[162]=true;check("superboost_dive");held[162]=false;
-    held['S']=true;check("superboost_brake");held['S']=false;
-    held['W']=true;step();step(670);held[160]=false;check("superboost_out");
-    assert(flight.air&&!flight.fast&&flight.phase==Flight::Cruise);
-    held['W']=false;step();assert(flight.phase==Flight::Hover);
-    held[160]=true;step();step(670);step(230);
-    int waves=explosions;
-    collided=true;check("impact");check("recover",190);
-    step(750);assert(!is(lastAnim,"impact")&&explosions==waves);
-    collided=false;step();step(670);step(230);assert(flight.fast);
-    flight.velocity.z=-26;altitude=1;check("superboost_to_land");held[160]=false;check("land",270);
-    assert(explosions==waves&&flight.landing.busy()&&!flight.air&&gravity);
-    step(900);
-    puts("PASS all 37 flight clips, impact recovery, non-explosive landing and late dictionary load");
+    #include "flight.inc"
     press('F');assert(carry.id==22);press('F');step(520);assert(!carry.id);
     press('N');press('P');press('Y');assert(senses.xray&&senses.hearing&&slow);
     press('Y');assert(!slow);press('V');step(600);assert(cooldown[ThunderClap].busy());
@@ -276,7 +268,7 @@ int main(){
     assert(bullets==startShots);
     held['R']=false;step();held['G']=true;step();step(6000);assert(!powers.mode);
     held['G']=false;step();
-    missingClip=true;flight.touch(0);assert(is(lastAnim,"land_bend_knees"));missingClip=false;
+
     press(121);
     for(int fps=30;fps<=120;fps*=2){
         float v=0;

@@ -46,8 +46,8 @@ struct Input {
         x=focused?(pad?real(axis,0,30):float(key('D')-key('A'))):0;
         y=focused?(pad?-real(axis,0,31):float(key('W')-key('S'))):0;
         if(pad&&airborne){
-            if(fabs(x)<.14f)x=0;
-            if(fabs(y)<.14f)y=0;
+            if(fabs(x)<cfg.Animation.DeadZone)x=0;
+            if(fabs(y)<cfg.Animation.DeadZone)y=0;
         }
     }
 } input;
@@ -158,21 +158,4 @@ bool loaded(Text d){
     if(call(HAS_ANIM_DICT_LOADED,d))return true;
     call(REQUEST_ANIM_DICT,d);return false;
 }
-void animate(int actor,Text dict,Text name,int ms,int flags){
-    call(TASK_PLAY_ANIM,actor,dict,name,8.f,-6.f,ms,flags,1.f,0,0,0);
-}
-struct Track {
-    char dict[128],name[128];Timer retry;
-    void stop(){
-        if(*name&&exists(frame.hero))call(STOP_ANIM_TASK,frame.hero,dict,name,-5.f);
-        name[0]=0;
-    }
-    bool play(Text d,Text a,int ms,int flags){
-        if(!*a||!loaded(d)||real(GET_ANIM_DURATION,d,a)<=0)return false;
-        if(is(name,a)&&is(dict,d)&&(retry.busy()||call(IS_ENTITY_PLAYING_ANIM,frame.hero,d,a,3)))return true;
-        stop();save(dict,d);save(name,a);retry.set(180);
-        animate(frame.hero,d,a,ms,flags);return true;
-    }
-    bool spec(Text s,int ms=-1,int flags=49){auto c=clip(s);return play(c.dict,c.name,ms,flags);}
-} body,hands;
 }

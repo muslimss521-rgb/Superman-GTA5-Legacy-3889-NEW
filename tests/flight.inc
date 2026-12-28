@@ -1,0 +1,158 @@
+    using S=State;
+    auto check=[](Text name,int delay=120){
+        step(delay);
+        if(!is(lastAnim,name))fprintf(stderr,"expected %s got %s (%s)\n",name,lastAnim,title(flight.current));
+        assert(is(lastAnim,name));
+    };
+    auto takeoff=[&](){
+        altitude=15;held[32]=true;step();check("takeoff",250);
+        assert(flight.air&&!gravity);held[32]=false;check("hover",1500);
+    };
+    auto stopAir=[](){press(121);assert(gravity&&!enabled);press(121);assert(enabled);};
+    loadedDict=false;held[32]=true;step();step(250);assert(!flight.air&&gravity);
+    loadedDict=true;check("takeoff");held[32]=false;check("hover",1500);
+    assert(flight.current==S::HoverIdle&&flight.blend==300);
+    int basePlays=plays;
+    for(int i=0;i<600;++i)step();
+    assert(plays==basePlays&&flight.velocity.length()==0);
+    held['A']=true;check("hover_left");held['A']=false;
+    held['D']=true;check("hover_right");held['D']=false;
+    held[32]=true;check("hover_up");held[32]=false;
+    held[162]=true;check("hover_down");held[162]=false;
+    held['S']=true;check("hover_back");held['S']=false;
+    held['W']=true;check("hover_forward");check("hover_to_flight",220);check("flight",1000);
+    held['A']=true;check("flight_left");held['A']=false;
+    held['D']=true;check("flight_right");held['D']=false;
+    held[32]=true;check("flight_climb");held[32]=false;
+    held[162]=true;check("flight_dive");held[162]=false;
+    held['W']=false;check("flight_brake");step(1000);check("hover");
+    held[160]=true;check("hover_to_flight");check("boost_in",850);check("boost",1000);
+    cfg.SuperBoost.HoldMs=3000;
+    held['A']=true;check("boost_left");held['A']=false;
+    held['D']=true;check("boost_right");held['D']=false;
+    held[32]=true;check("boost_climb");held[32]=false;
+    held[162]=true;check("boost_dive");held[162]=false;
+    held['S']=true;check("boost_brake");held['S']=false;
+    step(1000);check("hover_to_flight");check("boost_in",850);held[160]=false;check("boost_out");
+    check("flight_brake",1000);step(1000);check("hover");
+    cfg.SuperBoost.HoldMs=850;
+    auto superFlight=[&](){
+        held[160]=true;check("hover_to_flight");check("boost_in",850);check("boost",1000);
+        check("superboost_in");check("superboost",1000);assert(flight.fast);
+    };
+    superFlight();
+    held['A']=true;check("superboost_left");held['A']=false;
+    held['D']=true;check("superboost_right");held['D']=false;
+    held[32]=true;check("superboost_climb");held[32]=false;
+    held[162]=true;check("superboost_dive");held[162]=false;
+    held['S']=true;check("superboost_brake");held['S']=false;held[160]=false;
+    step(1000);check("hover");superFlight();
+    held['W']=true;step();held[160]=false;check("superboost_out");
+    check("boost_out",1000);check("flight",1000);
+    assert(flight.air&&!flight.fast&&flight.current==S::FlightNormal);
+    held['W']=false;step();step(1000);check("hover");
+    superFlight();int waves=explosions;
+    collided=true;check("impact");check("recover",1000);check("hover",1500);
+    assert(explosions==waves);collided=false;superFlight();
+    flight.velocity.z=-26;altitude=1;check("superboost_to_land");held[160]=false;
+    assert(explosions==waves&&flight.landing.busy()&&flight.air&&!gravity);
+    held['W']=true;check("recover",1400);held['W']=false;step(1200);
+    assert(gravity&&!flight.air&&flight.current==S::Grounded);
+    puts("PASS all 37 clips, named transitions, delayed load and super landing");
+    takeoff();stopAir();altitude=1;
+    // Simulated floor normals must reject walls. Prepare before contact and
+    // retain exclusive control through both hard and soft landing clips.
+    for(int hard=0;hard<2;hard++){
+        takeoff();held[162]=true;
+        surfaceNormal=0;altitude=1;step(100);
+        assert(!landingState(flight.current));
+        surfaceNormal=1;altitude=hard?7:2;flight.velocity.z=hard?-32.f:-5.f;step();
+        assert(flight.current==S::LandingPrepare&&flight.velocity.z>-(hard?32.f:5.f));
+        altitude=1;check("land");held[162]=false;
+        assert(flight.current==(hard?S::LandingHard:S::LandingSoft));
+        held[160]=true;held[32]=true;step(100);
+        assert(landingState(flight.current)&&!gravity);
+        held[32]=held[160]=false;step(1020);step();
+        assert(gravity&&!flight.air&&explosions==waves);
+    }
+    takeoff();
+    int steady=plays;
+    for(int mode=0;mode<5;mode++){
+        press(97+mode);held['R']=true;
+        for(int i=0;i<60;i++)step();
+        assert(vision.active&&flight.air&&flight.current==S::HoverIdle&&plays==steady);
+        held['R']=false;step();
+    }
+    held['W']=true;step();step(250);step(1000);
+    assert(flight.current==S::FlightNormal);
+    steady=plays;
+    cameraPitch=90;
+    for(int i=0;i<100;i++)step();
+    assert(flight.velocity.z>43&&is(lastAnim,"flight_climb"));
+    altitude=60;cameraPitch=-90;
+    for(int i=0;i<100;i++)step();
+    assert(flight.velocity.z< -43&&is(lastAnim,"flight_dive"));
+    cameraPitch=0;cameraYaw=179;
+    for(int i=0;i<110;i++)step();
+    float yaw=flight.rotation.yaw;
+    cameraYaw=-179;step();
+    assert(fabs(wrap(flight.rotation.yaw-yaw))<4);
+    cameraYaw=0;step();
+    assert(fabs(wrap(flight.rotation.yaw-yaw))<5);
+    for(int i=0;i<80;i++){held['A']=i%2;held['D']=!held['A'];step(8);}
+    assert(plays-steady<14);
+    held['W']=held['A']=held['D']=false;stopAir();
+    puts("PASS surface normals, predictive landing, controls locked, vertical flight, yaw wrap, rapid input and all airborne beams");
+    takeoff();steady=plays;step(320);
+    interrupted=true;step(20);interrupted=false;step(60);
+    assert(plays==steady);
+    interrupted=true;step(100);step(170);assert(plays==steady+1);
+    interrupted=false;step(50);assert(resumes&&flight.air);
+    for(int i=0;i<250;i++)step();
+    assert(animations.watch.attempts==0);
+    falling=true;step();step(170);falling=false;step();
+    assert(plays==steady+2);
+    stall=true;step(300);step(1150);step(170);stall=false;step();
+    assert(plays==steady+3);
+    stopAir();takeoff();
+    steady=plays;interrupted=true;
+    for(int i=0;i<100&&flight.air;i++)step(50);
+    assert(!flight.air&&gravity&&plays==steady+cfg.AnimationRecovery.MaxAttempts);
+    interrupted=false;step();takeoff();
+    loadedDict=false;
+    for(int i=0;i<60&&flight.air;i++)step(100);
+    assert(!flight.air&&gravity);
+    loadedDict=true;step();takeoff();
+    model++;step();assert(!enabled&&gravity);press(121);
+    takeoff();dead=true;step();assert(!enabled&&gravity);dead=false;step();press(121);
+    takeoff();player=2;step();assert(!enabled&&gravity);player=1;step();press(121);
+    puts("PASS interruption debounce, phase recovery, stalled playback, freefall, retry limit, unloaded dictionary, death, respawn, ped/model replacement");
+    takeoff();
+    missingClip=true;held['D']=true;step(150);step();
+    assert(flight.air&&is(lastAnim,"hover"));stopAir();
+    missingClip=false;held['D']=false;step();takeoff();
+    held[162]=true;altitude=2;step();
+    assert(flight.current==S::LandingPrepare);
+    step(cfg.Landing.ApproachTimeoutMs+1);held[162]=false;
+    assert(!flight.air&&gravity);
+    int rates[]={30,60,90,120,144};
+    for(int fps:rates){
+        takeoff();steady=plays;
+        cfg.Debug.Enabled=true;
+        int previous=0;
+        for(int i=1;i<=fps*60;i++){
+            int t=i*1000/fps;step(t-previous);previous=t;
+        }
+        cfg.Debug.Enabled=false;
+        assert(plays==steady&&flight.air&&flight.velocity.length()==0);
+        FlightPhysics sim{};FlightRotation rot{};rot.start();frame.rotation.z=90;
+        for(int i=0;i<fps;i++){
+            dt=1.f/fps;sim.integrate({0,45,0},.06f,false);rot.update(S::FlightNormal,0,0);
+        }
+        assert(fabs(sim.velocity.y-45*(1-pow(.94,60)))<.001&&fabs(rot.yaw-90)<1);
+        for(int i=0;i<fps;i++)sim.integrate({},.12f,false);
+        assert(sim.velocity.length()<.05f);
+        stopAir();
+    }
+    altitude=1;
+    puts("PASS 60 s continuous hover per rate, acceleration, yaw and stopping at 30/60/90/120/144 FPS");

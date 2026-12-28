@@ -103,6 +103,12 @@ void read(Text s,Text k,float& x){Text v=get(s,k);bool dot=false,digit=false;
     }
     x=float(atof(v));if(!digit||!(x>=-1e8f&&x<=1e8f))complete=false;}
 template<size_t N> void read(Text s,Text k,char (&x)[N]){save(x,get(s,k));}
+template<class T> void optional(Text section,Text key,T& value,T fallback){
+    value=fallback;
+    for(int i=count-1;i>=0;--i)if(is(fields[i].section,section)&&is(fields[i].key,key)){
+        read(section,key,value);return;
+    }
+}
 #include "options.hpp"
 Profile cfg,candidate;
 int keys[Actions],pads[Actions];
@@ -126,6 +132,15 @@ bool prepare(Text path){
     complete=true;
     if(n==sizeof(ini)-1||!parse(ini))return false;
     candidate.load();
+    auto& r=candidate.AnimationRecovery;
+    if(r.MaxAttempts<0||r.MaxAttempts>10||r.RetryMs<80||r.LoadTimeoutMs<200||
+       r.StallMs<200||r.ConfirmMs<30||r.StableMs<200||candidate.Animation.StartGraceMs<50||
+       candidate.Animation.EndPhase<.5f||candidate.Animation.EndPhase>1||
+       candidate.Landing.ApproachTimeoutMs<500||candidate.Landing.ApproachSpeed<1||candidate.Landing.ContactHeight<=0||candidate.Landing.PrepareHeight<=candidate.Landing.ContactHeight||
+       candidate.Hover.Speed<=0||candidate.FlightRotation.YawRate<=0||
+       candidate.Animation.DirectionHoldMs<0||candidate.Animation.TimeoutMs<100){
+        logLine("Invalid animation or flight settings",path);return false;
+    }
     staged={true,false,100};
     for(int i=0;i<count;++i)if(is(fields[i].section,"BlackWhite")){
         Text k=fields[i].key;

@@ -34,7 +34,7 @@ def windows(text):
         'KERNEL32':'GetTickCount GetModuleFileNameA GetModuleHandleA GetProcAddress GetCurrentProcessId',
         'USER32':'GetForegroundWindow GetAsyncKeyState GetWindowThreadProcessId',
         'WINMM':'mciSendStringA',
-        'msvcrt':'memset memcpy strlen strcmp sin cos pow sqrt atof atoi sprintf strchr strrchr strtol fopen fread fclose fprintf',
+        'msvcrt':'memset memcpy strlen strcmp sin acos cos pow sqrt exp strstr atof atoi sprintf strchr strrchr strtol fopen fread fclose fprintf',
         'ScriptHookV':'scriptWait'
     }
     for dll, names in libs.items():

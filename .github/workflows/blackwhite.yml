@@ -21,7 +21,8 @@ jobs:
       - name: Check generated settings
         run: |
           python3 configure.py
-          git diff --exit-code -- src/options.hpp
+          python3 buildtools/audit.py
+          git diff --exit-code -- src/options.hpp docs/YCD.md tests/durations.inc
       - name: Test gameplay with simulated GTA calls
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -no-pie tests/simulation.cpp -o simulation
@@ -46,7 +47,6 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          Remove-Item -LiteralPath GTA5/BlackWhite.asi,GTA5/BlackWhite.ini -ErrorAction SilentlyContinue
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Remove-Item -Path dist/BlackWhite.asi,dist/BlackWhite.zip -ErrorAction SilentlyContinue
           Copy-Item -LiteralPath build/Release/BlackWhite.asi -Destination dist/BlackWhite.asi

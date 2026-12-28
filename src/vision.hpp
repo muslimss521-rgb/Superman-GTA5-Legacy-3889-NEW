@@ -122,7 +122,7 @@ struct Vision {
     void stop(){
         if(active){
             for(auto& m:mesh)m.reset();
-            post(cfg.laser[index].PostFx,false);audio(2);hands.stop();
+            post(cfg.laser[index].PostFx,false);audio(2);animations.clearUpper(Layer::Eyes);
         }
         active=false;
     }
@@ -406,7 +406,8 @@ struct Vision {
         }
         for(int control=24;control<=25;control++)call(DISABLE_CONTROL_ACTION,0,control,1);
         call(DISABLE_CONTROL_ACTION,0,45,1);
-        if(!inFlight)hands.spec(cfg.Animations.HeatVision);
+        if(inFlight)animations.clearUpper(Layer::Eyes);
+        else animations.spec(Layer::Eyes,cfg.Animations.HeatVision);
         bool fire=!bolt||!pulse.busy();
         if(fire){
             impact=aim(lock);

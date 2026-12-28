@@ -7,7 +7,7 @@ struct Powers {
     Action queued;
     void change(int next){
         if(next==mode)return;
-        if(mode){hands.stop();audio(3);}
+        if(mode){animations.clearUpper(Layer::Power);audio(3);}
         if(next){
             Text names[]={"","freeze_breath","super_breath","tornado_spin"};
             audio(3,names[next],cfg.Sound.EffectVolume);
@@ -38,7 +38,7 @@ struct Powers {
             else if(input.tap[GroundPound]&&ready(GroundPound,cd.GroundPoundMs))queued=GroundPound;
             if(queued!=Actions){
                 Text spec=queued==GroundPound?cfg.Animations.GroundPound:cfg.Animations.ThunderClap;
-                hands.spec(spec,950,48);action.set(clip(spec).impact);
+                animations.spec(Layer::Power,spec,950);action.set(clip(spec).impact);
             }
         }
         if(queued!=Actions&&!action.busy()){
@@ -57,14 +57,14 @@ struct Powers {
         if(!mode)return;
         if(mode==3){
             auto& t=cfg.Tornado;
-            hands.spec(cfg.Animations.Tornado);
-            call(SET_ENTITY_HEADING,frame.hero,real(GET_ENTITY_HEADING,frame.hero)+t.SpinRate*dt*60);
+            animations.spec(Layer::Power,cfg.Animations.Tornado);
+            if(!flight.ownsBody())call(SET_ENTITY_HEADING,frame.hero,real(GET_ENTITY_HEADING,frame.hero)+t.SpinRate*dt*60);
             if(spin.every(60))around(frame.pos,t.Radius,7,[&](int v,V d,int){
                 V tangent={-d.y,d.x,0};shove(v,tangent.normal()*t.Force+up*t.Lift-d*.8f);
             });
             return;
         }
-        hands.spec(cfg.Animations.Breath);
+        animations.spec(Layer::Power,cfg.Animations.Breath);
         auto& f=cfg.FreezeBreath;auto& g=cfg.SuperBreath;
         float range=mode==1?f.Range:g.Range;
         float angle=(mode==1?f.ConeAngle:g.ConeAngle)*rad*.5f;

@@ -18,183 +18,221 @@ float rate(){return slow&&cfg.BulletTime.PlayerMovesNormally?
 float smoothGain(float factor,float seconds){
     return 1-float(pow(double(1-clamp(factor,.001f,.99f)),double(seconds*60)));
 }
-struct Flight {
-    enum Phase {Grounded,Jump,Takeoff,Hover,Cruise,Boost,Landing} phase;
-    bool oneShot(Text spec,int length){
-        if(body.spec(spec,length,0))return true;
-        if(spec==cfg.Animations.Landing)return body.play("skydive@parachute@","land_bend_knees",length,0);
-        return body.play("move_jump",spec==cfg.Animations.Takeoff?"jump_launch_l_to_skydive":"jump_launch_high_r",length,0);
-    }
-    bool air,charging,fast,landed;
-    Time pressed;
-    V velocity;
+}
+#include "states.hpp"
+#include "physics.hpp"
+namespace BW {
+struct FlightController:FlightPhysics,AnimationStateMachine {
+    FlightRotation rotation;
+    FlightCamera camera;
+    LandingController ground;
+    bool air,charging,fast,landed,accelerating,advancing,colliding;
+    Time pressed,forwardStart,boostStart;
+    Timer grace,landing,crash,knock;
     float fall;
-    Timer grace,action,knock,crash,landing;
-    Text pending;
-    int duration;
-    void play(Text spec,int length){
-        pending=spec;duration=length;action.set(length);
-        if(oneShot(spec,length))pending=nullptr;
-    }
-    bool accelerating,advancing,colliding,recovering,finishLanding;
-    Time forwardStart,boostStart;
-    float pitch,bank;
-    Text hoverPose(float x,float y,float z){
-        if(z)return z>0?"hover_up":"hover_down";
-        if(fabs(x)>fabs(y))return x>0?"hover_right":"hover_left";
-        return y>0?"hover_forward":y<0?"hover_back":nullptr;
-    }
-    Text directional(Phase mode,bool supersonic,float x,float z,bool brake){
-        bool boost=mode==Boost;
-        if(brake)return supersonic?"superboost_brake":boost?"boost_brake":"flight_brake";
-        if(x<-.2f)return supersonic?"superboost_left":boost?"boost_left":"flight_left";
-        if(x>.2f)return supersonic?"superboost_right":boost?"boost_right":"flight_right";
-        if(z>.3f)return supersonic?"superboost_climb":boost?"boost_climb":"flight_climb";
-        if(z<-.3f)return supersonic?"superboost_dive":boost?"boost_dive":"flight_dive";
-        return boost&&!supersonic?"boost":nullptr;
-    }
-    bool transition(Text name,int ms){
-        if(!is(cfg.Flight.HoverDict,"gtaxdev@flight")||!body.play("gtaxdev@flight",name,ms,0))return false;
-        pending=nullptr;action.set(ms);return true;
-    }
+    bool ownsBody()const{return air||landingState(current)||current==S::TakeOff;}
+    bool protectedAction()const{return ownsBody()&&priority>=85;}
     void sonic(bool active){
         if(fast==active)return;
         fast=active;
         post(cfg.Flight.SupersonicPostFx,fast);
-        if(fast){
-            if(cfg.Flight.SonicBoom){sound("sonic_boom");wave(frame.pos,10,18,4);}
-            if(cfg.Flight.SonicCameraShake)shake(.6f);
-        }
+        if(fast&&cfg.Flight.SonicBoom)sound("sonic_boom");
+        if(fast&&cfg.Flight.SonicCameraShake)shake(.6f);
     }
-    void stop(){
+    void restore(){
         sonic(false);
         if(air&&exists(frame.hero)){
             call(SET_ENTITY_HAS_GRAVITY,frame.hero,1);
-            call(SET_ENTITY_ROTATION,frame.hero,0.f,0.f,frame.rotation.z,2,1);
+            call(SET_ENTITY_ROTATION,frame.hero,0.f,0.f,rotation.yaw,2,1);
             audio(1);
         }
-        accelerating=advancing=colliding=recovering=finishLanding=false;pitch=bank=0;
-        phase=Grounded;air=charging=false;velocity={};body.stop();pending=nullptr;action={};
+        air=charging=accelerating=advancing=colliding=holding=false;
+        velocity={};camera={};ground={};fall=0;
     }
-    void touch(float speed){
-        bool fromSuper=fast;
-        stop();phase=Landing;move(frame.hero,{});landed=true;
-        finishLanding=fromSuper&&transition("superboost_to_land",260);
-        if(!finishLanding)play(cfg.Animations.Landing,800);
+    void stop(){
+        restore();
+        request(S::Disabled);
+    }
+    void start(){
+        air=true;charging=landed=false;rotation.start();
+        call(SET_RUN_SPRINT_MULTIPLIER_FOR_PLAYER,frame.player,1.f);
+        call(SET_ENTITY_HAS_GRAVITY,frame.hero,0);
+        velocity=up*cfg.Flight.VerticalSpeed;grace.set(cfg.Flight.TakeoffGraceMs);
+        sound("takeoff");audio(1,"flight_loop",cfg.Sound.FlightVolume);
+    }
+    void touch(float speed,bool super=false){
         auto& l=cfg.Landing;
-        if(speed>=l.ShockwaveMinSpeed&&landing.every(650)){
-            wave(frame.pos,l.ShockRadius,l.ShockForce,l.ShockLift,l.ShockExplosionType,l.ShockCameraShake);
+        bool hard=speed>=l.ShockwaveMinSpeed;
+        if(super)request(S::LandingSuperBoost,"superboost_to_land");
+        else one(hard?S::LandingHard:S::LandingSoft,cfg.Animations.Landing);
+        if(!landingState(current)||current==S::LandingPrepare)return;
+        landed=true;fall=0;sonic(false);velocity={};move(frame.hero,{});
+        if(hard&&landing.every(650)){
+            wave(frame.pos,l.ShockRadius,l.ShockForce,l.ShockLift);
             sound("landing_shockwave");
         }
-        fall=0;
+    }
+    void finishLanding(){
+        if(air)rotation.update(current,0,0);
+        if(!complete())return;
+        if(current==S::LandingSuperBoost)request(S::LandingRecovery,"recover");
+        else if(current!=S::LandingRecovery)request(S::LandingRecovery);
+        else{restore();request(S::Grounded);}
+    }
+    void onGround(){
+        int h=frame.hero;
+        float vz=vector(GET_ENTITY_VELOCITY,h).z;
+        if(frame.height>1.3f){landed=false;if(-vz>fall)fall=-vz;}
+        else if(!landed&&fall>=cfg.Landing.ShockwaveMinSpeed){touch(fall);return;}
+        else fall=0;
+        if(current==S::Jump&&complete())request(S::Grounded);
+        if(input.tap[Fly]){pressed=now;charging=true;request(S::Charge,"charge");}
+        if(charging&&now-pressed>=Time(cfg.Keys.TapHoldMs)){
+            if(one(S::TakeOff,cfg.Animations.Takeoff)){start();return;}
+        }
+        if(charging&&input.released[Fly]){
+            charging=false;
+            if(ready(Fly,cfg.Cooldowns.SuperJumpMs)){
+                one(S::Jump,cfg.Animations.SuperJump);sound("super_jump");
+                move(h,up*cfg.Jump.JumpPower+frame.dir*(input.y*cfg.Jump.JumpForward));
+            }else request(S::Grounded);
+        }
+        bool run=input.down[Supersonic]&&input.y>0;
+        call(SET_RUN_SPRINT_MULTIPLIER_FOR_PLAYER,frame.player,run?clamp(cfg.SuperSpeed.SprintMultiplier,1,1.49f):1.f);
+        if(run&&frame.height<1.3f&&!charging){
+            V along=frame.dir;along.z=0;move(h,along.normal()*(cfg.SuperSpeed.SpeedBoost*rate())+up*vz);
+        }
+    }
+    void hover(float x,float y,float z){
+        if(z)request(z>0?S::HoverUp:S::HoverDown,z>0?"hover_up":"hover_down",true);
+        else if(fabs(x)>fabs(y))request(x>0?S::HoverRight:S::HoverLeft,x>0?"hover_right":"hover_left",true);
+        else if(y)request(y>0?S::HoverForward:S::HoverBackward,y>0?"hover_forward":"hover_back",true);
+        else request(S::HoverIdle,cfg.Flight.HoverAnim,true);
+    }
+    void fly(int mode,float x,float angle){
+        float t=cfg.Animation.DirectionThreshold;
+        int direction=x< -t?1:x>t?2:angle>15?3:angle< -15?4:0;
+        Text poses[][5]={{cfg.Flight.FlyAnim,"flight_left","flight_right","flight_climb","flight_dive"},
+                        {"boost","boost_left","boost_right","boost_climb","boost_dive"},
+                        {cfg.Flight.SupersonicAnim,"superboost_left","superboost_right","superboost_climb","superboost_dive"}};
+        S statesByDirection[]={S::FlightNormal,S::FlightTurnLeft,S::FlightTurnRight,S::FlightAscend,S::FlightDescend};
+        Text dict=mode==2?cfg.Flight.SupersonicDict:cfg.Flight.FlyDict;
+        request(mode==2?S::SuperBoost:mode==1?S::Boost:statesByDirection[direction],poses[mode][direction],true,dict);
+    }
+    void locomotion(bool shift,bool cruise,bool brake,float x,float y,float z){
+        if(current==S::TakeOff){
+            if(complete())hover(0,0,0);
+            return;
+        }
+        if(current==S::Brake){
+            if(complete())request(S::AirStop);
+            return;
+        }
+        if(current==S::AirStop&&age()<cfg.Animation.AirStopMs)return;
+        if(current==S::BoostExit){
+            if(!complete())return;
+            if(exitLevel==2){
+                exitLevel=1;
+                if(!shift){request(S::BoostExit,"boost_out");return;}
+            }
+            if(!shift&&!cruise){request(S::Brake,"flight_brake");return;}
+            fly(shift?1:0,x,camera.pitch);return;
+        }
+        if(powered(current)&&!shift&&!brake){
+            exitLevel=supersonic(current)?2:1;
+            request(S::BoostExit,exitLevel==2?"superboost_out":"boost_out");return;
+        }
+        if((brake||(!shift&&!cruise))&&(powered(current)||cruising(current))){
+            request(S::Brake,supersonic(current)?"superboost_brake":powered(current)?"boost_brake":"flight_brake");return;
+        }
+        if(shift){
+            if(hovering(current)||current==S::AirStop){request(S::FlightStart,"hover_to_flight");return;}
+            if(current==S::FlightStart&&!complete())return;
+            if(!powered(current)){request(S::BoostStart,"boost_in");return;}
+            if((current==S::BoostStart||current==S::SuperBoostStart)&&!complete())return;
+            if(current==S::Boost&&now-boostStart>=Time(cfg.SuperBoost.HoldMs)){
+                request(S::SuperBoostStart,"superboost_in");return;
+            }
+            fly(supersonic(current)?2:1,x,camera.pitch);
+        }else if(cruise){
+            if(!cruising(current)){request(S::FlightStart,"hover_to_flight");return;}
+            if(current!=S::FlightStart||complete())fly(0,x,camera.pitch);
+        }else hover(x,y,z);
     }
     void tick(){
         int h=frame.hero;auto& f=cfg.Flight;
-        if(call(IS_PED_IN_ANY_VEHICLE,h,0)){stop();fall=0;return;}
-        call(DISABLE_CONTROL_ACTION,0,22,1);
-        if(pending&&action.busy()&&oneShot(pending,duration)){pending=nullptr;action.set(duration);}
-        if(!action.busy())pending=nullptr;
-        if(finishLanding&&!action.busy()){
-            finishLanding=false;play(cfg.Animations.Landing,800);
+        if(call(IS_PED_IN_ANY_VEHICLE,h,0)){
+            if(current!=S::Disabled)stop();
+            return;
         }
+        if(current==S::Disabled||current==S::SpecialAction)request(S::Grounded);
+        OnUpdate(air);
+        if(current==S::Disabled){restore();return;}
+        call(DISABLE_CONTROL_ACTION,0,22,1);
+        if(landingState(current)&&current!=S::LandingPrepare){finishLanding();return;}
         if(!air){
-            float vz=vector(GET_ENTITY_VELOCITY,h).z;
-            if(frame.height>1.3f){landed=false;if(-vz>fall)fall=-vz;}
-            else if(!landed&&fall>cfg.Landing.ShockwaveMinSpeed)touch(fall);
-            else fall=0;
-            if(!action.busy()&&frame.height<=1.3f)phase=Grounded;
-            if(input.tap[Fly]){
-                pressed=now;charging=true;finishLanding=false;
-                transition("charge",cfg.Keys.TapHoldMs);
-            }
-            if(charging&&now-pressed>=Time(cfg.Keys.TapHoldMs)){
-                call(SET_RUN_SPRINT_MULTIPLIER_FOR_PLAYER,frame.player,1.f);
-                phase=Takeoff;air=true;charging=false;landed=false;velocity=up*f.VerticalSpeed;grace.set(450);
-                call(SET_ENTITY_HAS_GRAVITY,h,0);play(cfg.Animations.Takeoff,690);
-                sound("takeoff");audio(1,"flight_loop",cfg.Sound.FlightVolume);
-            }else if(charging&&input.released[Fly]){
-                charging=false;
-                if(ready(Fly,cfg.Cooldowns.SuperJumpMs)){
-                    phase=Jump;play(cfg.Animations.SuperJump,620);sound("super_jump");
-                    move(h,up*cfg.Jump.JumpPower+frame.dir*(input.y*cfg.Jump.JumpForward));
-                }
-            }
-            if(!air){
-                bool run=input.down[Supersonic]&&input.y>0;
-                call(SET_RUN_SPRINT_MULTIPLIER_FOR_PLAYER,frame.player,run?clamp(cfg.SuperSpeed.SprintMultiplier,1,1.49f):1.f);
-                if(run&&frame.height<1.3f&&!charging){
-                    V along=frame.dir;along.z=0;move(h,along.normal()*(cfg.SuperSpeed.SpeedBoost*rate())+up*vz);
-                }
-                return;
-            }
+            onGround();
+            if(air)move(h,velocity);
+            return;
         }
         for(int axis=30;axis<=31;++axis)call(DISABLE_CONTROL_ACTION,0,axis,1);
         call(DISABLE_CONTROL_ACTION,0,21,1);
         bool lower=input.down[Descend]||input.down[Land];
-        if(!grace.busy()&&((frame.height<1.45f&&(lower||velocity.z< -4.f))||
-           (frame.height<=3.f&&input.tap[Land]&&keys[Land]!=keys[Descend]))){
-            touch(-velocity.z);return;
+        bool descending=!input.down[Fly]&&!grace.busy()&&ground.prepare(velocity*rate(),lower,fast);
+        if(descending&&current!=S::Interrupted&&current!=S::Recovery){
+            request(S::LandingPrepare);
+            auto& l=cfg.Landing;
+            if(ground.distance<=l.ContactHeight){touch(ground.approach,ground.super);return;}
+            if(now-ground.approachStart>Time(cfg.Landing.ApproachTimeoutMs)){
+                logLine("Landing timeout","releasing flight physics");stop();return;
+            }
+            float gap=ground.distance-l.ContactHeight;
+            float approach=clamp(gap/clamp(l.PredictionSeconds,dt,1),1,l.ApproachSpeed);
+            integrate(up*(-approach),f.BrakeDrag,false);
+            velocity.z=clamp(velocity.z,-gap/(dt*rate()),0);
+            rotation.update(current,0,0);move(h,velocity*rate());return;
         }
+        if(current==S::LandingPrepare){ground.preparing=false;hover(0,0,0);}
         bool contact=call(HAS_ENTITY_COLLIDED_WITH_ANYTHING,h);
         float speed=velocity.length();
-        if(contact&&!colliding&&!grace.busy()&&speed>25.f&&
-           vector(GET_ENTITY_VELOCITY,h).length()<speed*.45f&&crash.every(700)){
+        if(contact&&!colliding&&!grace.busy()&&speed>f.ImpactSpeed&&
+           vector(GET_ENTITY_VELOCITY,h).length()<speed*.45f&&crash.every(f.ImpactCooldownMs)){
             if(f.FlyThroughDamage)wave(frame.pos,3.f,12.f,2.f);
-            transition("impact",180);recovering=true;
-            velocity={};sonic(false);phase=Hover;accelerating=advancing=false;
+            request(S::Interrupted,"impact");velocity={};sonic(false);accelerating=advancing=false;
         }
         colliding=contact;
-        if(recovering&&!action.busy()){
-            recovering=false;transition("recover",260);
+        if(current==S::Interrupted||current==S::Recovery){
+            if(complete()){
+                if(current==S::Interrupted)request(S::Recovery,"recover");
+                else hover(0,0,0);
+            }
+            move(h,{});rotation.update(current,0,0);return;
         }
-        bool blocked=recovering|| (contact&&crash.busy());
-        float x=blocked?0.f:input.x,y=blocked?0.f:input.y;
-        float z=blocked?0.f:float(input.down[Fly]-lower);
-        bool brake=y<-.15f&&(phase==Boost||phase==Cruise||speed>22.f||input.down[Supersonic]);
-        bool shift=!blocked&&input.down[Supersonic]&&!brake;
-        if(shift&&!accelerating)boostStart=now;
+        float x=input.x,y=input.y,z=float(input.down[Fly]-lower);
+        bool brake=y<-.15f&&(powered(current)||cruising(current)||input.down[Supersonic]);
+        bool shift=input.down[Supersonic]&&!brake;
+        if(shift&&(!accelerating||current==S::FlightStart))boostStart=now;
         if(y>.15f&&!advancing)forwardStart=now;
         accelerating=shift;advancing=y>.15f;
-        bool super=shift&&now-boostStart>=650;
-        Phase next=shift?Boost:advancing&&now-forwardStart>=160?Cruise:Hover;
-        bool takeoff=phase==Takeoff&&action.busy();
-        if(!takeoff&&!blocked){
-            if(brake&&phase!=Hover)transition(directional(phase,fast,0,0,true),300);
-            else if(super&&!fast)transition("superboost_in",210);
-            else if(shift&&phase!=Boost)transition("boost_in",190);
-            else if(!shift&&phase==Boost)transition(fast?"superboost_out":"boost_out",260);
-            else if(next==Cruise&&phase==Hover)transition("hover_to_flight",240);
-            else if(next==Hover&&phase==Cruise)transition("flight_brake",250);
-            phase=next;sonic(super);
-        }
-        float forward=brake?0.f:shift?1.f:y;
-        V flat{-frame.right.y,frame.right.x,0};
-        float angle=clamp(frame.rotation.x,-65.f,65.f);
-        if(fabs(angle)<5.f||z||next==Hover)angle=0;
-        V aim=flat*cosine(angle*rad)+up*sine(angle*rad);
-        V travel=aim*forward+frame.right*x;
+        bool cruise=advancing&&now-forwardStart>=Time(cfg.Hover.ForwardHoldMs);
+        bool slowMode=!shift&&!cruise;
+        V aim=camera.forward(z,slowMode);
+        locomotion(shift,cruise,brake,x,y,z);
+        sonic(supersonic(current));
+        bool stopping=brake||current==S::Brake||current==S::AirStop;
+        V travel=aim*(shift?1.f:y)+frame.right*x;
         if(travel.length()>1)travel=travel.normal();
-        float pace=next==Hover?f.CruiseSpeed*.45f:next==Cruise?f.CruiseSpeed:
-            super?f.SupersonicSpeed:(f.SupersonicSpeed+f.CruiseSpeed)*.5f;
-        V desired=travel*pace+up*(z*f.VerticalSpeed);
-        float smoothing=brake?.22f:desired.length()>.1f?f.Acceleration:f.HoverDrag;
-        velocity=velocity+(desired-velocity)*smoothGain(smoothing,dt);
-        move(h,velocity*rate());
-        float tilt=smoothGain(.13f,dt);
-        pitch+=(clamp(angle*f.PitchScale,-40,40)-pitch)*tilt;
-        bank+=(-x*clamp(f.BankAngle,0,35)-bank)*tilt;
-        call(SET_ENTITY_ROTATION,h,pitch,bank,frame.rotation.z,2,1);
-        if(!action.busy()){
-            float vertical=z?z:angle/45.f;
-            Text dict=phase==Hover?f.HoverDict:fast?f.SupersonicDict:f.FlyDict;
-            Text base=phase==Hover?f.HoverAnim:fast?f.SupersonicAnim:f.FlyAnim;
-            Text pose=phase==Hover?hoverPose(x,y,z):directional(phase,fast,x,vertical,false);
-            if(!(pose&&is(dict,"gtaxdev@flight")&&body.play(dict,pose,-1,9))&&!body.play(dict,base,-1,9)){
-                if(phase==Hover)body.play("skydive@parachute@","chute_idle",-1,9);
-                else body.play("skydive@freefall","free_forward",-1,9);
-            }
-        }
-        if(f.KnockPedsInFlight&&velocity.length()>f.FlightKnockMinSpeed&&knock.every(85))
+        float speedLimit=slowMode?cfg.Hover.Speed:fast?f.SupersonicSpeed:
+            current==S::BoostStart||current==S::Boost?cfg.Boost.Speed:f.CruiseSpeed;
+        V desired=travel*speedLimit;
+        if(slowMode)desired.z=z*f.VerticalSpeed;
+        if(stopping)desired={};
+        float gain=stopping?f.BrakeDrag:desired.length()<.01f?f.HoverDrag:
+                   fast?cfg.SuperBoost.Acceleration:shift?cfg.Boost.Acceleration:f.Acceleration;
+        integrate(desired,gain,slowMode&&!z&&!stopping&&current!=S::TakeOff);
+        if(ground.obstacle&&speed>f.ImpactSpeed)velocity=velocity*(1-smoothGain(f.BrakeDrag,dt));
+        move(h,velocity*rate());rotation.update(current,x,camera.pitch);
+        if(f.KnockPedsInFlight&&speed>f.FlightKnockMinSpeed&&knock.every(85))
             around(frame.pos,f.FlightKnockRadius,1,[&](int e,V d,int){shove(e,velocity*.6f+d.normal()*10);});
     }
 } flight;
@@ -206,7 +244,7 @@ struct Carry {
     int id;Timer lift,delay;
     bool throwing;
     void drop(){
-        if(id){detach(id);hands.stop();}
+        if(id){detach(id);animations.clearUpper(Layer::Carry);}
         id=0;throwing=false;
     }
     void tick(){
@@ -214,7 +252,7 @@ struct Carry {
         if(id&&!exists(id))drop();
         if(input.tap[LiftThrow]&&!throwing){
             if(id){
-                throwing=true;delay.set(clip(a.Throw).impact);hands.spec(a.Throw,750,48);
+                throwing=true;delay.set(clip(a.Throw).impact);animations.spec(Layer::Carry,a.Throw,750);
             }else{
                 float best=s.LiftRange;
                 int focused=trace(frame.cam,frame.cam+frame.dir*(best+6)).object;
@@ -223,7 +261,7 @@ struct Carry {
                     if(distance<best){best=distance;id=e;}
                 });
                 if(id){
-                    lift.set(clip(a.Lift).impact);hands.spec(a.Lift,850,48);
+                    lift.set(clip(a.Lift).impact);animations.spec(Layer::Carry,a.Lift,850);
                     attach(id,{s.CarryOffsetX,s.CarryOffsetY,s.CarryOffsetZ});
                 }
             }
@@ -233,7 +271,7 @@ struct Carry {
             if(!delay.busy()){int e=id;drop();move(e,frame.dir*s.ThrowSpeed+up*3);}
         }else if(!lift.busy()){
             Text anim=(input.x||input.y)?(input.down[Supersonic]?a.CarryRun:a.CarryWalk):a.CarryIdle;
-            if(*anim)hands.spec(anim);else hands.play(s.CarryDict,s.CarryAnim,-1,49);
+            if(*anim)animations.spec(Layer::Carry,anim);else animations.secondary(Layer::Carry,s.CarryDict,s.CarryAnim);
         }
     }
 } carry;

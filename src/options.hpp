@@ -132,6 +132,10 @@ struct GeneralOptions {
     }
 };
 struct FlightOptions {
+    float BrakeDrag;
+    float ImpactSpeed;
+    int ImpactCooldownMs;
+    int TakeoffGraceMs;
     float CruiseSpeed;
     float SupersonicSpeed;
     float VerticalSpeed;
@@ -153,6 +157,10 @@ struct FlightOptions {
     char SupersonicAnim[256];
     char SupersonicPostFx[256];
     void load(const char* s){
+        optional(s,"BrakeDrag",BrakeDrag,0.16f);
+        optional(s,"ImpactSpeed",ImpactSpeed,25.0f);
+        optional(s,"ImpactCooldownMs",ImpactCooldownMs,850);
+        optional(s,"TakeoffGraceMs",TakeoffGraceMs,450);
         read(s,"CruiseSpeed",CruiseSpeed);
         read(s,"SupersonicSpeed",SupersonicSpeed);
         read(s,"VerticalSpeed",VerticalSpeed);
@@ -176,6 +184,14 @@ struct FlightOptions {
     }
 };
 struct LandingOptions {
+    float ContactHeight;
+    float PrepareHeight;
+    float ProbeDepth;
+    float PredictionSeconds;
+    float MinGroundNormal;
+    float ApproachSpeed;
+    int ApproachTimeoutMs;
+    float MinimumDescent;
     float ShockwaveMinSpeed;
     float ShockRadius;
     float ShockForce;
@@ -183,6 +199,14 @@ struct LandingOptions {
     int ShockExplosionType;
     float ShockCameraShake;
     void load(const char* s){
+        optional(s,"ContactHeight",ContactHeight,1.08f);
+        optional(s,"PrepareHeight",PrepareHeight,3.8f);
+        optional(s,"ProbeDepth",ProbeDepth,28.0f);
+        optional(s,"PredictionSeconds",PredictionSeconds,0.22f);
+        optional(s,"MinGroundNormal",MinGroundNormal,0.55f);
+        optional(s,"ApproachSpeed",ApproachSpeed,5.0f);
+        optional(s,"ApproachTimeoutMs",ApproachTimeoutMs,4500);
+        optional(s,"MinimumDescent",MinimumDescent,4.0f);
         read(s,"ShockwaveMinSpeed",ShockwaveMinSpeed);
         read(s,"ShockRadius",ShockRadius);
         read(s,"ShockForce",ShockForce);
@@ -725,6 +749,158 @@ struct AnimationsOptions {
         read(s,"Throw",Throw);
     }
 };
+struct AnimationOptions {
+    int DirectionHoldMs;
+    int StartGraceMs;
+    float EndPhase;
+    int TimeoutMs;
+    float DeadZone;
+    float DirectionThreshold;
+    int AirStopMs;
+    void load(const char* s){
+        optional(s,"DirectionHoldMs",DirectionHoldMs,95);
+        optional(s,"StartGraceMs",StartGraceMs,240);
+        optional(s,"EndPhase",EndPhase,0.96f);
+        optional(s,"TimeoutMs",TimeoutMs,850);
+        optional(s,"DeadZone",DeadZone,0.14f);
+        optional(s,"DirectionThreshold",DirectionThreshold,0.28f);
+        optional(s,"AirStopMs",AirStopMs,110);
+    }
+};
+struct AnimationBlendingOptions {
+    int GroundTakeOff;
+    int TakeOffHover;
+    int HoverForward;
+    int HoverBackward;
+    int HoverSide;
+    int HoverFlight;
+    int FlightHover;
+    int FlightBoost;
+    int BoostSuperBoost;
+    int SuperBoostBoost;
+    int BoostFlight;
+    int FlightBrake;
+    int BrakeHover;
+    int HoverLanding;
+    int SuperBoostLanding;
+    int LandingGround;
+    int DefaultMs;
+    int SecondaryMs;
+    float SpeedScale;
+    void load(const char* s){
+        optional(s,"GroundTakeOff",GroundTakeOff,200);
+        optional(s,"TakeOffHover",TakeOffHover,300);
+        optional(s,"HoverForward",HoverForward,200);
+        optional(s,"HoverBackward",HoverBackward,200);
+        optional(s,"HoverSide",HoverSide,180);
+        optional(s,"HoverFlight",HoverFlight,300);
+        optional(s,"FlightHover",FlightHover,350);
+        optional(s,"FlightBoost",FlightBoost,180);
+        optional(s,"BoostSuperBoost",BoostSuperBoost,150);
+        optional(s,"SuperBoostBoost",SuperBoostBoost,250);
+        optional(s,"BoostFlight",BoostFlight,300);
+        optional(s,"FlightBrake",FlightBrake,180);
+        optional(s,"BrakeHover",BrakeHover,350);
+        optional(s,"HoverLanding",HoverLanding,200);
+        optional(s,"SuperBoostLanding",SuperBoostLanding,200);
+        optional(s,"LandingGround",LandingGround,350);
+        optional(s,"DefaultMs",DefaultMs,220);
+        optional(s,"SecondaryMs",SecondaryMs,160);
+        optional(s,"SpeedScale",SpeedScale,1.0f);
+    }
+};
+struct AnimationRecoveryOptions {
+    int ConfirmMs;
+    int RetryMs;
+    int MaxAttempts;
+    int LoadTimeoutMs;
+    int StableMs;
+    int StallMs;
+    bool ResumePhase;
+    void load(const char* s){
+        optional(s,"ConfirmMs",ConfirmMs,160);
+        optional(s,"RetryMs",RetryMs,450);
+        optional(s,"MaxAttempts",MaxAttempts,3);
+        optional(s,"LoadTimeoutMs",LoadTimeoutMs,1800);
+        optional(s,"StableMs",StableMs,3000);
+        optional(s,"StallMs",StallMs,1100);
+        optional(s,"ResumePhase",ResumePhase,true);
+    }
+};
+struct HoverOptions {
+    float Speed;
+    float HeightGain;
+    float MaxCorrection;
+    float StopEpsilon;
+    int ForwardHoldMs;
+    void load(const char* s){
+        optional(s,"Speed",Speed,20.0f);
+        optional(s,"HeightGain",HeightGain,3.5f);
+        optional(s,"MaxCorrection",MaxCorrection,3.0f);
+        optional(s,"StopEpsilon",StopEpsilon,0.045f);
+        optional(s,"ForwardHoldMs",ForwardHoldMs,210);
+    }
+};
+struct FlightRotationOptions {
+    float HoverMaxRoll;
+    float FlightMaxRoll;
+    float BoostMaxRoll;
+    float SuperBoostMaxRoll;
+    float YawRate;
+    float YawResponse;
+    float TiltResponse;
+    float MaxPitch;
+    float TurnBank;
+    void load(const char* s){
+        optional(s,"HoverMaxRoll",HoverMaxRoll,12.0f);
+        optional(s,"FlightMaxRoll",FlightMaxRoll,35.0f);
+        optional(s,"BoostMaxRoll",BoostMaxRoll,45.0f);
+        optional(s,"SuperBoostMaxRoll",SuperBoostMaxRoll,50.0f);
+        optional(s,"YawRate",YawRate,190.0f);
+        optional(s,"YawResponse",YawResponse,7.0f);
+        optional(s,"TiltResponse",TiltResponse,9.0f);
+        optional(s,"MaxPitch",MaxPitch,48.0f);
+        optional(s,"TurnBank",TurnBank,0.45f);
+    }
+};
+struct BoostOptions {
+    float Speed;
+    float Acceleration;
+    void load(const char* s){
+        optional(s,"Speed",Speed,105.0f);
+        optional(s,"Acceleration",Acceleration,0.055f);
+    }
+};
+struct SuperBoostOptions {
+    int HoldMs;
+    float Acceleration;
+    void load(const char* s){
+        optional(s,"HoldMs",HoldMs,850);
+        optional(s,"Acceleration",Acceleration,0.045f);
+    }
+};
+struct CameraOptions {
+    float PitchDeadZone;
+    float MaxPitch;
+    float PitchResponse;
+    void load(const char* s){
+        optional(s,"PitchDeadZone",PitchDeadZone,4.0f);
+        optional(s,"MaxPitch",MaxPitch,89.9f);
+        optional(s,"PitchResponse",PitchResponse,10.0f);
+    }
+};
+struct DebugOptions {
+    bool Enabled;
+    bool LogTransitions;
+    float X;
+    float Y;
+    void load(const char* s){
+        optional(s,"Enabled",Enabled,false);
+        optional(s,"LogTransitions",LogTransitions,true);
+        optional(s,"X",X,0.64f);
+        optional(s,"Y",Y,0.12f);
+    }
+};
 struct Profile {
     KeysOptions Keys;
     ControllerOptions Controller;
@@ -752,6 +928,15 @@ struct Profile {
     SoundOptions Sound;
     LasersOptions Lasers;
     AnimationsOptions Animations;
+    AnimationOptions Animation;
+    AnimationBlendingOptions AnimationBlending;
+    AnimationRecoveryOptions AnimationRecovery;
+    HoverOptions Hover;
+    FlightRotationOptions FlightRotation;
+    BoostOptions Boost;
+    SuperBoostOptions SuperBoost;
+    CameraOptions Camera;
+    DebugOptions Debug;
     Beam laser[5];
     void load(){
         Keys.load("Keys");
@@ -785,6 +970,15 @@ struct Profile {
         Sound.load("Sound");
         Lasers.load("Lasers");
         Animations.load("Animations");
+        Animation.load("Animation");
+        AnimationBlending.load("AnimationBlending");
+        AnimationRecovery.load("AnimationRecovery");
+        Hover.load("Hover");
+        FlightRotation.load("FlightRotation");
+        Boost.load("Boost");
+        SuperBoost.load("SuperBoost");
+        Camera.load("Camera");
+        Debug.load("Debug");
     }
 };
 enum Action {

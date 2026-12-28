@@ -1,0 +1,141 @@
+#pragma once
+namespace BW {
+enum class Layer { None, Eyes, Power, Carry, Combat };
+struct AnimationBlending {
+    static float speed(int ms){
+        return clamp(1000.f*cfg.AnimationBlending.SpeedScale/clamp(float(ms),60,2000),.5f,12.f);
+    }
+};
+struct AnimationRecovery {
+    Timer confirm,retry,stable,stall,load;
+    int attempts,count,restarts;
+    float resume;
+    bool restoring;
+    void resetWatch(){
+        confirm=stable=stall={};restoring=false;
+    }
+};
+struct AnimationManager {
+    struct Track {
+        char dict[128],name[128];
+        Time start;
+        int length,blend;
+        float progress;
+        bool playing,loop;
+        Layer owner;
+        bool same(Text d,Text a)const{return *name&&is(dict,d)&&is(name,a);}
+        bool active()const{return *name&&call(IS_ENTITY_PLAYING_ANIM,frame.hero,dict,name,3);}
+        int age()const{return int(now-start);}
+    } main,upper;
+    AnimationRecovery watch;
+    bool failed,missing;
+    char unavailable[128];
+    Timer upperRetry;
+    static void issue(int actor,Text dict,Text name,int duration,int flags,int blend,int out){
+        call(TASK_PLAY_ANIM,actor,dict,name,AnimationBlending::speed(blend),
+             -AnimationBlending::speed(out),duration,flags,1.f,0,0,0);
+    }
+    void release(Track& t,int ms){
+        if(*t.name&&exists(frame.hero))call(STOP_ANIM_TASK,frame.hero,t.dict,t.name,-AnimationBlending::speed(ms));
+        t={};
+    }
+    void stop(){
+        release(main,cfg.AnimationBlending.LandingGround);
+        watch={};failed=missing=false;
+    }
+    void clearUpper(Layer owner=Layer::None){
+        if(owner==Layer::None||upper.owner==owner)release(upper,cfg.AnimationBlending.SecondaryMs);
+    }
+    void secondary(Layer owner,Text d,Text a,int ms=-1){
+        if(main.owner==Layer::Combat||!*a||!loaded(d))return;
+        if(upper.same(d,a)&&upper.owner==owner){
+            if(ms>0?upper.age()<ms:(upper.active()||upperRetry.busy()))return;
+        }
+        if(real(GET_ANIM_DURATION,d,a)<=0)return;
+        upperRetry.set(cfg.AnimationRecovery.RetryMs);
+        save(upper.dict,d);save(upper.name,a);upper.owner=owner;upper.start=now;upper.length=ms;
+        int blend=cfg.AnimationBlending.SecondaryMs;
+        issue(frame.hero,d,a,ms,ms<0?49:48,blend,blend);
+    }
+    void spec(Layer owner,Text s,int ms=-1){
+        auto c=clip(s);secondary(owner,c.dict,c.name,ms);
+    }
+    void pair(int victim,Text d,Text a,Text other,int ms){
+        clearUpper();
+        save(main.dict,d);save(main.name,a);main.owner=Layer::Combat;main.start=now;main.length=ms;
+        int blend=cfg.AnimationBlending.DefaultMs;
+        issue(frame.hero,d,a,ms,0,blend,blend);
+        issue(victim,d,other,ms,0,blend,blend);
+    }
+    void endPair(int victim,Text d,Text other){
+        if(main.owner==Layer::Combat)stop();
+        if(exists(victim))call(STOP_ANIM_TASK,victim,d,other,-5.f);
+    }
+    void launch(int blend){
+        main.start=now;main.blend=blend;main.playing=false;
+        // Hold the final sample of one-shots until the next task blends over it.
+        issue(frame.hero,main.dict,main.name,-1,main.loop?1:2,blend,cfg.AnimationBlending.DefaultMs);
+        watch.resetWatch();
+    }
+    bool request(Text d,Text a,bool loop,int blend){
+        if(main.same(d,a)&&main.loop==loop){watch.load={};missing=false;return true;}
+        if(!loaded(d)){
+            missing=false;
+            if(!watch.load.running){watch.load.set(cfg.AnimationRecovery.LoadTimeoutMs);logLine("Waiting for dictionary",d);}
+            if(!watch.load.busy())failed=true;
+            return false;
+        }
+        float length=real(GET_ANIM_DURATION,d,a);
+        if(!(length>0&&length<120)){
+            if(!is(unavailable,a)){logLine("Missing clip",a);save(unavailable,a);}
+            missing=true;return false;
+        }
+        missing=false;watch.load={};main={};save(main.dict,d);save(main.name,a);
+        main.length=int(length*1000+.5f);main.loop=loop;
+        launch(blend);return true;
+    }
+    bool done()const{
+        return !main.loop&&*main.name&&(main.progress>=cfg.Animation.EndPhase||
+            main.age()>=main.length+(main.playing?cfg.Animation.TimeoutMs:0));
+    }
+    void update(bool air){
+        if(!*main.name||main.owner==Layer::Combat||failed)return;
+        auto& r=cfg.AnimationRecovery;
+        bool ready=loaded(main.dict);
+        main.playing=ready&&main.active();
+        bool falling=air&&(call(IS_PED_IN_PARACHUTE_FREE_FALL,frame.hero)||
+            (!main.playing&&call(IS_PED_FALLING,frame.hero)));
+        bool stuck=false;
+        if(main.playing){
+            float phase=clamp(real(GET_ENTITY_ANIM_CURRENT_TIME,frame.hero,main.dict,main.name),0,1);
+            if(watch.restoring){
+                if(r.ResumePhase&&watch.resume>0&&watch.resume<1){
+                    call(SET_ENTITY_ANIM_CURRENT_TIME,frame.hero,main.dict,main.name,watch.resume);
+                    phase=watch.resume;
+                }
+                watch.restoring=false;
+            }
+            if(!watch.stall.running||fabs(phase-main.progress)>.00001f)watch.stall.set(r.StallMs);
+            main.progress=phase;stuck=!watch.stall.busy();
+        }
+        if(done()||main.age()<cfg.Animation.StartGraceMs)return;
+        if(main.playing&&!falling&&!stuck){
+            watch.confirm={};
+            if(!watch.stable.running)watch.stable.set(r.StableMs);
+            if(!watch.stable.busy())watch.attempts=0;
+            return;
+        }
+        watch.stable={};
+        if(!watch.confirm.running){
+            watch.confirm.set(r.ConfirmMs);return;
+        }
+        if(watch.confirm.busy()||watch.retry.busy())return;
+        if(watch.attempts>=r.MaxAttempts){failed=true;logLine("Recovery exhausted",main.name);return;}
+        ++watch.attempts;++watch.count;watch.retry.set(r.RetryMs);
+        logLine(!ready?"Dictionary unloaded":falling?"Freefall":stuck?"Phase stalled":"Clip interrupted",main.name);
+        if(!ready||real(GET_ANIM_DURATION,main.dict,main.name)<=0)return;
+        watch.resume=main.progress;launch(main.blend);
+        watch.restoring=true;++watch.restarts;
+    }
+} animations;
+}
