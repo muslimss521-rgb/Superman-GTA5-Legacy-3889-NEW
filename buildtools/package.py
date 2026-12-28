@@ -28,6 +28,11 @@ for key in ('Takeoff','Landing','SuperJump'):
     d,name,ms=config['Animations'][key].split('|')
     require(d=='gtaxdev@flight' and name in clips,key)
 files={'BlackWhite.asi':asi,'BlackWhite.ini':Path('BlackWhite.ini').read_bytes()}
+install=Path('GTA5')
+install.mkdir(exist_ok=True)
+for name,value in files.items():
+    (install/name).write_bytes(value)
+    require((install/name).read_bytes()==value,'Install file mismatch: '+name)
 out=Path('dist/BlackWhite.zip')
 with zipfile.ZipFile(out,'w') as archive:
     for name,value in files.items():
