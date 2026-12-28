@@ -14,6 +14,9 @@ namespace BW {
 Word code,args[40],response[4];
 int argc,current=12,bullets,explosions,frozen,lights,damaged,lines,shotsByMode[5],invincible,gravity=1;
 float altitude=15;
+bool hitWorld=true,weaponReady=true;
+int removed,requests,arcs,shotsLeft,shotsRight,owned,carDents,screenLights;
+float value(Word w){float f;memcpy(&f,&w,4);return f;}
 bool loadedDict=true;
 char lastWeapon[80],lastAnim[100];
 int enumerate(int type,int* out,int){
@@ -27,8 +30,14 @@ void fp(float v,int i=0){memcpy(response+i,&v,4);}
 Word* finish(){
     memset(response,0,sizeof(response));
     switch(code){
-    case GET_HASH_KEY:save(lastWeapon,Text(args[0]));response[0]=124;break;
-    case GET_WEAPON_DAMAGE:fp(72);break;
+    case GET_HASH_KEY:save(lastWeapon,Text(args[0]));response[0]=124+vision.index;break;
+    case DELETE_ENTITY:assert(*reinterpret_cast<int*>(args[0])==12);++removed;break;
+    case GET_WEAPON_DAMAGE:assert(false);break;
+    case REQUEST_WEAPON_ASSET:assert(args[1]==31&&args[2]==0);requests++;break;
+    case HAS_WEAPON_ASSET_LOADED:response[0]=weaponReady;break;
+    case DRAW_LIGHT_WITH_RANGE:++screenLights;break;
+    case SET_VEHICLE_DAMAGE:++carDents;break;
+    case GET_PED_BONE_COORDS:if(args[0]!=1)fp(5,1);break;
     case SET_PLAYER_INVINCIBLE:invincible=int(args[1]);break;
     case SET_ENTITY_HAS_GRAVITY:gravity=int(args[1]);break;
     case GET_ENTITY_HEIGHT_ABOVE_GROUND:fp(altitude);break;
@@ -37,7 +46,7 @@ Word* finish(){
     case GET_GAMEPLAY_CAM_FOV:fp(55);break;
     case GET_VEHICLE_ENGINE_HEALTH:fp(1000);break;
     case CREATE_CAM:response[0]=27;break;
-    case PLAYER_PED_ID:case KEYBOARD:case HAS_WEAPON_ASSET_LOADED:
+    case PLAYER_PED_ID:case KEYBOARD:
     case DOES_ENTITY_EXIST:case HAS_ENTITY_CLEAR_LOS_TO_ENTITY:case CAN_PED_RAGDOLL:
     case HAS_NAMED_PTFX_ASSET_LOADED:response[0]=1;break;
     case HAS_ANIM_DICT_LOADED:response[0]=loadedDict;break;
@@ -45,16 +54,25 @@ Word* finish(){
     case IS_ENTITY_A_VEHICLE:response[0]=args[0]==22;break;
     case PROBE:assert(argc==9);response[0]=99;break;
     case _GET_RAYCAST_RESULT:
-        *reinterpret_cast<int*>(args[1])=1;reinterpret_cast<Slots*>(args[2])->y=2;
+        *reinterpret_cast<int*>(args[1])=hitWorld;reinterpret_cast<Slots*>(args[2])->y=2;
         *reinterpret_cast<int*>(args[4])=current;response[0]=2;break;
-    case SHOOT_SINGLE_BULLET_BETWEEN_COORDS:
-        assert(argc==13&&args[9]==1&&args[11]==1&&args[6]>0);
+    case 0x867654CBC7606F2CULL:assert(false);break;
+    case 0xE3A7742E0B7A2F8BULL:
+        assert(argc==15&&args[7]==1&&args[9]==1&&args[10]==1&&args[11]==0);
+        assert(value(args[12])==1000&&args[13]==1&&!args[14]);
+        assert(int(args[6])==(vision.index==0?120:-1));
+        assert(value(args[3])==0&&value(args[4])==2&&value(args[5])==0);
+        assert(fabs(fabs(value(args[0]))-.065f)<.00001f);
+        if(value(args[0])<0)++shotsLeft;else ++shotsRight;
         ++bullets;++shotsByMode[vision.index];break;
+    case ADD_OWNED_EXPLOSION:assert(args[0]==1&&args[4]==5);++owned;++explosions;break;
     case ADD_EXPLOSION:++explosions;break;
     case FREEZE_ENTITY_POSITION:frozen+=args[1]?1:-1;break;
     case SET_VEHICLE_LIGHTS:lights=args[1];break;
     case APPLY_DAMAGE_TO_PED:++damaged;break;
-    case DRAW_LINE:++lines;break;
+    case DRAW_LINE:++lines;
+        if(args[6]==40&&args[7]==210&&args[8]==255&&args[9]==220)arcs++;
+        break;
     case TASK_PLAY_ANIM:
         assert(argc==11);
         assert(!strstr(Text(args[1]),"skydive"));
@@ -71,6 +89,7 @@ int main(){
     save(path,"BlackWhite.ini");assert(configure(path));assert(count==513);
     assert(is(cfg.Reticle.Style,"shield")&&cfg.Overheat.LaserMaxMs==5000&&cfg.Overheat.LaserCooldownMs==4000);
     press(121);assert(enabled&&invincible);
+    cfg.Overheat.Enabled=false;
     for(int fps=30;fps<=144;fps=fps==30?60:fps==60?144:200){
         press(100);held['R']=true;int old=bullets;
         int previous=0;
@@ -78,26 +97,47 @@ int main(){
             int t=i*1000/fps;
             step(i?t-previous:16);previous=t;
         }
-        assert(bullets-old==10);held['R']=false;step();
+        assert(bullets-old==10);held['R']=false;step(650);
     }
     shotsByMode[3]=0;puts("PASS pulse cadence at 30, 60 and 144 FPS");
-    Text weapons[]={"WEAPON_HEAVYSNIPER","WEAPON_RAILGUN","WEAPON_FIREWORK","WEAPON_GRENADELAUNCHER"};
+    int rgb[5][3]={{255,40,20},{40,210,255},{255,200,50},{200,70,255},{190,235,255}};
+    Text weapons[]={"WEAPON_HEAVYSNIPER","WEAPON_RAILGUN","WEAPON_FIREWORK","WEAPON_GRENADELAUNCHER","WEAPON_SNOWBALL"};
     for(int i=0;i<5;i++){
+        auto& b=cfg.laser[i];assert(is(b.Weapon,weapons[i]));
+        assert(b.ColorR==rgb[i][0]&&b.ColorG==rgb[i][1]&&b.ColorB==rgb[i][2]);
+        shotsLeft=shotsRight=0;
         press(97+i);assert(vision.index==i);held['R']=true;int before=explosions;
         for(int j=0;j<100;j++)step();
         if(i<4)assert(is(lastWeapon,weapons[i]));
-        if(i==0)assert(explosions==before);
-        if(i==1)assert(damaged>0);
+        if(i<3)assert(shotsLeft==100&&shotsRight==100&&explosions==before);
+        if(i==3)assert(shotsLeft==5&&shotsRight==0);
+        if(i==1)assert(damaged>0&&arcs>0);
         if(i==2)assert(lights);
         if(i==3)assert(explosions-before==5);
-        if(i==4)assert(frozen==1);
+        if(i==4)assert(frozen==2);
         held['R']=false;step();assert(!vision.active);
     }
-    assert(shotsByMode[0]==100&&shotsByMode[1]==100&&shotsByMode[2]==100&&shotsByMode[3]==5&&shotsByMode[4]==0&&lines);
-    press(97);held['R']=true;step();step(4999);assert(vision.active);
-    step(1);assert(!vision.active);step(3999);assert(!vision.active);
-    step(1);assert(vision.active);held['R']=false;step();
-    puts("PASS 513 options, 5 weapons/effects, 5 s heat, 4 s cooldown");
+    assert(shotsByMode[0]==200&&shotsByMode[1]==200&&shotsByMode[2]==200&&shotsByMode[3]==5&&shotsByMode[4]==0&&lines);
+    assert(screenLights&&requests&&owned==35&&removed==1);
+    // A locked ped is targeted at head height. A closer vehicle intercepts the ray.
+    current=22;auto blocked=vision.aim(12);
+    assert(blocked.hit&&blocked.object==22);
+    hitWorld=false;auto direct=vision.aim(12);
+    assert(direct.hit&&direct.object==12);hitWorld=true;current=12;
+    press(97);int prior=bullets;held['R']=true;hitWorld=false;step();assert(bullets==prior);
+    hitWorld=true;weaponReady=false;step();assert(bullets==prior);
+    weaponReady=true;current=22;step();assert(carDents&&bullets==prior+2);
+    current=12;held['R']=false;step();
+    puts("PASS reference weapons, RGB, two eye origins, pulse, chain, EMP, freeze, vehicle, misses");
+    cfg.Overheat.Enabled=true;held['R']=true;
+    for(int j=0;j<20;++j)step(50);
+    held['R']=false;step(100);assert(fabs(vision.heat.ms-840)<.1f);
+    held['R']=true;
+    for(int j=0;j<83;++j)step(50);
+    assert(vision.active);step(10);assert(!vision.active);
+    step(3999);assert(!vision.active);step(1);assert(vision.active);
+    held['R']=false;step();
+    puts("PASS 513 options, heat carryover, 5 s limit, 4 s cooldown");
     press(32);assert(is(lastAnim,"launch"));step(700);
     loadedDict=false;held[32]=true;step();step(260);assert(flight.air&&!gravity);
     loadedDict=true;step();assert(is(lastAnim,"takeoff"));

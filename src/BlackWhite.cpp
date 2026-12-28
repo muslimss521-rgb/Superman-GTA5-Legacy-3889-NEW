@@ -11,7 +11,7 @@ bool enabled,wasInvincible,wasRagdoll;
 char path[610];
 void disable(){
     if(!enabled)return;
-    vision.stop();powers.change(0);carry.drop();combat.cancel();flight.stop();senses.reset();
+    vision.stop();vision.clearFires();powers.change(0);carry.drop();combat.cancel();flight.stop();senses.reset();
     hands.stop();body.stop();
     for(auto& s:effects)if(s.id)s.release(true);
     for(int i=0;i<4;i++)audio(i);
@@ -68,7 +68,7 @@ void tick(bool startup){
     bool busy=combat.tick();
     if(!busy){flight.tick();carry.tick();}
     bool free=!busy&&!carry.id;
-    vision.tick(free&&input.down[HeatVision]&&!slow);
+    vision.tick(free&&input.down[HeatVision]&&!slow,combat.target,flight.air);
     powers.tick(free&&!vision.active&&!slow);
     drawHud();
 }

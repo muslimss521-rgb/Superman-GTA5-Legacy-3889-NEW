@@ -8,6 +8,7 @@ void boom(V p,int type){if(type>=0)call(ADD_EXPLOSION,p,type,1.f,1,0,0.f,0);}
 struct Status {
     int id,model; Timer ice,emp,ash;
     bool permanent,engine; int alpha;
+    bool driveable,siren;float heat;
     void release(bool clear){
         if(!exists(id)||call(GET_ENTITY_MODEL,id)!=model){id=0;return;}
         if(ice.running&&(clear||!living(id)||(!permanent&&!ice.busy()))){
@@ -15,11 +16,14 @@ struct Status {
         }
         if(emp.running&&(clear||!emp.busy())){
             call(SET_VEHICLE_LIGHTS,id,0);
+            if(driveable)call(SET_VEHICLE_UNDRIVEABLE,id,0);
+            if(siren)call(SET_VEHICLE_SIREN,id,1);
             if(engine&&living(id))call(SET_VEHICLE_ENGINE_ON,id,1,1,1);
             emp={};
         }
         if(ash.running&&(clear||!ash.busy())){call(SET_ENTITY_ALPHA,id,alpha,0);ash={};}
-        if(!ice.running&&!emp.running&&!ash.running)id=0;
+        if(clear)heat=0;
+        if(!ice.running&&!emp.running&&!ash.running&&heat<=0)id=0;
     }
 } effects[256];
 Status* status(int id){
@@ -28,7 +32,7 @@ Status* status(int id){
         if(s.id==id)return &s;
         if(!s.id)empty=&s;
     }
-    if(empty)*empty={id,call(GET_ENTITY_MODEL,id),{},{},{},false,false,0};
+    if(empty)*empty={id,call(GET_ENTITY_MODEL,id),{},{},{},false,false,0,false,false,0};
     return empty;
 }
 void freeze(int id,bool permanent,bool limb,V point){
@@ -51,7 +55,11 @@ void freeze(int id,bool permanent,bool limb,V point){
 }
 void emp(int id,int duration){
     if(auto s=status(id)){
-        if(!s->emp.running)s->engine=call(GET_IS_VEHICLE_ENGINE_RUNNING,id);
+        if(!s->emp.running){
+            s->engine=call(GET_IS_VEHICLE_ENGINE_RUNNING,id);
+            s->driveable=call(IS_VEHICLE_DRIVEABLE,id,0);
+            s->siren=call(IS_VEHICLE_SIREN_ON,id);
+        }
         s->emp.set(duration);call(SET_VEHICLE_ENGINE_ON,id,0,1,1);call(SET_VEHICLE_LIGHTS,id,1);
     }
 }
@@ -73,150 +81,327 @@ struct Mesh {
         call(SET_ENTITY_MATRIX,entity,dir*length,frame.right*width,frame.vertical*width,p);
     }
 };
+V cross(V a,V b){return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
+V head(int id){return vector(GET_PED_BONE_COORDS,id,31086,0.f,0.f,0.f);}
+struct BeamHeat {
+    float ms;
+    bool held;
+    Timer rest;
+    bool allow(bool down,float seconds){
+        auto& profile=cfg.Overheat;
+        if(!profile.Enabled||profile.LaserMaxMs<=0){ms=0;rest={};return held=down;}
+        if(rest.busy())return held=false;
+        if(rest.running){rest={};ms=0;}
+        ms=clamp(ms+seconds*(down?1000.f:-1600.f),0,float(profile.LaserMaxMs));
+        if(ms>=profile.LaserMaxMs){
+            rest.set(profile.LaserCooldownMs);
+            return held=false;
+        }
+        return held=down;
+    }
+};
 struct Vision {
-    int index,subject,part;
-    Time since;
-    float fraction;
-    Heat heat;
-    Timer pulse,flash,ignition,blast,visual,parts,arc,force;
+    int index,loadedWeapon;
+    Time started;
+    unsigned seed;
+    BeamHeat heat;
+    Timer pulse,flash,ignition,blast,visual,parts,arc,discharge,douse,smoke,scorch,embers;
     Mesh mesh[3];
     Contact impact;
     bool active;
+    float seconds;
+    int fires[24],used;
+    int random(int n){
+        seed=seed*1664525u+1013904223u;
+        return int((seed>>8)%unsigned(n));
+    }
+    void clearFires(){while(used)call(REMOVE_SCRIPT_FIRE,fires[--used]);}
     void stop(){
         if(active){
             for(auto& m:mesh)m.reset();
             post(cfg.laser[index].PostFx,false);audio(2);hands.stop();
         }
-        active=false;subject=0;fraction=0;
-        pulse=flash=ignition=blast=visual=parts=arc=force={};
+        active=false;
     }
     void select(){
         int next=index;
         if(input.tap[LaserCycle])next=(index+1)%5;
         for(int i=0;i<5;i++)if(input.tap[Laser1+i])next=i;
-        if(next!=index){stop();index=next;}
+        if(next!=index){stop();index=next;pulse=flash={};}
     }
-    void drawBeam(int side,V a,V b,const Beam& l){
+    Contact aim(int lock){
+        bool locked=lock!=frame.hero&&living(lock);
+        V from=frame.cam+frame.dir*(locked?1.5f:2.f);
+        V end=locked?head(lock):frame.cam+frame.dir*cfg.laser[index].Range;
+        Slots point{},normal{};
+        int ticket=call(PROBE,from,end,-1,frame.hero,7),hit=0,id=0;
+        bool found=call(_GET_RAYCAST_RESULT,ticket,&hit,&point,&normal,&id)==2&&hit;
+        if(locked&&(!found||!id||id==lock||(point.xyz()-end).length()<=.6f))
+            return {end,lock,true};
+        return found?Contact{point.xyz(),id,true}:Contact{end,0,false};
+    }
+    void drawBeam(int side,V a,V b,const Beam& l,int alpha){
         V d=b-a;float len=d.length();
-        mesh[side].place(l.BeamModel,a,d.normal(),len/clamp(l.BeamLength,.1f,1000),1);
-        int rings=int(clamp(l.Layers,1,12)),spokes=int(clamp(l.Spokes,3,20));
-        for(int i=0;i<spokes;i++){
-            float phase=i*6.2831853f/spokes;
-            V axis=frame.right*cosine(phase)+frame.vertical*sine(phase);
-            for(int j=0;j<rings;j++){
-                V r=axis*(j?l.Spread*j/rings:l.CoreWidth);
-                if(j)line(a+r,b+r,l.ColorR,l.ColorG,l.ColorB,230-150*j/rings);
-                else line(a+r,b+r,255,250,245);
+        if(len<.05f)return;
+        V axis=d.normal();
+        V right=cross(axis,fabs(axis.z)>.95f?V{0,1,0}:up).normal();
+        V vertical=cross(right,axis);
+        mesh[side].place(l.BeamModel,a,axis,len/clamp(l.BeamLength,.1f,1000),1);
+        int rings=int(clamp(l.Layers,1,16)),spokes=int(clamp(l.Spokes,3,32));
+        auto ring=[&](float radius,int count,float t,int r,int g,int blue,int opacity){
+            for(int i=0;i<count;i++){
+                float angle=6.2831853f*i/count+.4f*t;
+                V v=(right*cosine(angle)+vertical*sine(angle))*radius;
+                line(a+v,b+v,r,g,blue,opacity);
             }
+        };
+        for(int j=1;j<=rings;++j){
+            float t=float(j)/rings;
+            auto shade=[&](int c){return int(255*(1-t)+c*t);};
+            ring(l.Spread*t,j==1?(spokes>=8?spokes/2:3):spokes,t,
+                 shade(l.ColorR),shade(l.ColorG),shade(l.ColorB),int(alpha*(1-.65f*t)));
         }
-        if(l.Glow){
-            float step=clamp(l.GlowStep,.05f,50);
-            for(int i=1;i<=128&&i*step<len;++i)
-                halo(a+d.normal()*(i*step),l.GlowScale,l.ColorR,l.ColorG,l.ColorB,l.GlowAlpha);
+        if(l.CoreWidth>0)ring(l.CoreWidth,8,0,255,255,255,alpha);
+        line(a,b,255,255,255,alpha);
+        if(!l.Glow||l.GlowAlpha<=0)return;
+        int n=int(clamp(len/clamp(l.GlowStep,.01f,1000),0,120));
+        for(int i=0;i<=n;++i){
+            float t=n?float(i)/n:0;
+            halo(a+d*t,l.GlowScale*(.75f+.25f*sine(t*9)),l.ColorR,l.ColorG,l.ColorB,l.GlowAlpha*alpha/255);
         }
-        halo(a,l.MuzzleGlowScale,255,255,255,120);
+        halo(a,l.MuzzleGlowScale,l.ColorR,l.ColorG,l.ColorB,int(alpha*.9f));
+        halo(b,l.ImpactGlowScale,l.ColorR,l.ColorG,l.ColorB,int(clamp(alpha*1.2f,0,170)));
     }
-    void weapon(V a,V b,const Beam& l){
-        if(!l.DamageMode||!*l.Weapon)return;
-        int w=call(GET_HASH_KEY,l.Weapon);
-        if(!call(HAS_WEAPON_ASSET_LOADED,w)){call(REQUEST_WEAPON_ASSET,w,31,0);return;}
-        int dmg=l.BulletDamage>0?l.BulletDamage:int(real(GET_WEAPON_DAMAGE,w,0));
-        call(SHOOT_SINGLE_BULLET_BETWEEN_COORDS,a,b+(b-a).normal()*.2f,dmg,1,w,frame.hero,0,1,-1.f);
+    void fireBeamBullet(V a,V b,const Beam& l){
+        if(!*l.Weapon)return;
+        int hash=call(GET_HASH_KEY,l.Weapon);
+        if(!hash)return;
+        if(hash!=loadedWeapon){call(REQUEST_WEAPON_ASSET,hash,31,0);loadedWeapon=hash;}
+        if(!call(HAS_WEAPON_ASSET_LOADED,hash))return;
+        // The last two native slots identify the excluded entity and the extra flag.
+        call(SHOOT_IGNORE_ENTITY,a,b,l.BulletDamage>0?l.BulletDamage:-1,1,hash,
+             frame.hero,1,0,1000.f,frame.hero,0);
     }
-    void affect(const Beam& l){
-        int e=impact.object;V p=impact.point;
-        if(!impact.hit){subject=0;fraction=0;return;}
-        if(e!=subject){subject=e;since=now;part=0;parts={};fraction=0;force={};}
-        bool valid=e&&e!=frame.hero&&exists(e);
-        if(visual.every(95)){spark(l.PtfxAsset,l.PtfxName,p,l.PtfxScale);shake(l.CameraShake*.3f);}
-        if(l.Mode==2||is(l.Effect,"freeze")){
-            if(valid)freeze(e,l.FreezePermanent,l.FreezeLimbs,p);
+    void damageCar(int id,V p,const Beam& l){
+        float loss=clamp(l.VehicleDamagePerSecond,300,1000000)*l.VehicleDamageMult*seconds;
+        V local=vector(GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS,id,p);
+        if(l.VehicleDeform)
+            call(SET_VEHICLE_DAMAGE,id,local,loss*(l.StructuralOnly?.9f:.5f),l.StructuralOnly?160.f:120.f,1);
+        float hp=real(GET_VEHICLE_ENGINE_HEALTH,id);
+        int body=call(GET_ENTITY_HEALTH,id);
+        if(l.StructuralOnly){
+            call(SET_VEHICLE_BODY_HEALTH,id,clamp(body-loss,2,100000));
+            call(SET_VEHICLE_ENGINE_HEALTH,id,clamp(hp-loss,1,100000));
+            call(SET_VEHICLE_PETROL_TANK_HEALTH,id,1000.f);
+            call(SET_ENTITY_HEALTH,id,int(clamp(body-.3f*loss,2,100000)),0);
+            if(parts.every(421)){
+                call(SMASH_VEHICLE_WINDOW,id,random(8));
+                call(SET_VEHICLE_TYRE_BURST,id,random(6),1,1000.f);
+                if(!random(3))call(SET_VEHICLE_DOOR_BROKEN,id,random(6),0);
+                call(SET_VEHICLE_UNDRIVEABLE,id,1);call(SET_VEHICLE_ENGINE_ON,id,0,1,1);
+            }
+        }else{
+            int health=int(clamp(body-.6f*loss,0,100000));
+            call(SET_VEHICLE_ENGINE_HEALTH,id,hp-loss);
+            call(SET_ENTITY_HEALTH,id,health,0);
+            if((l.StartFires||is(l.Effect,"incinerate"))&&!call(IS_ENTITY_ON_FIRE,id))call(START_ENTITY_FIRE,id);
+            if(l.VehicleExplode&&(hp<=loss||!health))call(EXPLODE_VEHICLE,id,1,0);
+        }
+    }
+    void melt(int e,V p,const Beam& l){
+        if(!person(e)&&!vehicle(e))return;
+        auto s=status(e);if(!s||s->ash.running)return;
+        s->heat+=seconds*1000;
+        float t=clamp(s->heat/(l.MeltTimeMs>0?l.MeltTimeMs:1500),0,1);
+        halo(p,l.EmberScale*(.6f+.8f*t),255,int(170-140*t),20,220);
+        if(embers.every(61))spark("core","bul_carmetal",p,l.EmberScale*.6f);
+        if(scorch.every(351))spark("core","exp_grd_bzgas_smoke",p,.3f);
+        if(vehicle(e)){
+            if(l.TargetFire&&l.IgniteAfterMs>0&&s->heat>l.IgniteAfterMs*2.f&&!call(IS_ENTITY_ON_FIRE,e))
+                call(START_ENTITY_FIRE,e);
+            if(t>.5f&&parts.every(501)){
+                call(SMASH_VEHICLE_WINDOW,e,random(8));call(SET_VEHICLE_TYRE_BURST,e,random(8),1,1000.f);
+            }
             return;
         }
-        if(l.ExplosionType>=0&&blast.every(l.ExplosionIntervalMs))boom(p,l.ExplosionType);
-        if(l.StartFires&&ignition.every(l.FireIntervalMs))call(START_SCRIPT_FIRE,p,5,0);
-        float damage=clamp(l.PedDamagePerSecond,0,1000000)*dt+fraction;
-        int amount=int(damage);fraction=damage-amount;
-        if(is(l.Effect,"chain")){
+        if(smoke.every(121))spark("core","exp_grd_bzgas_smoke",p,.45f);
+        if(l.TargetFire&&l.IgniteAfterMs>=0&&s->heat>=l.IgniteAfterMs&&!call(IS_ENTITY_ON_FIRE,e))
+            call(START_ENTITY_FIRE,e);
+        if(t>.45f&&!call(IS_PED_RAGDOLL,e))call(SET_PED_TO_RAGDOLL,e,4000,4000,0,0,0,0);
+        if(t<1||call(IS_ENTITY_A_MISSION_ENTITY,e)||call(IS_PED_A_PLAYER,e))return;
+        if(!l.Disintegrate){call(APPLY_DAMAGE_TO_PED,e,1000,1);return;}
+        s->alpha=call(GET_ENTITY_ALPHA,e);s->ash.set(12000);
+        spark("core","exp_grd_bzgas_smoke",p,1.1f);
+        spark("core","ent_sht_flame",p,.6f);
+        call(SET_ENTITY_HEALTH,e,0,0);call(STOP_ENTITY_FIRE,e);
+        int victim=e;
+        call(DELETE_ENTITY,&victim);
+        if(!exists(e))*s={};
+        else call(SET_ENTITY_ALPHA,e,0,0);
+    }
+    void applyLaserEffect(const Beam& l,int e,V p){
+        if(e&&vehicle(e))damageCar(e,p,l);
+        if(is(l.Effect,"melt")&&e)melt(e,p,l);
+        if(is(l.Effect,"explosive")&&(l.Mode==1||blast.every(l.PulseMs>0?l.PulseMs:250)))
+            call(ADD_OWNED_EXPLOSION,frame.hero,p,l.ExplosionType<0?5:l.ExplosionType,1.f,1,0,.4f);
+        if(is(l.Effect,"incinerate")&&e&&!call(IS_ENTITY_ON_FIRE,e))call(START_ENTITY_FIRE,e);
+        if(is(l.Effect,"chain")&&arc.every(90)){
             int left=l.ChainTargets;
             around(p,l.ChainRange,1,[&](int v,V delta,int){
                 if(v==e||left<=0||!living(v))return;
-                --left;V elbow=p+delta*.46f+up*.4f;
-                line(p,elbow,100,195,255);line(elbow,p+delta,200,255,255);
-                if(amount)call(APPLY_DAMAGE_TO_PED,v,amount,0);
+                --left;
+                for(int i=0;i<3;i++){
+                    V offset{(random(100)*.01f-.5f)*.25f,(random(100)*.01f-.5f)*.25f,.5f};
+                    line(p,p+delta+offset,l.ColorR,l.ColorG,l.ColorB,220);
+                }
+                call(APPLY_DAMAGE_TO_PED,v,int(clamp(.5f*l.PedDamagePerSecond*seconds,1,100000)),1);
+                call(SET_PED_TO_RAGDOLL,v,900,900,0,0,0,0);
             });
         }
-        if(l.EmpRadius>0&&arc.every(200))
-            around(p,l.EmpRadius,2,[&](int v,V,int){emp(v,l.EmpDurationMs);});
-        if(is(l.Effect,"incinerate"))around(p,3,3,[](int v,V,int){call(START_ENTITY_FIRE,v);});
-        if(!valid)return;
-        if(l.Knockback>0&&force.every(180))shove(e,frame.dir*l.Knockback);
-        if(vehicle(e)){
-            float loss=l.VehicleDamagePerSecond*l.VehicleDamageMult*dt;
-            if(l.VehicleDeform&&loss>0)
-                call(SET_VEHICLE_DAMAGE,e,vector(GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS,e,p),loss,.65f,1);
-            if(l.StructuralOnly&&parts.every(140)){
-                int k=part++%6;call(SMASH_VEHICLE_WINDOW,e,k);call(SET_VEHICLE_TYRE_BURST,e,k,1,900.f);
-                if(part>2)call(SET_VEHICLE_DOOR_BROKEN,e,k,0);
-            }
-            if(!l.StructuralOnly&&loss>0){
-                float old=real(GET_VEHICLE_ENGINE_HEALTH,e);
-                if(old>0){
-                    call(SET_VEHICLE_ENGINE_HEALTH,e,clamp(old-loss,0,old));
-                    if(l.VehicleExplode&&loss>=old)call(EXPLODE_VEHICLE,e,1,0);
-                }
-            }
-        }else if(person(e)){
-            if(!l.DamageMode&&amount)call(APPLY_DAMAGE_TO_PED,e,amount,0);
-            if(is(l.Effect,"disintegrate")||is(l.Effect,"emp")){
-                call(APPLY_DAMAGE_TO_PED,e,200,0);shove(e,frame.dir*18+up*4);
-            }
-            if(is(l.Effect,"melt")){
-                int age=int(now-since);halo(p,l.EmberScale,255,105,24,90);
-                if(l.TargetFire&&age>=l.IgniteAfterMs&&!call(IS_ENTITY_ON_FIRE,e))call(START_ENTITY_FIRE,e);
-                if(l.Disintegrate&&age>=l.MeltTimeMs&&!call(IS_ENTITY_A_MISSION_ENTITY,e)){
-                    auto s=status(e);
-                    if(s&&!s->ash.running){
-                        s->alpha=call(GET_ENTITY_ALPHA,e);s->ash.set(12000);
-                        call(SET_ENTITY_HEALTH,e,0,0);call(STOP_ENTITY_FIRE,e);call(SET_ENTITY_ALPHA,e,0,0);
-                        spark("core","ent_dst_wood_splinter",p,.55f);
-                    }
-                }
-            }
+        bool electrical=is(l.Effect,"emp");
+        if(electrical||is(l.Effect,"disintegrate")){
+            around(p,3.5f,1,[&](int v,V d,int){
+                float scale=electrical?1.2f:1.5f;
+                call(APPLY_DAMAGE_TO_PED,v,int(clamp(l.PedDamagePerSecond*seconds*scale,1,100000)),1);
+                call(SET_PED_TO_RAGDOLL,v,3000,3000,0,0,0,0);
+                V velocity=d.normal()*(electrical?20.f:22.f);
+                velocity.z=electrical?9.f:10.f;
+                move(v,velocity);
+            });
+        }
+        if(electrical&&l.EmpRadius>0&&discharge.every(601)){
+            spark("core","exp_air_blimp",p,1.4f);
+            call(PLAY_SOUND_FRONTEND,-1,"Zap","LOCAL_SNDS",1);
+            around(p,l.EmpRadius,2,[&](int v,V d,int){
+                emp(v,l.EmpDurationMs);
+                call(SET_VEHICLE_UNDRIVEABLE,v,1);call(SET_VEHICLE_INTERIORLIGHT,v,0);
+                call(SET_VEHICLE_SIREN,v,0);
+                call(SET_VEHICLE_ENGINE_HEALTH,v,clamp(real(GET_VEHICLE_ENGINE_HEALTH,v)*.25f,1,100000));
+                V tip=p+d+up*.8f;
+                line(p,tip,180,220,255,150);spark("core","bul_carmetal",tip,1);
+            });
         }
     }
-    void tick(bool down){
+    void ice(const Beam& l,int id,V p){
+        if(id&&person(id)&&l.FreezeLimbs){
+            int bone=0;
+            if(call(GET_PED_LAST_DAMAGE_BONE,id,&bone)){
+                switch(bone){
+                case 0x5c01:case 0xca72:case 0x9000:case 0xf9bb:case 0x3779:case 0xcc4d:
+                    call(SET_PED_TO_RAGDOLL,id,4000,4000,0,0,0,0);break;
+                case 0xdead:case 0x49d9:case 0xeeeb:case 0x6e5c:case 0xb1c5:case 0x9d4d:
+                    call(SET_PED_DROPS_WEAPON,id);break;
+                }
+            }
+        }
+        if(id&&(person(id)||vehicle(id)))freeze(id,l.FreezePermanent,l.FreezeLimbs,p);
+        around(p,l.Mode==2?1.5f:1.8f,1,[&](int v,V,int){
+            if(v!=id)freeze(v,l.FreezePermanent,false,p);
+        });
+        if(cfg.FreezeBreath.ExtinguishFires&&douse.every(181))call(STOP_FIRE_IN_RANGE,p,4.f);
+    }
+    void contact(const Beam& l,V left,V right){
+        V p=impact.point;
+        int e=impact.object;
+        if(!exists(e)||e==frame.hero)e=0;
+        for(auto& s:effects)if(s.id&&s.id!=e&&s.heat>0)
+            s.heat=clamp(s.heat-seconds*1400,0,1000000);
+        if(visual.every(91)){
+            if(l.Mode==2)call(SET_PARTICLE_FX_NON_LOOPED_COLOUR,cfg.FreezeBreath.TintR,cfg.FreezeBreath.TintG,cfg.FreezeBreath.TintB,0);
+            spark(l.PtfxAsset,l.PtfxName,p,is(l.Effect,"melt")?clamp(l.PtfxScale,0,.6f):l.PtfxScale);
+        }
+        if(l.Mode==2){ice(l,e,p);return;}
+        if(l.DamageMode==1){
+            fireBeamBullet(left,p,l);
+            if(l.Mode!=1)fireBeamBullet(right,p,l);
+        }else{
+            if(l.ExplosionType>=0&&!is(l.Effect,"explosive")&&
+               (l.Mode==1||blast.every(int(clamp(l.ExplosionIntervalMs,30,60000))+1)))
+                call(ADD_OWNED_EXPLOSION,frame.hero,p,l.ExplosionType,l.Mode==1?1.f:.6f,1,0,l.Mode==1?.3f:0.f);
+            if(e&&person(e)&&l.PedDamagePerSecond>0)
+                call(APPLY_DAMAGE_TO_PED,e,int(clamp(l.PedDamagePerSecond*(l.Mode==1?1.f:seconds),1,100000)),1);
+        }
+        if(is(l.Effect,"freeze"))ice(l,e,p);
+        else applyLaserEffect(l,e,p);
+        if(l.StartFires&&l.FireIntervalMs>0&&ignition.every(l.FireIntervalMs)){
+            if(used==24)clearFires();
+            int id=call(START_SCRIPT_FIRE,p,4,0);
+            if(id>=0)fires[used++]=id;
+        }
+        if(l.Knockback>0&&exists(e)&&person(e)){
+            V push=(p-head(frame.hero)).normal()*l.Knockback;
+            push.z=clamp(push.z,3,10000);
+            call(SET_PED_TO_RAGDOLL,e,1200,1200,0,0,0,0);move(e,push);
+        }
+    }
+    void tick(bool down,int lock,bool inFlight){
         select();
-        if(!heat.allow(down,cfg.Overheat.LaserMaxMs,cfg.Overheat.LaserCooldownMs)){stop();return;}
+        seconds=real(GET_FRAME_TIME);
+        if(seconds<=0)seconds=dt;
+        if(!heat.allow(down,seconds)){
+            stop();
+            if(!down&&cfg.laser[index].Mode==1&&flash.busy()&&!*cfg.laser[index].BeamModel)
+                drawBeam(0,head(frame.hero),impact.point,cfg.laser[index],int((flash.end-now)*255/90));
+            return;
+        }
         auto& l=cfg.laser[index];
+        bool bolt=l.Mode==1;
         if(!active){
             Text sounds[]={"heat_vision","plasma_arc","solar_flare_emp","pulse_cannon","cryo_beam"};
-            post(l.PostFx,true);audio(2,sounds[index],cfg.Sound.BeamVolume);active=true;
+            post(l.PostFx,true);
+            if(!bolt)audio(2,sounds[index],cfg.Sound.BeamVolume);
+            active=true;started=now;
         }
-        hands.spec(cfg.Animations.HeatVision);
-        bool fire=l.Mode!=1||!pulse.busy();
-        if(l.Mode==1&&fire){
-            Time period=Time(clamp(l.PulseMs,40,60000));
-            if(!pulse.running||now-pulse.end>=period)pulse.set(int(period));
-            else pulse.end+=period;
-        }
-        V origin=frame.eye+frame.dir*l.EyeForward;
+        for(int control=24;control<=25;control++)call(DISABLE_CONTROL_ACTION,0,control,1);
+        call(DISABLE_CONTROL_ACTION,0,45,1);
+        if(!inFlight)hands.spec(cfg.Animations.HeatVision);
+        bool fire=!bolt||!pulse.busy();
         if(fire){
-            auto initial=trace(frame.cam,frame.cam+frame.dir*l.Range);
-            auto sight=trace(origin,initial.point+(initial.point-origin).normal()*.02f);
-            impact=sight.hit?sight:initial;flash.set(92);
-            weapon(origin,impact.point,l);affect(l);
-        }else if(!flash.busy()){for(auto& m:mesh)if(m.entity)m.reset();return;}
-        V delta=impact.point-origin;
-        float spread=l.Converge?(l.ConvergeDistance>0?clamp(1-delta.length()/l.ConvergeDistance,0,1):0):1;
-        for(int i=0;i<2;++i){
-            V offset=frame.right*((i?1:-1)*l.EyeSeparation*.5f);
-            drawBeam(i,origin+offset,impact.point+offset*spread,l);
+            impact=aim(lock);
+            if(bolt){
+                Time period=Time(clamp(l.PulseMs,50,60000));
+                if(!pulse.running||now-pulse.end>=period)pulse.set(int(period));
+                else pulse.end+=period;
+                flash.set(90);sound("pulse_cannon");shake(l.CameraShake*.5f);
+            }
+        }else if(!flash.busy()){
+            for(auto& m:mesh)if(m.entity)m.reset();
+            V axis=(impact.point-head(frame.hero)).normal();
+            V origin=head(frame.hero)+axis*l.EyeForward+up*.03f;
+            V step=cross(axis,up).normal()*(.5f*l.EyeSeparation);
+            for(int i=0;i<2;++i){
+                V a=origin+step*(i?1.f:-1.f);
+                for(int pass=0;pass<2;++pass)line(a,a+axis*.6f,l.ColorR,l.ColorG,l.ColorB,160);
+            }
+            return;
         }
+        V eye=head(frame.hero),dir=(impact.point-eye).normal();
+        if(!inFlight)call(SET_ENTITY_HEADING,frame.hero,real(GET_HEADING_FROM_VECTOR_2D,dir.x,dir.y));
+        V center=eye+dir*l.EyeForward+up*.03f;
+        V right=cross(dir,up).normal();
+        if(right.length()<.001f)right=frame.right;
+        V offset=right*(l.EyeSeparation*.5f);
+        float gain=clamp((now-started)/140.f,0,1);
+        int opacity=int(255*gain*(.9f+random(100)*.001f));
+        for(int i=0;i<2;++i){
+            V a=center+offset*(i?1.f:-1.f);
+            float length=(impact.point-a).length();
+            V b=impact.point;
+            if(!bolt&&!l.Converge)b=a+dir*length;
+            else if(!bolt&&l.ConvergeDistance>.03f){
+                V focus=eye+dir*l.ConvergeDistance;
+                b=a+(focus-a).normal()*length;
+            }
+            drawBeam(i,a,b,l,opacity);
+            halo(a,.05f*gain,l.ColorR,l.ColorG,l.ColorB,opacity*170/255);
+        }
+        if(!bolt&&l.CameraShake>0&&!call(IS_GAMEPLAY_CAM_SHAKING))shake(l.CameraShake);
+        halo(impact.point,l.Spread,l.ColorR,l.ColorG,l.ColorB,opacity*120/255);
+        call(DRAW_LIGHT_WITH_RANGE,impact.point+up*.15f,l.ColorR,l.ColorG,l.ColorB,7.f,gain*3);
+        call(DRAW_LIGHT_WITH_RANGE,center-offset,255,60,40,2.f,gain*1.2f);
         if(impact.hit){
-            halo(impact.point,l.ImpactGlowScale,l.ColorR,l.ColorG,l.ColorB,160);
-            call(DRAW_LIGHT_WITH_RANGE,impact.point,l.ColorR,l.ColorG,l.ColorB,l.BeamRadius*4,2.f);
-            mesh[2].place(l.BlastModel,impact.point,delta.normal(),1,1);
+            mesh[2].place(l.BlastModel,impact.point,dir,1,1);
+            if(fire)contact(l,center-offset,center+offset);
         }else if(mesh[2].entity)mesh[2].reset();
     }
 } vision;

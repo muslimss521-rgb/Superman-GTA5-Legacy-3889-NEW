@@ -58,14 +58,14 @@ void drawHud(){
     if(combat.enabled)row("Combat");
     if(flight.air)row(flight.fast?"Supersonic":"Flight");
     if(slow)row("Bullet time");
-    auto meter=[&](Heat h,int maxMs,int wait){
-        if(!cfg.Overheat.Enabled||maxMs<=0||(!h.held&&!h.rest.busy()))return;
-        float v=h.rest.busy()?float(h.rest.end-now)/clamp(wait,1,1000000):float(now-h.start)/maxMs;
+    auto meter=[&](float elapsed,Timer rest,int maxMs,int wait){
+        if(!cfg.Overheat.Enabled||maxMs<=0||(elapsed<=0&&!rest.busy()))return;
+        float v=rest.busy()?float(rest.end-now)/clamp(wait,1,1000000):elapsed/maxMs;
         rect(x+.06f,y+.005f,.12f,.009f,12,17,28,185);
-        rect(x+.06f*v,y+.005f,.12f*v,.008f,255,h.rest.busy()?45:170,24);y+=.018f;
+        rect(x+.06f*v,y+.005f,.12f*v,.008f,255,rest.busy()?45:170,24);y+=.018f;
     };
-    meter(vision.heat,cfg.Overheat.LaserMaxMs,cfg.Overheat.LaserCooldownMs);
-    meter(powers.breath,cfg.Overheat.BreathMaxMs,cfg.Overheat.BreathCooldownMs);
+    meter(vision.heat.ms,vision.heat.rest,cfg.Overheat.LaserMaxMs,cfg.Overheat.LaserCooldownMs);
+    meter(powers.breath.held?float(now-powers.breath.start):0.f,powers.breath.rest,cfg.Overheat.BreathMaxMs,cfg.Overheat.BreathCooldownMs);
     if(cfg.Cooldowns.ShowHud){
         struct Item {Action id;Text name;};
         Item items[]={{Fly,"Jump"},{ThunderClap,"Clap"},{GroundPound,"Ground pound"},{Piledrive,"Piledrive"},
