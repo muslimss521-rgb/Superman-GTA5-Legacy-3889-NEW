@@ -42,8 +42,13 @@ struct Input {
         }
         bool left=focused&&(key(1)||(pad&&call(IS_DISABLED_CONTROL_PRESSED,0,24)));
         attack=left&&!mouse;mouse=left;
-        x=focused?(pad?real(GET_CONTROL_NORMAL,0,30):float(key('D')-key('A'))):0;
-        y=focused?(pad?-real(GET_CONTROL_NORMAL,0,31):float(key('W')-key('S'))):0;
+        Word axis=airborne?GET_DISABLED_CONTROL_NORMAL:GET_CONTROL_NORMAL;
+        x=focused?(pad?real(axis,0,30):float(key('D')-key('A'))):0;
+        y=focused?(pad?-real(axis,0,31):float(key('W')-key('S'))):0;
+        if(pad&&airborne){
+            if(fabs(x)<.14f)x=0;
+            if(fabs(y)<.14f)y=0;
+        }
     }
 } input;
 struct Frame {

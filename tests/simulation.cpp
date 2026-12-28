@@ -14,7 +14,7 @@ namespace BW {
 Word code,args[40],response[4];
 int argc,current=12,bullets,explosions,frozen,lights,damaged,lines,shotsByMode[5],invincible,gravity=1;
 float altitude=15,carBody=1000,carEngine=1000;
-int shakes;bool simulateDamage;
+int shakes;bool simulateDamage,collided;
 bool hitWorld=true,weaponReady=true;
 int pedLoss,objectLoss,bodyHits,engineHits;
 int removed,requests,arcs,shotsLeft,shotsRight,owned,carDents,screenLights;
@@ -32,6 +32,11 @@ void fp(float v,int i=0){memcpy(response+i,&v,4);}
 Word* finish(){
     memset(response,0,sizeof(response));
     switch(code){
+    case HAS_ENTITY_COLLIDED_WITH_ANYTHING:response[0]=collided;break;
+    case START_PARTICLE_FX_NON_LOOPED_AT_COORD:
+        if(vision.active&&is(Text(args[0]),"bul_carmetal"))assert(vision.index==1);
+        break;
+    case START_ENTITY_FIRE:if(simulateDamage)assert(args[0]!=22);break;
     case GET_HASH_KEY:save(lastWeapon,Text(args[0]));response[0]=124+vision.index;break;
     case DELETE_ENTITY:assert(*reinterpret_cast<int*>(args[0])==12);++removed;break;
     case GET_WEAPON_DAMAGE:assert(false);break;
@@ -111,7 +116,7 @@ int main(){
         for(int id=12;id<=33;id+=id==12?10:11){
             current=id;held['R']=true;step(16);held['R']=false;step(340);
         }
-        assert(!bullets&&!requests&&!explosions);
+        assert(!bullets&&!requests&&!explosions&&!lights);
         assert((pedLoss>ped)==(mode<4)&&(objectLoss>obj)==(mode<4));
         assert(bodyHits-body==(mode<4)&&engineHits-engine==(mode<4));
         if(mode==3)assert(pedLoss-ped==320);
@@ -132,6 +137,15 @@ int main(){
         held['R']=false;step();
     }
     puts("PASS 15 seconds per beam, no shake or cooldown, single vehicle detonation for 1-4 only");
+    press(121);press(121);press(97);
+    carBody=1000;carEngine=15;
+    int beforeHeat=explosions,dents=carDents;
+    held['R']=true;step(100);
+    assert(carDents>dents&&carEngine==0&&carBody==900&&explosions==beforeHeat);
+    for(int i=0;i<8;i++)step(100);
+    assert(carBody==100&&explosions==beforeHeat);
+    step(100);assert(carBody==0&&explosions==beforeHeat+1);
+    held['R']=false;step();
     carBody=carEngine=1000;simulateDamage=false;
     current=12;press(121);press(121);cfg.Overheat.Enabled=false;
     // Keep regression coverage for optional weapon mode.
@@ -158,7 +172,7 @@ int main(){
         if(i<3)assert(shotsLeft==8&&shotsRight==8&&explosions==before);
         if(i==3)assert(shotsLeft==5&&shotsRight==0);
         if(i==1)assert(damaged>0&&arcs>0);
-        if(i==2)assert(lights);
+        assert(!lights);
         if(i==3)assert(explosions-before==0);
         if(i==4)assert(frozen==2);
         held['R']=false;step();assert(!vision.active);
@@ -176,7 +190,7 @@ int main(){
     hitWorld=true;weaponReady=false;step();assert(bullets==prior);
     weaponReady=true;current=22;step();assert(carDents&&bullets==prior+1);
     current=12;held['R']=false;step();
-    puts("PASS reference weapons, RGB, two eye origins, pulse, chain, EMP, freeze, vehicle, misses");
+    puts("PASS reference weapons, RGB, two eye origins, pulse, chain, solar, freeze, vehicle, misses");
     settings.unlimited=false;cfg.Overheat.Enabled=true;held['R']=true;
     for(int j=0;j<20;++j)step(50);
     held['R']=false;step(100);assert(fabs(vision.heat.ms-840)<.1f);
@@ -186,20 +200,52 @@ int main(){
     step(3999);assert(!vision.active);step(1);assert(vision.active);
     held['R']=false;step();
     puts("PASS 516 options, heat carryover, 5 s limit, 4 s cooldown");
-    held[32]=true;step();held[32]=false;step(249);
+    held[32]=true;step();assert(is(lastAnim,"charge"));held[32]=false;step(249);
     assert(!flight.air&&is(lastAnim,"launch"));step(700);
     loadedDict=false;held[32]=true;step();step(250);assert(flight.air&&!gravity);
     loadedDict=true;step();assert(is(lastAnim,"takeoff"));
     held[32]=false;step(720);assert(is(lastAnim,"hover"));
-    held['W']=true;step();assert(is(lastAnim,"flight"));
-    held[160]=true;step();assert(is(lastAnim,"superboost"));
-    held[160]=false;step();assert(flight.air&&!flight.fast&&flight.phase==Flight::Cruise);
+    auto check=[](Text name,int delay=16){
+        step(delay);
+        if(!is(lastAnim,name))fprintf(stderr,"expected %s got %s\n",name,lastAnim);
+        assert(is(lastAnim,name));
+    };
+    held['A']=true;check("hover_left");held['A']=false;
+    held['D']=true;check("hover_right");held['D']=false;
+    held[32]=true;check("hover_up");held[32]=false;
+    held[162]=true;check("hover_down");held[162]=false;
+    held['S']=true;check("hover_back");held['S']=false;
+    held['W']=true;check("hover_forward");check("hover_to_flight",170);check("flight",250);
+    held['A']=true;check("flight_left");held['A']=false;
+    held['D']=true;check("flight_right");held['D']=false;
+    held[32]=true;check("flight_climb");held[32]=false;
+    held[162]=true;check("flight_dive");held[162]=false;
+    held['W']=false;check("flight_brake");check("hover",310);
+    held[160]=true;check("boost_in");check("boost",200);
+    held['A']=true;check("boost_left");held['A']=false;
+    held['D']=true;check("boost_right");held['D']=false;
+    held[32]=true;check("boost_climb");held[32]=false;
+    held[162]=true;check("boost_dive");held[162]=false;
+    held['S']=true;check("boost_brake");held['S']=false;
+    check("boost_in");held[160]=false;check("boost_out");
+    held[160]=true;check("boost_in");check("superboost_in",660);check("superboost",220);
+    held['A']=true;check("superboost_left");held['A']=false;
+    held['D']=true;check("superboost_right");held['D']=false;
+    held[32]=true;check("superboost_climb");held[32]=false;
+    held[162]=true;check("superboost_dive");held[162]=false;
+    held['S']=true;check("superboost_brake");held['S']=false;
+    held['W']=true;step();step(670);held[160]=false;check("superboost_out");
+    assert(flight.air&&!flight.fast&&flight.phase==Flight::Cruise);
     held['W']=false;step();assert(flight.phase==Flight::Hover);
-    held[160]=true;step();flight.velocity.z=-26;int waves=explosions;
-    altitude=1;step();held[160]=false;step();step(900);
-    assert(explosions==waves+1);
-    assert(is(lastAnim,"land")&&!flight.air&&gravity);held[162]=false;step();
-    puts("PASS all 6 animation slots and late dictionary load");
+    held[160]=true;step();step(670);step(230);
+    int waves=explosions;
+    collided=true;check("impact");check("recover",190);
+    step(750);assert(!is(lastAnim,"impact")&&explosions==waves);
+    collided=false;step();step(670);step(230);assert(flight.fast);
+    flight.velocity.z=-26;altitude=1;check("superboost_to_land");held[160]=false;check("land",270);
+    assert(explosions==waves&&flight.landing.busy()&&!flight.air&&gravity);
+    step(900);
+    puts("PASS all 37 flight clips, impact recovery, non-explosive landing and late dictionary load");
     press('F');assert(carry.id==22);press('F');step(520);assert(!carry.id);
     press('N');press('P');press('Y');assert(senses.xray&&senses.hearing&&slow);
     press('Y');assert(!slow);press('V');step(600);assert(cooldown[ThunderClap].busy());

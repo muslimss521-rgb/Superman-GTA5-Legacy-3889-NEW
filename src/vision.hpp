@@ -108,7 +108,7 @@ struct Vision {
     unsigned seed;
     BeamHeat heat;
     Timer shot;bool rightShot;
-    Timer pulse,flash,ignition,blast,visual,parts,arc,discharge,douse,smoke,scorch,embers;
+    Timer pulse,flash,ignition,blast,visual,parts,arc,discharge,douse,smoke,scorch;
     Mesh mesh[3];
     Contact impact;
     bool active;
@@ -230,12 +230,13 @@ struct Vision {
         if(state&&state->detonation.busy()){state->detonation.set(10000);return;}
         float loss=clamp(l.VehicleDamagePerSecond*l.VehicleDamageMult,0,1000000)*damageTime(l);
         if(loss<=0)return;
+        bool thermal=is(l.Effect,"melt")&&l.DamageMode==0;
+        float body=real(GET_VEHICLE_BODY_HEALTH,id);
         V local=vector(GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS,id,p);
         if(l.VehicleDeform)
-            call(SET_VEHICLE_DAMAGE,id,local,loss*(l.StructuralOnly?.9f:.5f),l.StructuralOnly?160.f:120.f,1);
+            call(SET_VEHICLE_DAMAGE,id,local,loss*(thermal?1.6f:l.StructuralOnly?.9f:.5f),thermal?65.f:l.StructuralOnly?160.f:120.f,1);
         if(l.DamageMode==1)return;
         float hp=real(GET_VEHICLE_ENGINE_HEALTH,id);
-        float body=real(GET_VEHICLE_BODY_HEALTH,id);
         float remaining=body>loss?body-loss:0.f;
         if(body>0)call(SET_VEHICLE_BODY_HEALTH,id,remaining);
         if(l.StructuralOnly){
@@ -246,9 +247,11 @@ struct Vision {
                 call(SET_VEHICLE_UNDRIVEABLE,id,1);call(SET_VEHICLE_ENGINE_ON,id,0,1,1);
             }
         }else{
-            if(hp> -4000.f)call(SET_VEHICLE_ENGINE_HEALTH,id,clamp(hp-loss,-4000.f,hp));
+            // Do not ignite the engine early or repair a previously damaged one.
+            float floor=thermal?0.f:-4000.f;
+            if(hp>floor)call(SET_VEHICLE_ENGINE_HEALTH,id,clamp(hp-loss,floor,hp));
             if((l.StartFires||is(l.Effect,"incinerate"))&&!call(IS_ENTITY_ON_FIRE,id))call(START_ENTITY_FIRE,id);
-            if(l.VehicleExplode&&(hp<=loss||remaining<=0)&&living(id)){
+            if(l.VehicleExplode&&(remaining<=0||(!thermal&&hp<=loss))&&living(id)){
                 // Debounce even if the game reports the wreck as alive for a few frames.
                 if(state)state->detonation.set(10000);
                 call(EXPLODE_VEHICLE,id,1,0);
@@ -261,14 +264,9 @@ struct Vision {
         s->heat+=seconds*1000;
         float t=clamp(s->heat/(l.MeltTimeMs>0?l.MeltTimeMs:1500),0,1);
         halo(p,l.EmberScale*(.6f+.8f*t),255,int(170-140*t),20,220);
-        if(embers.every(61))spark("core","bul_carmetal",p,l.EmberScale*.6f);
         if(scorch.every(351))spark("core","exp_grd_bzgas_smoke",p,.3f);
         if(vehicle(e)){
-            if(l.TargetFire&&l.IgniteAfterMs>0&&s->heat>l.IgniteAfterMs*2.f&&!call(IS_ENTITY_ON_FIRE,e))
-                call(START_ENTITY_FIRE,e);
-            if(t>.5f&&parts.every(501)){
-                call(SMASH_VEHICLE_WINDOW,e,random(8));call(SET_VEHICLE_TYRE_BURST,e,random(8),1,1000.f);
-            }
+            call(DRAW_LIGHT_WITH_RANGE,p+up*.08f,255,90,8,1.8f,2.f+t*3.f);
             return;
         }
         if(smoke.every(121))spark("core","exp_grd_bzgas_smoke",p,.45f);
@@ -401,7 +399,7 @@ struct Vision {
         if(!active){
             if(!shot.busy())shot={};
             if(!pulse.busy())pulse={};
-            Text sounds[]={"heat_vision","plasma_arc","solar_flare_emp","pulse_cannon","cryo_beam"};
+            Text sounds[]={"heat_vision","plasma_arc","solar_flare","pulse_cannon","cryo_beam"};
             post(l.PostFx,true);
             if(!bolt)audio(2,sounds[index],cfg.Sound.BeamVolume);
             active=true;started=now;

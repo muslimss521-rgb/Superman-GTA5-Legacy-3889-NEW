@@ -27,6 +27,11 @@ for key in ('Hover','Fly','Supersonic'):
 for key in ('Takeoff','Landing','SuperJump'):
     d,name,ms=config['Animations'][key].split('|')
     require(d=='gtaxdev@flight' and name in clips,key)
+movement=Path('src/movement.hpp').read_text(encoding='utf-8')
+used=set(re.findall(r'"([a-z_]+)"',movement))
+used.update(config['Flight'][key+'Anim'] for key in ('Hover','Fly','Supersonic'))
+used.update(config['Animations'][key].split('|')[1] for key in ('Takeoff','Landing','SuperJump'))
+require(not clips-used,'Unmapped flight clips: '+str(sorted(clips-used)))
 files={'BlackWhite.asi':asi,'BlackWhite.ini':Path('BlackWhite.ini').read_bytes()}
 install=Path('GTA5')
 install.mkdir(exist_ok=True)
