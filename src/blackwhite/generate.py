@@ -36,3 +36,14 @@ for name,hashcode in re.findall(r'static \w+ (\w+)\([^\n]*?invoke<\w+>\((0x[0-9a
     if name in source:found[name]=hashcode
 found.update(SYNC_PROBE='0x377906D8A31E5586',BEAM_SHOT='0xE3A7742E0B7A2F8B',KEYBOARD_MODE='0xA571D46727E2B718')
 (here/'ids.inc').write_text('// ScriptHookV native hashes\n'+''.join('constexpr U64 '+n+'='+h+'ULL;\n' for n,h in sorted(found.items())))
+
+# Keep the C++ state durations synchronized with the original YCD resources.
+import sys
+sys.path.insert(0,str(root/'tools'))
+from flight_dictionary import clips
+table=clips(root/'anims/gtaxdev@flight.ycd')
+lines=['// Generated from gtaxdev@flight.ycd. Durations in milliseconds.']
+for name,(_,duration) in sorted(table.items()):
+    if not re.fullmatch('[a-z_]+',name):raise ValueError(name)
+    lines.append('constexpr Motion %s{"%s",%d};'%(name,name,duration))
+(here/'motions.inc').write_text('\n'.join(lines)+'\n')

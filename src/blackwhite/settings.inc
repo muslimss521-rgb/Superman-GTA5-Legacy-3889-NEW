@@ -70,6 +70,8 @@ struct GeneralOptions {
 static GeneralOptions General;
 struct FlightOptions {
     float CruiseSpeed;
+    float BoostSpeed;
+    int SuperboostHoldMs;
     float SupersonicSpeed;
     float VerticalSpeed;
     float Acceleration;
@@ -451,6 +453,8 @@ static void settings(){
     readOption(General.HudY,"General","HudY","0.60");
     readOption(General.HudScale,"General","HudScale","0.38");
     readOption(Flight.CruiseSpeed,"Flight","CruiseSpeed","45.0");
+    readOption(Flight.BoostSpeed,"Flight","BoostSpeed","100.0");
+    readOption(Flight.SuperboostHoldMs,"Flight","SuperboostHoldMs","1200");
     readOption(Flight.SupersonicSpeed,"Flight","SupersonicSpeed","170.0");
     readOption(Flight.VerticalSpeed,"Flight","VerticalSpeed","22.0");
     readOption(Flight.Acceleration,"Flight","Acceleration","0.06");
@@ -463,12 +467,12 @@ static void settings(){
     readOption(Flight.KnockPedsInFlight,"Flight","KnockPedsInFlight","true");
     readOption(Flight.FlightKnockRadius,"Flight","FlightKnockRadius","2.2");
     readOption(Flight.FlightKnockMinSpeed,"Flight","FlightKnockMinSpeed","20.0");
-    readOption(Flight.HoverDict,"Flight","HoverDict","gtaxdev@hover_anim");
-    readOption(Flight.HoverAnim,"Flight","HoverAnim","hover_anim");
-    readOption(Flight.FlyDict,"Flight","FlyDict","gtaxdev@boost_anim");
-    readOption(Flight.FlyAnim,"Flight","FlyAnim","boost_anim");
-    readOption(Flight.SupersonicDict,"Flight","SupersonicDict","gtaxdev@superboost_anim");
-    readOption(Flight.SupersonicAnim,"Flight","SupersonicAnim","superboost_anim");
+    readOption(Flight.HoverDict,"Flight","HoverDict","gtaxdev@flight");
+    readOption(Flight.HoverAnim,"Flight","HoverAnim","hover");
+    readOption(Flight.FlyDict,"Flight","FlyDict","gtaxdev@flight");
+    readOption(Flight.FlyAnim,"Flight","FlyAnim","flight");
+    readOption(Flight.SupersonicDict,"Flight","SupersonicDict","gtaxdev@flight");
+    readOption(Flight.SupersonicAnim,"Flight","SupersonicAnim","superboost");
     readOption(Flight.SupersonicPostFx,"Flight","SupersonicPostFx","RaceTurbo");
     readOption(Landing.ShockwaveMinSpeed,"Landing","ShockwaveMinSpeed","18.0");
     readOption(Landing.ShockRadius,"Landing","ShockRadius","14.0");
@@ -895,9 +899,9 @@ static void settings(){
     readOption(Animations.Breath,"Animations","Breath","amb@world_human_muscle_flex@arms_in_front@base|base|0");
     readOption(Animations.HeatVision,"Animations","HeatVision","amb@world_human_muscle_flex@arms_at_side@base|base|0");
     readOption(Animations.GroundPound,"Animations","GroundPound","melee@unarmed@streamed_core|ground_attack_on_spot|380");
-    readOption(Animations.SuperJump,"Animations","SuperJump","move_jump|jump_launch_high_r|0");
-    readOption(Animations.Takeoff,"Animations","Takeoff","gtaxdev@hover_anim|hover_anim|0");
-    readOption(Animations.Landing,"Animations","Landing","||0");
+    readOption(Animations.SuperJump,"Animations","SuperJump","gtaxdev@flight|launch|0");
+    readOption(Animations.Takeoff,"Animations","Takeoff","gtaxdev@flight|takeoff|0");
+    readOption(Animations.Landing,"Animations","Landing","gtaxdev@flight|land|0");
     readOption(Animations.Lift,"Animations","Lift","anim@heists@load_box|lift_box|700");
     readOption(Animations.CarryIdle,"Animations","CarryIdle","anim@heists@box_carry@|idle|0");
     readOption(Animations.CarryWalk,"Animations","CarryWalk","anim@heists@box_carry@|walk|0");

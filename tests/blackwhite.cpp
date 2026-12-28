@@ -4,10 +4,16 @@
 #define BW_HOST
 #include "../src/blackwhite/blackwhite.cpp"
 #include <cassert>
+#include <initializer_list>
 using namespace bw;
 static U64 hashId,params[48],result[4];
 static int argcN,counts[5],rays,freezeCalls,lines,clips,empCalls,damageCalls;
 static int target=44;
+static float height=35;
+static char observed[64][80];static int distinct;
+static void checkClip(Str expected){
+    assert(eq(motion::active,expected));
+}
 static unsigned char heldKeys[256];
 extern "C" {
 unsigned GetModuleFileNameA(void*,char*,unsigned){return 0;}
@@ -38,7 +44,7 @@ U64* nativeCall(){
     case IS_ENTITY_A_VEHICLE:result[0]=params[0]==55;break;
     case GET_ENTITY_MODEL:result[0]=params[0]+300;break;
     case GET_PED_PARACHUTE_STATE:result[0]=~0u;break;
-    case GET_ENTITY_HEIGHT_ABOVE_GROUND:case GET_GAMEPLAY_CAM_FOV:{float value=35;memcpy(result,&value,4);break;}
+    case GET_ENTITY_HEIGHT_ABOVE_GROUND:case GET_GAMEPLAY_CAM_FOV:{float value=hashId==GET_GAMEPLAY_CAM_FOV?35:height;memcpy(result,&value,4);break;}
     case GET_ENTITY_COORDS:if(params[0]!=1){float y=4;memcpy(result+1,&y,4);}break;
     case SYNC_PROBE:assert(argcN==9);result[0]=7;++rays;break;
     case _GET_RAYCAST_RESULT:
@@ -49,7 +55,12 @@ U64* nativeCall(){
     case SET_VEHICLE_LIGHTS:empCalls+=params[1]?1:-1;break;
     case SET_VEHICLE_DAMAGE:++damageCalls;break;
     case TASK_PLAY_ANIM:
-        if(!strncmp((Str)params[1],"gtaxdev@",8))clips++;
+        if(!strncmp((Str)params[1],"gtaxdev@",8)){
+            assert(eq((Str)params[1],"gtaxdev@flight"));
+            ++clips;int i=0;
+            while(i<distinct&&!eq(observed[i],(Str)params[2]))++i;
+            if(i==distinct){assert(i<64);copy(observed[distinct++],(Str)params[2],80);}
+        }
         assert(!strstr((Str)params[1],"skydive"));break;
     }
     return result;
@@ -59,7 +70,7 @@ static bool start;
 static void frame(unsigned ms=16){now+=ms;dt=ms*.001f;tick(start);}
 int main(){
     now=100;settings();heldKeys[121]=1;frame();heldKeys[121]=0;frame();
-    assert(enabled&&Reticle.Enabled&&eq(Reticle.Style,"arrow")&&!*parse(Animations.Landing).dict);
+    assert(enabled&&Reticle.Enabled&&eq(Reticle.Style,"arrow")&&eq(parse(Animations.Landing).name,"land"));
     assert(!Overheat.LaserMaxMs&&!Overheat.LaserCooldownMs);
     for(int i=0;i<5;i++){
         heldKeys[97+i]=heldKeys['R']=1;int oldRays=rays;
@@ -75,12 +86,41 @@ int main(){
         heldKeys['R']=0;oldRays=rays;frame();assert(!beamOn&&rays==oldRays);
     }
     target=55;heldKeys[97]=heldKeys['R']=1;frame();assert(damageCalls>0);
-    heldKeys[97]=heldKeys['R']=0;heldKeys[32]=1;
-    for(int i=0;i<50;i++)frame();
-    assert(air&&clips>0);
-    heldKeys[32]=0;heldKeys['W']=1;frame();assert(pose==2);
-    heldKeys[160]=1;frame();assert(sonic&&pose==3);
-    heldKeys[160]=0;heldKeys['W']=0;frame();assert(!sonic&&pose==1);
+    heldKeys[97]=heldKeys['R']=0;
+    auto wait=[](int ms){while(ms>=16){frame();ms-=16;}if(ms)frame(ms);};
+    heldKeys[32]=1;frame();checkClip("charge");
+    heldKeys[32]=0;frame();checkClip("launch");wait(900);
+    auto rise=[&](){
+        heldKeys[32]=1;frame();wait(260);checkClip("takeoff");
+        heldKeys[32]=0;wait(1500);checkClip("hover");assert(air&&clips>0);
+    };
+    rise();
+    for(auto k:"ASD"){
+        if(!k)break;
+        heldKeys[int(k)]=1;frame();checkClip(k=='A'?"hover_left":k=='D'?"hover_right":"hover_back");heldKeys[int(k)]=0;
+    }
+    heldKeys[32]=1;frame();checkClip("hover_up");heldKeys[32]=0;
+    heldKeys[162]=1;frame();checkClip("hover_down");heldKeys[162]=0;
+    heldKeys['W']=1;frame();checkClip("hover_forward");wait(300);checkClip("hover_to_flight");
+    wait(850);checkClip("flight");assert(pose==2);
+    auto steer=[](){
+        for(int k: {65,68,32,162}){heldKeys[k]=1;frame();heldKeys[k]=0;}
+        frame();
+    };
+    steer();
+    heldKeys[160]=1;frame();checkClip("boost_in");wait(610);checkClip("boost");assert(!sonic&&pose==3);
+    steer();heldKeys[160]=0;frame();checkClip("boost_out");wait(700);
+    auto fast=[&](){heldKeys[160]=1;frame();wait(1210);checkClip("superboost_in");wait(630);checkClip("superboost");assert(sonic&&pose==4);};
+    fast();steer();heldKeys[160]=0;frame();checkClip("superboost_out");wait(680);
+    heldKeys['W']=0;frame();checkClip("flight_brake");wait(990);checkClip("hover");
+    heldKeys[160]=1;frame();wait(680);heldKeys[160]=0;frame();checkClip("boost_brake");wait(990);
+    fast();heldKeys[160]=0;frame();checkClip("superboost_brake");wait(990);
+    height=1;heldKeys[162]=1;frame();checkClip("land");assert(!air);
+    heldKeys[162]=0;height=35;wait(1110);
+    rise();fast();height=1;heldKeys[162]=1;frame();checkClip("superboost_to_land");assert(!air);
+    heldKeys[162]=heldKeys[160]=0;height=35;wait(1380);checkClip("impact");wait(610);checkClip("recover");
+    assert(distinct==37);
+    puts("PASS: all 37 gtaxdev@flight clips dispatched by gameplay state");
     heldKeys['Y']=1;frame();assert(slow);
     heldKeys[121]=1;frame();
     assert(!enabled&&!air&&!slow&&!beamOn&&freezeCalls==0&&empCalls==0);

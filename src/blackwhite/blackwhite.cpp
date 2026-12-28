@@ -405,22 +405,22 @@ static void lasers(bool held){
         t.damage=now+33;applyHit(pulse,a,b,l,step);
     }
 }
+#include "flight_motion.h"
 static U spaceAt,takeoffAt,collideAt,knockAt;
 static int parachuteAmmo;
 static int pose;
 static bool spaceHeld,flag362,flag363,hadChute;
 static void flightEnd(bool land){
     if(!air)return;
+    bool fromSuper=sonic;motion::reset();
     air=false;pose=0;sound(1,"");if(sonic)post(Flight.SupersonicPostFx,false);sonic=false;
     if(!exists(ped))return;
-    stop(Flight.HoverDict,Flight.HoverAnim);stop(Flight.FlyDict,Flight.FlyAnim);
-    stop(Flight.SupersonicDict,Flight.SupersonicAnim);
     n(SET_ENTITY_HAS_GRAVITY,ped,1);n(SET_PED_CAN_LEG_IK,ped,1);
     n(SET_PED_CONFIG_FLAG,ped,362,flag362);n(SET_PED_CONFIG_FLAG,ped,363,flag363);
     n(SET_PED_CAN_RAGDOLL,ped,General.NoRagdoll?0:int(wasRagdoll));
     if(hadChute)n(GIVE_WEAPON_TO_PED,ped,0xFBAB5776u,parachuteAmmo,0,0);
     if(land){
-        speed(ped,V{});play(Animations.Landing,900,0);
+        speed(ped,V{});motion::landing(fallSpeed>=Landing.ShockwaveMinSpeed,fromSuper);
         if(fallSpeed>=Landing.ShockwaveMinSpeed){
             wave(pos,Landing.ShockRadius,Landing.ShockForce,Landing.ShockLift,Landing.ShockExplosionType,Landing.ShockCameraShake);
             sound(0,"landing_shockwave");
@@ -436,7 +436,7 @@ static void takeoff(){
     n(SET_PED_CONFIG_FLAG,ped,362,0);n(SET_PED_CONFIG_FLAG,ped,363,0);
     n(CLEAR_PED_TASKS_IMMEDIATELY,ped);n(SET_PED_CAN_RAGDOLL,ped,0);
     n(SET_ENTITY_HAS_GRAVITY,ped,0);n(SET_PED_CAN_LEG_IK,ped,0);
-    play(Animations.Takeoff,350,8);sound(0,"takeoff");sound(1,"flight_loop",true);
+    motion::mode=motion::Mode::Hover;motion::once(motion::takeoff);sound(0,"takeoff");sound(1,"flight_loop",true);
 }
 static void flight(){
     bool held=HOLD(Fly),boost=HOLD(Supersonic);
@@ -445,12 +445,13 @@ static void flight(){
     float compensation=slow&&BulletTime.PlayerMovesNormally?BulletTime.PlayerRateBoost/limit(BulletTime.TimeScale,.05f,1):1;
     n(DISABLE_CONTROL_ACTION,0,22,1);
     if(!air){
-        if(held&&!spaceHeld){spaceHeld=true;spaceAt=now;}
+        motion::playing();
+        if(held&&!spaceHeld){spaceHeld=true;spaceAt=now;motion::reset();motion::once(motion::charge);}
         if(held&&spaceHeld&&now-spaceAt>=U(Keys.TapHoldMs)){spaceHeld=false;takeoff();}
         else if(!held&&spaceHeld){
             spaceHeld=false;
             if(cooldown(7,Cooldowns.SuperJumpMs)){
-                play(Animations.SuperJump,450,0);speed(ped,up*Jump.JumpPower+forward*(Jump.JumpForward*y));
+                motion::once(motion::launch);speed(ped,up*Jump.JumpPower+forward*(Jump.JumpForward*y));
                 sound(0,"super_jump");
             }
         }
@@ -472,21 +473,22 @@ static void flight(){
     if(!start&&(descend||down(Keys.Land)||velocity.z<-4)&&height<=1.55f+limit(-velocity.z*dt,0,3)){
         flightEnd(true);return;
     }
-    if(boost!=sonic){
-        sonic=boost;post(Flight.SupersonicPostFx,sonic);
+    auto stage=motion::choose(y,boost);
+    bool top=stage==motion::Mode::Super;
+    if(top!=sonic){
+        sonic=top;post(Flight.SupersonicPostFx,sonic);
         if(sonic&&Flight.SonicBoom){sound(0,"sonic_boom");if(Flight.SonicCameraShake)shake(.65f);}
     }
     V command=forward*y+right*x;
     bool moving=command.len()>.12f;
-    if(sonic&&!moving){command=forward;moving=true;}
-    V goal=moving?command.unit()*(sonic?Flight.SupersonicSpeed:Flight.CruiseSpeed):V{};
+    if(boost&&y<=.2f){command=forward+right*x;moving=true;}
+    V goal=moving?command.unit()*(sonic?Flight.SupersonicSpeed:boost?Flight.BoostSpeed:Flight.CruiseSpeed):V{};
     goal.z+=(int(held||start)-int(descend))*Flight.VerticalSpeed;
     float blend=limit(dt*60*(goal.len()>.01f?Flight.Acceleration:Flight.HoverDrag),0,1);
     velocity=velocity+(goal-velocity)*blend;fallSpeed=limit(-velocity.z,0,1000);
-    int desired=start||!moving?1:sonic?3:2;
-    Str d=desired==1?Flight.HoverDict:desired==2?Flight.FlyDict:Flight.SupersonicDict;
-    Str a=desired==1?Flight.HoverAnim:desired==2?Flight.FlyAnim:Flight.SupersonicAnim;
-    if(animate(ped,d,a,9))pose=desired;
+    pose=stage==motion::Mode::Hover?1:stage==motion::Mode::Cruise?2:sonic?4:3;
+    float vertical=held?1.f:descend?-1.f:pose==1?0.f:command.unit().z;
+    motion::update(stage,x,y,vertical);
     n(SET_ENTITY_ROTATION,ped,moving?rot.x*Flight.PitchScale:0.f,-x*Flight.BankAngle,rot.z,2,1);
     speed(ped,velocity*compensation);
     if(Flight.KnockPedsInFlight&&velocity.len()>=Flight.FlightKnockMinSpeed&&every(knockAt,85))
@@ -529,7 +531,7 @@ static void drawHud(){
         }
     }
     if(General.ShowHud){
-        char msg[320];sprintf(msg,"BlackWhite  |  %s  |  %s",air?(sonic?"SUPERBOOST":pose==1?"HOVER":"FLIGHT"):"GROUND",beams[selected].Name);
+        char msg[320];sprintf(msg,"BlackWhite  |  %s  |  %s",air?(sonic?"SUPERBOOST":pose==3?"BOOST":pose==1?"HOVER":"FLIGHT"):"GROUND",beams[selected].Name);
         text(General.HudX,General.HudY,msg);
         if(Cooldowns.ShowHud){
             Str names[]={"Clap","Pound","Piledrive","Flare","Takedown","Uppercut","Bullet Time","Jump","Breath"};
@@ -817,6 +819,7 @@ static void melee(){
     }
 }
 static void deactivate(){
+    motion::reset();
     beamOff();breathEnd();slowOff();telescopeOff();statusTick(true);cancelAttack();
     if(xray)post(XRay.PostFx,false);
     if(exists(ped)){
@@ -863,7 +866,7 @@ static void tick(bool& autoStart){
         beamOff();breathEnd();slowOff();telescopeOff();cancelAttack();
         if(carried)release(false);
         if(air)flightEnd(false);
-        spaceHeld=false;return;
+        motion::reset();spaceHeld=false;return;
     }
     pos=position(ped);pad=!n(KEYBOARD_MODE,0);scan();view();
     int blocked[]={21,23,26,37,44,45,140,141,142};
