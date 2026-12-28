@@ -1,0 +1,57 @@
+name: Build BlackWhite.asi
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  simulation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check generated settings
+        run: |
+          python3 configure.py
+          git diff --exit-code -- src/options.hpp
+      - name: Test gameplay with simulated GTA calls
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -no-pie tests/simulation.cpp -o simulation
+          ./simulation
+
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Configure Visual Studio x64
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+      - name: Build BlackWhite in Release mode
+        run: cmake --build build --config Release --target BlackWhite
+      - name: Package only the new Windows build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Remove-Item -Path dist/BlackWhite.asi,dist/BlackWhite.zip -ErrorAction SilentlyContinue
+          Copy-Item -LiteralPath build/Release/BlackWhite.asi -Destination dist/BlackWhite.asi
+          python buildtools/package.py
+      - name: Upload verified game package
+        uses: actions/upload-artifact@v4
+        with:
+          name: BlackWhite-Windows-x64
+          path: dist/BlackWhite.zip
+          if-no-files-found: error
