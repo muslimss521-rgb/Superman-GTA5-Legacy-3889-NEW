@@ -1,0 +1,39 @@
+"""Package the playable profile without build inputs or alternate plugins."""
+from pathlib import Path
+import configparser
+import hashlib
+import re
+import struct
+import zipfile
+import zlib
+
+def require(test, message):
+    if not test:
+        raise ValueError(message)
+
+asi=Path('dist/BlackWhite.asi').read_bytes()
+pe=struct.unpack_from('<I',asi,60)[0]
+require(asi[:2]==b'MZ' and asi[pe:pe+6]==b'PE\x00\x00\x64\x86','Expected a Windows AMD64 image')
+require(b'ScriptHookV.dll' in asi and b'BlackWhite.ini' in asi,'Missing imports/profile')
+config=configparser.ConfigParser(interpolation=None,inline_comment_prefixes=(';',))
+config.read('BlackWhite.ini',encoding='utf-8')
+require(len(config.sections())==31 and sum(len(config[s]) for s in config.sections())==513,'Unexpected profile')
+anim=Path('anims/gtaxdev@flight.ycd').read_bytes()
+data=zlib.decompress(anim[16:],-15)
+clips={n.decode() for n in re.findall(rb'pack:/([a-z_]+)\.clip\x00',data)}
+require(len(clips)==37,'Expected 37 clips')
+for key in ('Hover','Fly','Supersonic'):
+    require(config['Flight'][key+'Dict']=='gtaxdev@flight' and config['Flight'][key+'Anim'] in clips,key)
+for key in ('Takeoff','Landing','SuperJump'):
+    d,name,ms=config['Animations'][key].split('|')
+    require(d=='gtaxdev@flight' and name in clips,key)
+files={'GTA5/BlackWhite.asi':asi,'GTA5/BlackWhite.ini':Path('BlackWhite.ini').read_bytes(),
+       'anims/gtaxdev@flight.ycd':anim,'README_RU.md':Path('README.md').read_bytes()}
+out=Path('dist/BlackWhite.zip')
+with zipfile.ZipFile(out,'w') as archive:
+    for name,value in files.items():
+        archive.writestr(zipfile.ZipInfo(name),value,compress_type=zipfile.ZIP_DEFLATED,compresslevel=9)
+with zipfile.ZipFile(out) as archive:
+    require(archive.namelist()==list(files) and all(archive.read(k)==v for k,v in files.items()),'Archive mismatch')
+print('SHA256',hashlib.sha256(asi).hexdigest(),'BlackWhite.asi')
+print('SHA256',hashlib.sha256(out.read_bytes()).hexdigest(),out)
