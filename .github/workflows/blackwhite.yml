@@ -28,6 +28,7 @@ jobs:
           ./simulation
 
   windows:
+    needs: simulation
     runs-on: windows-2022
     timeout-minutes: 15
     steps:
@@ -45,6 +46,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          Remove-Item -LiteralPath GTA5/BlackWhite.asi,GTA5/BlackWhite.ini -ErrorAction SilentlyContinue
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Remove-Item -Path dist/BlackWhite.asi,dist/BlackWhite.zip -ErrorAction SilentlyContinue
           Copy-Item -LiteralPath build/Release/BlackWhite.asi -Destination dist/BlackWhite.asi
@@ -53,5 +55,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: BlackWhite-Windows-x64
-          path: dist/BlackWhite.zip
+          path: |
+            GTA5/BlackWhite.asi
+            GTA5/BlackWhite.ini
           if-no-files-found: error
