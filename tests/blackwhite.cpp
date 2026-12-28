@@ -11,7 +11,7 @@ static int argcN,counts[5],rays,freezeCalls,lines,clips,empCalls,damageCalls;
 static int target=44;
 static int scriptedBlasts,vehicleBlasts,chainDamage,healthWrites,primaryDamage[5],fires;
 static float engineHp=1000;
-static bool hitWorld=true;
+static bool hitWorld=true,loaded=true;
 static float height=35;
 static char observed[64][80];static int distinct;
 static void checkClip(Str expected){
@@ -41,7 +41,8 @@ U64* nativeCall(){
     switch(hashId){
     case CREATE_CAM:result[0]=8;break;
     case PLAYER_PED_ID: result[0]=1;break;
-    case DOES_ENTITY_EXIST:case KEYBOARD_MODE:case HAS_ANIM_DICT_LOADED:
+    case HAS_ANIM_DICT_LOADED:result[0]=loaded;break;
+    case DOES_ENTITY_EXIST:case KEYBOARD_MODE:
     case CAN_PED_RAGDOLL:case HAS_ENTITY_CLEAR_LOS_TO_ENTITY:result[0]=1;break;
     case IS_ENTITY_A_PED:result[0]=params[0]!=55;break;
     case IS_ENTITY_A_VEHICLE:result[0]=params[0]==55;break;
@@ -108,6 +109,26 @@ int main(){
         if(i==4)assert(counts[4]==0&&freezeCalls>0);
         heldKeys['R']=0;oldRays=rays;frame();assert(!beamOn&&rays==oldRays);
     }
+    for(int fps: {30,60,144}){
+        LaserClock t{};int pulses=0;
+        for(int i=0;i<fps*32;i++)pulses+=t.tick(1,320,i*1000/fps);
+        assert(pulses==100);
+        selected=0;target=44;heldKeys['R']=1;
+        int previous=primaryDamage[0];
+        for(int i=1;i<=fps;i++)frame(i*1000/fps-(i-1)*1000/fps);
+        int delta=primaryDamage[0]-previous-beams[0].PedDamagePerSecond;
+        assert(delta>=-1&&delta<=1);
+        heldKeys['R']=0;frame();
+    }
+    LaserClock wrap{};
+    assert(wrap.tick(1,320,0u-320)&&!wrap.tick(1,320,0u-1)&&wrap.tick(1,320,0));
+    assert(wrap.tick(1,320,2000)&&!wrap.tick(1,320,2001));
+    heldKeys['R']=1;frame(7);
+    int prior=primaryDamage[0],other=chainDamage;
+    target=45;frame(7);target=44;frame(7);
+    assert(chainDamage-other==primaryDamage[0]-prior&&chainDamage>other);
+    heldKeys['R']=0;frame();
+    puts("PASS: 30/60/144 FPS, rapid target changes, clock wrap and stalls");
     // Check legacy settings, geometry, misses and prolonged hits on an engine.
     for(int i=0;i<3;i++){
         auto original=beams[i];
@@ -129,6 +150,14 @@ int main(){
     puts("PASS: direct DPS, no weapon or projectile calls, no beam explosions, no blast on miss, legacy INI");
     heldKeys[97]=heldKeys['R']=0;
     auto wait=[](int ms){while(ms>=16){frame();ms-=16;}if(ms)frame(ms);};
+    motion::reset();loaded=false;int oldClips=clips;
+    motion::once(motion::launch);frame();assert(clips==oldClips);
+    loaded=true;frame();checkClip("launch");
+    assert(motion::until==now+motion::launch.ms&&clips==oldClips+1);
+    frame();assert(clips==oldClips+1);
+    motion::reset();loaded=false;motion::once(motion::takeoff);
+    motion::reset();loaded=true;frame();assert(clips==oldClips+1);
+    puts("PASS: delayed flight dictionary loading and cancelled transition");
     heldKeys[32]=1;frame();checkClip("charge");
     heldKeys[32]=0;frame();checkClip("launch");wait(900);
     auto rise=[&](){

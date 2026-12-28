@@ -9,15 +9,15 @@ static Mode mode;
 static U shiftStart, forwardStart, until, retry;
 static bool accelerating, pushing;
 static char active[160],dictionary[160];
-static Motion next[2];
+static Motion next[2],pending;
 static void clear(){
     if(*active&&exists(ped))stop(dictionary,active);
-    *active=0;until=retry=0;next[0]=next[1]={};
+    *active=0;until=retry=0;pending=next[0]=next[1]={};
 }
 static void reset(){
     clear();accelerating=pushing=false;mode=Mode::Ground;
 }
-static void show(Motion m,bool loop=false){
+static bool show(Motion m,bool loop=false){
     Str d=Flight.HoverDict;Str name=m.name;
     Clip spec{};
     if(eq(name,hover.name))name=Flight.HoverAnim;
@@ -27,18 +27,26 @@ static void show(Motion m,bool loop=false){
         spec=parse(eq(name,land.name)?Animations.Landing:eq(name,takeoff.name)?Animations.Takeoff:Animations.SuperJump);
         d=spec.dict;name=spec.name;
     }
-    if(!*name||!ready(d))return;
-    if(eq(active,name)&&eq(dictionary,d)&&(!due(retry)||n(IS_ENTITY_PLAYING_ANIM,ped,d,name,3)))return;
+    if(!*name||!ready(d))return false;
+    if(eq(active,name)&&eq(dictionary,d)&&(!due(retry)||n(IS_ENTITY_PLAYING_ANIM,ped,d,name,3)))return true;
     copy(active,name,sizeof(active));copy(dictionary,d,sizeof(dictionary));
     n(TASK_PLAY_ANIM,ped,d,name,7.f,-6.f,loop?-1:m.ms,loop?9:0,1.f,0,0,0);
-    retry=now+180;
+    retry=now+180;return true;
 }
 static void once(Motion m,Motion follow={},Motion last={}){
-    next[0]=follow;next[1]=last;until=now+m.ms;show(m);
+    next[0]=follow;next[1]=last;until=now+m.ms;
+    pending=show(m)?Motion{}:m;
 }
 static bool playing(){
     if(!until)return false;
-    if(!due(until))return true;
+    if(!due(until)){
+        if(pending.name&&show(pending)){
+            until=now+pending.ms;
+            pending={};
+        }
+        return true;
+    }
+    pending={};
     if(next[0].name){once(next[0],next[1]);return true;}
     until=0;return false;
 }

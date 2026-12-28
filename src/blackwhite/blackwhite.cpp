@@ -275,7 +275,8 @@ static void drawBeam(int slot,V a,V b,const Beam& l){
     glow(b,l.ImpactGlowScale,r,g,blue,180);
 }
 struct LaserClock {
-    U shot,flash,damage,explosion,fire,impact,emp,knock;
+    U shot,flash,explosion,fire,impact,emp,knock;
+    bool armed;
     float remainder;
     int amount(int dps,float step){
         float total=remainder+limit(float(dps),0,1000000)*step;
@@ -285,8 +286,11 @@ struct LaserClock {
     }
     bool tick(int mode,int pulseMs,U time){
         if(mode!=1)return true;
-        if(shot&&int(time-shot)<0)return false;
-        shot=time+bound(pulseMs,50,60000);flash=time+90;return true;
+        U period=bound(pulseMs,50,60000);
+        if(armed&&int(time-shot)<0)return false;
+        // Keep the original cadence across frame boundaries. Drop missed pulses after a stall.
+        shot=(!armed||time-shot>=period)?time+period:shot+period;
+        armed=true;flash=time+90;return true;
     }
 };
 static LaserClock clockLaser;
@@ -301,7 +305,7 @@ static void vehicleHit(int e,V at,const Beam& l,float seconds){
     float damage=l.VehicleDamagePerSecond*l.VehicleDamageMult*seconds;
     if(l.VehicleDeform){
         V local=vec(GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS,e,at);
-        n(SET_VEHICLE_DAMAGE,e,local,limit(damage,75,2400),.55f,1);
+        n(SET_VEHICLE_DAMAGE,e,local,limit(damage,0,2400),.55f,1);
     }
     if(l.StructuralOnly&&every(vehiclePartAt,130)){
         int k=partIndex++%6;
@@ -416,12 +420,8 @@ static void lasers(bool held){
         if(selected<3&&pulse.entity&&pulse.entity!=ped)
             glow(target+up*.025f,.055f,255,110,24,120);
     }else if(props[2])n(SET_ENTITY_VISIBLE,props[2],0,0);
-    // Reset contact on even a single missed frame. Never transfer heat to a new target.
-    if(!pulse.hit||pulse.entity!=contact){contact=0;t.remainder=0;}
-    if(emit&&(l.Mode==1||due(t.damage))){
-        float step=t.damage?limit((now-(t.damage-33))*.001f,.01f,.12f):.033f;
-        t.damage=now+33;applyHit(pulse,l,step);
-    }
+    // Charge only the current frame to the entity under the beam.
+    if(emit)applyHit(pulse,l,dt);
 }
 #include "flight_motion.h"
 static U spaceAt,takeoffAt,collideAt,knockAt;
