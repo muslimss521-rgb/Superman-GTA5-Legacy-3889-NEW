@@ -9,6 +9,9 @@ using namespace bw;
 static U64 hashId,params[48],result[4];
 static int argcN,counts[5],rays,freezeCalls,lines,clips,empCalls,damageCalls;
 static int target=44;
+static int scriptedBlasts,vehicleBlasts,chainDamage,healthWrites,primaryDamage[5],fires;
+static float engineHp=1000;
+static bool hitWorld=true;
 static float height=35;
 static char observed[64][80];static int distinct;
 static void checkClip(Str expected){
@@ -38,7 +41,7 @@ U64* nativeCall(){
     switch(hashId){
     case CREATE_CAM:result[0]=8;break;
     case PLAYER_PED_ID: result[0]=1;break;
-    case DOES_ENTITY_EXIST:case KEYBOARD_MODE:case HAS_ANIM_DICT_LOADED:case HAS_WEAPON_ASSET_LOADED:
+    case DOES_ENTITY_EXIST:case KEYBOARD_MODE:case HAS_ANIM_DICT_LOADED:
     case CAN_PED_RAGDOLL:case HAS_ENTITY_CLEAR_LOS_TO_ENTITY:result[0]=1;break;
     case IS_ENTITY_A_PED:result[0]=params[0]!=55;break;
     case IS_ENTITY_A_VEHICLE:result[0]=params[0]==55;break;
@@ -48,8 +51,19 @@ U64* nativeCall(){
     case GET_ENTITY_COORDS:if(params[0]!=1){float y=4;memcpy(result+1,&y,4);}break;
     case SYNC_PROBE:assert(argcN==9);result[0]=7;++rays;break;
     case _GET_RAYCAST_RESULT:
-        *(int*)params[1]=1;((NV*)params[2])->y=4;*(int*)params[4]=target;result[0]=2;break;
-    case BEAM_SHOT:assert(argcN==15&&params[10]==0&&params[11]==1);counts[selected]++;break;
+        *(int*)params[1]=hitWorld;((NV*)params[2])->y=4;*(int*)params[4]=target;result[0]=2;break;
+    case 0xE3A7742E0B7A2F8BULL:case 0x867654CBC7606F2CULL:
+    case 0x5443438F033E29C3ULL:case 0x36E353271F0E90EEULL:
+        assert(false && "unexpected projectile or weapon asset call");break;
+    case APPLY_DAMAGE_TO_PED:
+        if(params[0]==44){++counts[selected];primaryDamage[selected]+=int(params[1]);}
+        if(params[0]==45)chainDamage+=int(params[1]);
+        break;
+    case ADD_EXPLOSION:++scriptedBlasts;break;
+    case EXPLODE_VEHICLE:++vehicleBlasts;break;
+    case START_ENTITY_FIRE:case START_SCRIPT_FIRE:++fires;break;
+    case GET_VEHICLE_ENGINE_HEALTH:memcpy(result,&engineHp,4);break;
+    case SET_VEHICLE_ENGINE_HEALTH:memcpy(&engineHp,params+1,4);++healthWrites;break;
     case DRAW_LINE:++lines;break;
     case FREEZE_ENTITY_POSITION:freezeCalls+=params[1]?1:-1;break;
     case SET_VEHICLE_LIGHTS:empCalls+=params[1]?1:-1;break;
@@ -73,6 +87,9 @@ int main(){
     assert(enabled&&Reticle.Enabled&&eq(Reticle.Style,"arrow")&&eq(parse(Animations.Landing).name,"land"));
     assert(!Overheat.LaserMaxMs&&!Overheat.LaserCooldownMs);
     for(int i=0;i<5;i++){
+        int prior=scriptedBlasts;
+        assert(!beams[i].DamageMode&&!*beams[i].Weapon);
+        if(i!=3)assert(beams[i].ExplosionType==-1);
         heldKeys[97+i]=heldKeys['R']=1;int oldRays=rays;
         for(int j=0;j<800;j++){
             frame();heldKeys[97+i]=0;
@@ -80,12 +97,36 @@ int main(){
             if(j==720)oldRays=rays;
         }
         assert(rays>oldRays&&lines>0);
-        if(i<3)assert(counts[i]>300);
-        if(i==3)assert(counts[3]==40);
+        assert(scriptedBlasts-prior==(i==3?40:0)&&!vehicleBlasts&&!fires);
+        if(i<3){
+            assert(counts[i]>200);
+            float seconds=float(primaryDamage[i])/beams[i].PedDamagePerSecond;
+            assert(seconds>12.7f&&seconds<12.9f);
+        }else assert(counts[i]==0);
+        if(i==1)assert(chainDamage>0);
+        if(i==2)assert(empCalls>0);
         if(i==4)assert(counts[4]==0&&freezeCalls>0);
         heldKeys['R']=0;oldRays=rays;frame();assert(!beamOn&&rays==oldRays);
     }
-    target=55;heldKeys[97]=heldKeys['R']=1;frame();assert(damageCalls>0);
+    // Check legacy settings, geometry, misses and prolonged hits on an engine.
+    for(int i=0;i<3;i++){
+        auto original=beams[i];
+        beams[i].DamageMode=1;beams[i].VehicleExplode=true;beams[i].ExplosionType=3;
+        copy(beams[i].Weapon,"WEAPON_FIREWORK",160);
+        selected=i;int before=scriptedBlasts,oldCount=counts[i];
+        target=44;heldKeys['R']=1;frame();assert(counts[i]>oldCount);
+        target=55;engineHp=1000.f;int oldDeform=damageCalls;
+        for(int j=0;j<90;j++)frame();
+        assert(damageCalls>oldDeform&&engineHp==1&&healthWrites>0);
+        target=0;for(int j=0;j<10;j++)frame();
+        assert(before==scriptedBlasts&&vehicleBlasts==0&&fires==0);
+        heldKeys['R']=0;frame();beams[i]=original;
+    }
+    selected=3;target=0;hitWorld=false;heldKeys['R']=1;
+    int before=scriptedBlasts;for(int j=0;j<50;j++)frame();
+    assert(before==scriptedBlasts);heldKeys['R']=0;frame();hitWorld=true;
+    selected=0;target=55;heldKeys[97]=heldKeys['R']=1;frame();assert(damageCalls>0);
+    puts("PASS: direct DPS, no weapon or projectile calls, no beam explosions, no blast on miss, legacy INI");
     heldKeys[97]=heldKeys['R']=0;
     auto wait=[](int ms){while(ms>=16){frame();ms-=16;}if(ms)frame(ms);};
     heldKeys[32]=1;frame();checkClip("charge");

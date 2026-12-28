@@ -34,7 +34,7 @@ source=set(re.findall(r'\b[A-Z_][A-Z_0-9]+\b',(here/'blackwhite.cpp').read_text(
 found={}
 for name,hashcode in re.findall(r'static \w+ (\w+)\([^\n]*?invoke<\w+>\((0x[0-9a-fA-F]+)',sdk):
     if name in source:found[name]=hashcode
-found.update(SYNC_PROBE='0x377906D8A31E5586',BEAM_SHOT='0xE3A7742E0B7A2F8B',KEYBOARD_MODE='0xA571D46727E2B718')
+found.update(SYNC_PROBE='0x377906D8A31E5586',KEYBOARD_MODE='0xA571D46727E2B718')
 (here/'ids.inc').write_text('// ScriptHookV native hashes\n'+''.join('constexpr U64 '+n+'='+h+'ULL;\n' for n,h in sorted(found.items())))
 
 # Keep the C++ state durations synchronized with the original YCD resources.

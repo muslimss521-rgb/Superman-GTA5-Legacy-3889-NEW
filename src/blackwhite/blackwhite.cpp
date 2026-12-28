@@ -275,7 +275,14 @@ static void drawBeam(int slot,V a,V b,const Beam& l){
     glow(b,l.ImpactGlowScale,r,g,blue,180);
 }
 struct LaserClock {
-    U shot,flash,damage,explosion,fire,impact,emp;
+    U shot,flash,damage,explosion,fire,impact,emp,knock;
+    float remainder;
+    int amount(int dps,float step){
+        float total=remainder+limit(float(dps),0,1000000)*step;
+        int whole=int(total);
+        remainder=total-whole;
+        return whole;
+    }
     bool tick(int mode,int pulseMs,U time){
         if(mode!=1)return true;
         if(shot&&int(time-shot)<0)return false;
@@ -290,10 +297,6 @@ static void beamOff(){
     if(beamOn){post(beams[selected].PostFx,false);sound(2,"");stopSpec(Animations.HeatVision);removeProps();}
     contact=0;beamOn=false;clockLaser={};
 }
-static void shot(V a,V b,const Beam& l){
-    int w=n(GET_HASH_KEY,l.Weapon);if(!n(HAS_WEAPON_ASSET_LOADED,w)){n(REQUEST_WEAPON_ASSET,w,31,0);return;}
-    n(BEAM_SHOT,a,b,l.BulletDamage>0?l.BulletDamage:-1,1,w,ped,0,1,1000.f,ped,0);
-}
 static void vehicleHit(int e,V at,const Beam& l,float seconds){
     float damage=l.VehicleDamagePerSecond*l.VehicleDamageMult*seconds;
     if(l.VehicleDeform){
@@ -305,33 +308,40 @@ static void vehicleHit(int e,V at,const Beam& l,float seconds){
         n(SMASH_VEHICLE_WINDOW,e,k);n(SET_VEHICLE_TYRE_BURST,e,k,1,900.f);
         if(partIndex>2)n(SET_VEHICLE_DOOR_BROKEN,e,k,0);
     }
-    float hp=f(GET_VEHICLE_ENGINE_HEALTH,e)-damage;
-    if(l.StructuralOnly||!l.VehicleExplode){
-        n(SET_VEHICLE_ENGINE_HEALTH,e,limit(hp,1,1000));
-        if(hp<=1){n(SET_VEHICLE_ENGINE_ON,e,0,1,1);n(SET_VEHICLE_UNDRIVEABLE,e,1);}
-    }else if(damage>0){
+    // No scripted vehicle explosions or negative engine health from continuous beams.
+    // Avoid repairing a vehicle that was already destroyed by the world.
+    float oldHp=f(GET_VEHICLE_ENGINE_HEALTH,e);
+    if(oldHp>1&&damage>0){
+        float hp=limit(oldHp-damage,1,oldHp);
         n(SET_VEHICLE_ENGINE_HEALTH,e,hp);
-        if(hp<=0)n(EXPLODE_VEHICLE,e,1,0);
+        if(hp<=1){n(SET_VEHICLE_ENGINE_ON,e,0,1,1);n(SET_VEHICLE_UNDRIVEABLE,e,1);}
     }
 }
-static void applyHit(Hit h,V left,V rightEye,const Beam& l,float step){
+static void applyHit(Hit h,const Beam& l,float step){
     auto& t=clockLaser;
     int e=h.entity;V b=h.point;
-    if(!h.hit){contact=0;return;}
-    if(e!=contact){contact=e;heatSince=now;partIndex=0;vehiclePartAt=0;}
+    if(!h.hit){contact=0;t.remainder=0;return;}
+    if(e!=contact){
+        contact=e;heatSince=now;partIndex=0;vehiclePartAt=0;
+        t.remainder=0;t.knock=0;
+    }
     bool valid=e&&e!=ped&&exists(e),vehicle=valid&&car(e);
     bool cryo=l.Mode==2||eq(l.Effect,"freeze");
-    if(every(t.impact,90)){
-        fx(l.PtfxAsset,l.PtfxName,b,l.PtfxScale);shake(l.CameraShake*.25f);
+    bool cannon=selected==3&&l.Mode==1&&!cryo;
+    if(every(t.impact,100)){
+        if(cannon||cryo)fx(l.PtfxAsset,l.PtfxName,b,l.PtfxScale);
+        shake(l.CameraShake*.25f);
     }
     if(cryo){if(valid)freeze(e,l.FreezePermanent,l.FreezeLimbs,b);return;}
-    if(l.DamageMode==1&&!(vehicle&&l.StructuralOnly)){
-        shot(left,b+(b-left).unit()*.12f,l);
-        if(l.Mode!=1)shot(rightEye,b+(b-rightEye).unit()*.12f,l);
+    // One point of impact for both eyes. An old INI cannot re-enable projectiles.
+    if(cannon){
+        if(l.ExplosionType>=0&&every(t.explosion,l.ExplosionIntervalMs))
+            explode(b,l.ExplosionType,1.f);
+        return;
     }
-    if((l.ExplosionType>=0||eq(l.Effect,"explosive"))&&every(t.explosion,l.ExplosionIntervalMs))
-        explode(b,l.ExplosionType>=0?l.ExplosionType:5,1.f);
     if(l.StartFires&&every(t.fire,l.FireIntervalMs))n(START_SCRIPT_FIRE,b,4,0);
+    int damage=t.amount(l.PedDamagePerSecond,step);
+    bool knock=l.Knockback>0&&every(t.knock,180);
     if(l.EmpRadius>0&&every(t.emp,250))
         nearby(b,l.EmpRadius,peds,cars,[&](int v,V){blackout(v,l.EmpDurationMs);});
     if(eq(l.Effect,"chain")){
@@ -340,7 +350,8 @@ static void applyHit(Hit h,V left,V rightEye,const Beam& l,float step){
             if(v==e||leftCount<=0||!alive(v))return;
             --leftCount;V mid=b+d*.5f+up*.35f;
             line(b,mid,70,200,255);line(mid,b+d,200,255,255);
-            n(APPLY_DAMAGE_TO_PED,v,int(l.PedDamagePerSecond*step)+1,0);shove(v,d.unit()*float(l.Knockback));
+            if(damage)n(APPLY_DAMAGE_TO_PED,v,damage,0);
+            if(knock)shove(v,d.unit()*float(l.Knockback));
         });
     }
     if(!valid)return;
@@ -350,16 +361,19 @@ static void applyHit(Hit h,V left,V rightEye,const Beam& l,float step){
     }
     if(vehicle)vehicleHit(e,b,l,step);
     if(npc(e)){
-        if(l.DamageMode==0)n(APPLY_DAMAGE_TO_PED,e,int(l.PedDamagePerSecond*step+.5f),0);
-        if(l.Knockback)shove(e,aim*float(l.Knockback)+up*2);
+        if(damage)n(APPLY_DAMAGE_TO_PED,e,damage,0);
+        if(knock)shove(e,aim*float(l.Knockback)+up*2);
         if(eq(l.Effect,"incinerate"))n(START_ENTITY_FIRE,e);
-        if(eq(l.Effect,"disintegrate")||eq(l.Effect,"emp")){
+        if(eq(l.Effect,"disintegrate")){
             n(APPLY_DAMAGE_TO_PED,e,200,0);shove(e,aim*15+up*6);
         }
         if(eq(l.Effect,"melt")){
             U heat=now-heatSince;
 
-            if(l.TargetFire&&l.IgniteAfterMs>0&&heat>=U(l.IgniteAfterMs)&&!n(IS_ENTITY_ON_FIRE,e))n(START_ENTITY_FIRE,e);
+            if(l.IgniteAfterMs>0&&heat>=U(l.IgniteAfterMs)){
+                glow(b+up*.04f,.07f,255,140,20,110);
+                if(l.TargetFire&&!n(IS_ENTITY_ON_FIRE,e))n(START_ENTITY_FIRE,e);
+            }
             if(l.Disintegrate&&heat>=U(l.MeltTimeMs)&&!n(IS_ENTITY_A_MISSION_ENTITY,e)){
                 auto s=state(e);
                 if(s&&!s->ash){
@@ -398,11 +412,15 @@ static void lasers(bool held){
     drawBeam(0,a,target-offset*factor,l);drawBeam(1,b,target+offset*factor,l);
     if(pulse.hit){
         light(target,l.BeamRadius*3,l.ColorR,l.ColorG,l.ColorB,2);
-        modelBeam(2,l.BlastModel,target,aim,1);
+        if(selected==3)modelBeam(2,l.BlastModel,target,aim,1);
+        if(selected<3&&pulse.entity&&pulse.entity!=ped)
+            glow(target+up*.025f,.055f,255,110,24,120);
     }else if(props[2])n(SET_ENTITY_VISIBLE,props[2],0,0);
+    // Reset contact on even a single missed frame. Never transfer heat to a new target.
+    if(!pulse.hit||pulse.entity!=contact){contact=0;t.remainder=0;}
     if(emit&&(l.Mode==1||due(t.damage))){
         float step=t.damage?limit((now-(t.damage-33))*.001f,.01f,.12f):.033f;
-        t.damage=now+33;applyHit(pulse,a,b,l,step);
+        t.damage=now+33;applyHit(pulse,l,step);
     }
 }
 #include "flight_motion.h"
@@ -837,7 +855,6 @@ static void activate(int id){
     wasInvincible=n(GET_PLAYER_INVINCIBLE,player);wasRagdoll=n(CAN_PED_RAGDOLL,ped);
     selected=bound(Lasers.Default-1,0,4);
     ready(Flight.HoverDict);ready(Flight.FlyDict);ready(Flight.SupersonicDict);
-    for(auto& l:beams)if(l.DamageMode==1)n(REQUEST_WEAPON_ASSET,n(GET_HASH_KEY,l.Weapon),31,0);
     notify("BlackWhite ~g~ON");
 }
 static void tick(bool& autoStart){
