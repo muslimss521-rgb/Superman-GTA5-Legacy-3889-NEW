@@ -21,13 +21,35 @@ float smoothGain(float factor,float seconds){
 }
 #include "states.hpp"
 #include "physics.hpp"
+#include "high_speed.hpp"
 namespace BW {
 struct FlightController:FlightPhysics,AnimationStateMachine {
     FlightRotation rotation;
     FlightCamera camera;
     LandingController ground;
     float sprintYaw,sprintCourse;
-    bool sprinting;
+    bool sprinting,sonicRun;
+    float runSpeed;
+    Timer runTap;
+    HighSpeedMotion motion;
+    void resetRun(){
+        if(sonicRun)releaseLimit();
+        runTap={};sonicRun=sprinting=false;runSpeed=0;
+    }
+    V pendingVelocity;
+    bool pending;
+    // Impacts use the original position. Commit one velocity after any correction.
+    void finishMotion(bool free){
+        if(!pending){motion={};return;}
+        pending=false;
+        if(free&&sonicRun&&Fx::events.running)
+            motion.advance(Fx::events.along*runSpeed,true);
+        else if(free&&air&&powered(current)&&input.down[Supersonic]&&input.y>.15f&&!landed)
+            motion.advance(pendingVelocity,false);
+        else motion={};
+        move(frame.hero,pendingVelocity);
+        if(air)reportSpeed(pendingVelocity);
+    }
     bool air,charging,fast,landed,advancing;
     Time pressed,forwardStart;
     Timer grace,landing,secondShift;
@@ -42,7 +64,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         limitOwner=0;
         speedSample={};reported=false;
     }
-    void flyVelocity(V command){
+    void applyVelocity(V command){
         float speed=command.length();
         float base=clamp(cfg.Flight.GroundMaxSpeedMps,0,2000);
         if(base>0&&(speed>base||powered(current))){
@@ -50,7 +72,10 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
             if(!limitOwner){limitOwner=frame.hero;restoreLimit=base;}
             call(SET_ENTITY_MAX_SPEED,limitOwner,clamp(speed*1.10f+2.f,base,4000.f));
         }else if(limitOwner)releaseLimit();
-        move(frame.hero,command);
+        pendingVelocity=command;pending=true;
+    }
+    void reportSpeed(V command){
+        float speed=command.length();
         State mode=fast?S::SuperBoost:powered(current)?S::Boost:S::Grounded;
         if(mode!=sampleMode){
             sampleMode=mode;speedSample.set(1800);reported=false;
@@ -59,7 +84,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
             sprintf(detail,"%s command=%.1f measured=%.1f km/h",title(mode),speed*3.6f,frame.speedKmh);
             logLine("Flight speed",detail);
             if(speed>155&&frame.speedKmh<speed*3.f)
-                logLine("BW31 speed below command", "Check steady flight, collisions and other speed limits");
+                logLine("BW32 speed below command", "Check steady flight, collisions and other speed limits");
             reported=true;
         }
     }
@@ -87,6 +112,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         if(fast&&cfg.Flight.SonicCameraShake)shake(.6f);
     }
     void restore(){
+        pending=false;
         releaseLimit();
         sonic(false);
         if(air&&exists(frame.hero)){
@@ -94,7 +120,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
             call(SET_ENTITY_ROTATION,frame.hero,0.f,0.f,rotation.yaw,2,1);
             audio(1);
         }
-        sprinting=false;
+        resetRun();motion={};
         air=charging=advancing=holding=false;
         velocity={};camera={};ground={};secondShift={};fall=0;
     }
@@ -103,7 +129,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         request(S::Disabled);
     }
     void start(){
-        sprinting=false;Fx::events.launch=true;
+        resetRun();motion={};Fx::events.launch=true;
         air=true;charging=landed=false;rotation.start();
         call(SET_RUN_SPRINT_MULTIPLIER_FOR_PLAYER,frame.player,1.f);
         call(SET_ENTITY_HAS_GRAVITY,frame.hero,0);
@@ -155,10 +181,17 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
                 move(h,up*cfg.Jump.JumpPower+frame.dir*(input.y*cfg.Jump.JumpForward));
             }else request(S::Grounded);
         }
-        bool run=input.down[Supersonic]&&input.y>0;
+        bool eligible=input.y>.15f&&frame.height<1.3f&&!charging&&current==S::Grounded;
+        bool run=eligible&&input.down[Supersonic];
+        if(!eligible)runTap={};
+        if(run&&input.tap[Supersonic]){
+            if(runTap.busy()){sonicRun=true;runTap={};}
+            else runTap.set(cfg.Keys.TapHoldMs);
+        }
         call(SET_RUN_SPRINT_MULTIPLIER_FOR_PLAYER,frame.player,run?clamp(cfg.SuperSpeed.SprintMultiplier,1,1.49f):1.f);
-        if(run&&frame.height<1.3f&&!charging){
+        if(run){
             float target=wrap(frame.rotation.z-45.f*input.x);
+            bool sprintingBefore=sprinting;
             if(!sprinting)sprintCourse=sprintYaw=real(GET_ENTITY_HEADING,h);
             sprinting=true;
             auto& r=cfg.FlightRotation;
@@ -167,8 +200,24 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
             V along=course(heading);
             call(SET_ENTITY_HEADING,h,heading);
             Fx::events.running=true;Fx::events.along=along;
-            move(h,along*(cfg.SuperSpeed.SpeedBoost*rate())+up*vz);
-        }else sprinting=false;
+            float base=cfg.SuperSpeed.SpeedBoost;
+            if(sonicRun){
+                float targetSpeed=clamp(cfg.SuperSpeed.SonicRunKmh,1,3600)/3.6f;
+                if(!sprintingBefore)runSpeed=base;
+                runSpeed+=(targetSpeed-runSpeed)*smoothGain(.15f,dt);
+                applyVelocity(along*(runSpeed*rate())+up*vz);
+            }else{
+                runSpeed=base;
+                move(h,along*(base*rate())+up*vz);
+            }
+        }else{
+            if(sonicRun){
+                releaseLimit();
+                if(!charging&&frame.height<1.3f&&current==S::Grounded)
+                    move(h,up*vz+course(sprintYaw)*(input.y>.15f?5.f:0.f));
+            }
+            sonicRun=sprinting=false;runSpeed=0;
+        }
     }
     bool turnAround(S target){
         if(!v4Active()||!call(HAS_ANIM_DICT_LOADED,v4Dict))return false;
@@ -345,7 +394,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
             float angle=0;
             ground.incoming=ground.approachVelocity(angle)*rate();
             velocity=ground.landingStep(ground.incoming)*(1.f/rate());
-            flyVelocity(velocity*rate());
+            applyVelocity(velocity*rate());
             rotation.update(current,0,angle);
             return;
         }
@@ -396,7 +445,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
                 velocity.z=stepVelocity.z/rate();
             }
         }
-        flyVelocity(stepVelocity);
+        applyVelocity(stepVelocity);
     }
 } flight;
 void attach(int e,V offset){

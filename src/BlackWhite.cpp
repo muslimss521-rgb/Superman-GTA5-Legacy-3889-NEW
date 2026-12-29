@@ -41,7 +41,7 @@ void enable(){
     if(cfg.General.NoRagdoll)call(SET_PED_CAN_RAGDOLL,frame.hero,0);
     for(auto& list:pool)list.loaded=false;
     logLine(call(DOES_ANIM_DICT_EXIST,v4Dict)?"Flight V4 registered":"Flight V4 missing, using legacy",v4Dict);
-    enabled=true;notify("BlackWhite BW31 ON");
+    enabled=true;notify("BlackWhite BW32 ON");
 }
 void updateMod(bool startup){
     int hero=call(PLAYER_PED_ID);
@@ -96,6 +96,7 @@ void updateMod(bool startup){
         return;
     }
     if(!focus){
+        flight.motion={};flight.resetRun();
         Fx::reset();
         Fx::fx.wasSuper=flight.air&&supersonic(flight.current);
         vision.stop();powers.change(0);senses.close();senses.timeMode(false);
@@ -114,7 +115,11 @@ void updateMod(bool startup){
     if(combat.enabled||input.down[HeatVision])call(DISABLE_PLAYER_FIRING,frame.player,1);
     bool busy=combat.tick();
     if(!busy){flight.tick();carry.tick();impacts.tick();}
-    else if(flight.current!=State::SpecialAction)flight.OnEnter(State::SpecialAction);
+    else{
+        flight.resetRun();
+        if(flight.current!=State::SpecialAction)flight.OnEnter(State::SpecialAction);
+    }
+    flight.finishMotion(!busy&&!carry.id);
     bool free=!busy&&!carry.id;
     vision.tick(free&&input.down[HeatVision]&&!slow,combat.target,flight.ownsBody());
     powers.tick(free&&!vision.active&&!slow);
@@ -136,7 +141,7 @@ void script(){
         logLine("Missing or incomplete profile:",path);
         do{scriptWait(1500);}while(!configure(path));
     }
-    logLine("BlackWhite BW31 ready. Flight dictionary:",cfg.Flight.HoverDict);
+    logLine("BlackWhite BW32 ready. Flight dictionary:",cfg.Flight.HoverDict);
     logLine("Optional beam pack:",cfg.Lasers.BeamDlcName);
     bool first=true;Time last=GetTickCount();
     for(;;){

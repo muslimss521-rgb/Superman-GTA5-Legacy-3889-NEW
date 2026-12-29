@@ -134,6 +134,7 @@ struct GeneralOptions {
     }
 };
 struct FlightOptions {
+    bool SpeedAssist;
     float GroundMaxSpeedMps;
     float SpeedMultiplier;
     float BrakeDrag;
@@ -161,6 +162,7 @@ struct FlightOptions {
     char SupersonicAnim[256];
     char SupersonicPostFx[256];
     void load(const char* s){
+        optional(s,"SpeedAssist",SpeedAssist,true);
         optional(s,"GroundMaxSpeedMps",GroundMaxSpeedMps,150.0f);
         optional(s,"SpeedMultiplier",SpeedMultiplier,1.5f);
         optional(s,"BrakeDrag",BrakeDrag,0.16f);
@@ -240,9 +242,11 @@ struct JumpOptions {
     }
 };
 struct SuperSpeedOptions {
+    float SonicRunKmh;
     float SprintMultiplier;
     float SpeedBoost;
     void load(const char* s){
+        optional(s,"SonicRunKmh",SonicRunKmh,1440.0f);
         read(s,"SprintMultiplier",SprintMultiplier);
         read(s,"SpeedBoost",SpeedBoost);
     }

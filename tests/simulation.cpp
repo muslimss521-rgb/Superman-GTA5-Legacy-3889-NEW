@@ -3,6 +3,9 @@
 #include "../src/BlackWhite.cpp"
 #include <cassert>
 using namespace BW;
+V simPos;
+int corrections;
+bool movingSim,blocked;
 int landingSounds,vehicleWaves;
 bool held[256];
 extern "C" {
@@ -162,7 +165,15 @@ Word* finish(){
         break;
     case SET_ENTITY_HAS_GRAVITY:gravity=int(args[1]);break;
     case GET_ENTITY_HEIGHT_ABOVE_GROUND:fp(altitude);break;
-    case GET_ENTITY_COORDS:if(args[0]!=1)fp(2,1);break;
+    case GET_ENTITY_COORDS:
+        if(movingSim&&args[0]==Word(player)){fp(simPos.x);fp(simPos.y,1);fp(simPos.z,2);}
+        else if(args[0]!=1)fp(2,1);
+        break;
+    case SET_ENTITY_COORDS_NO_OFFSET:
+        assert(movingSim&&argc==7&&args[0]==Word(player)&&args[4]&&args[5]&&!args[6]);
+        assert(!blocked&&(!flight.air||animations.main.playing));
+        simPos={value(args[1]),value(args[2]),value(args[3])};
+        ++corrections;break;
     case GET_ASPECT_RATIO:fp(1.7f);break;
     case GET_GAMEPLAY_CAM_FOV:fp(55);break;
     case GET_ENTITY_HEALTH:response[0]=1000;break;
@@ -192,7 +203,7 @@ Word* finish(){
         if(args[6]==19){rayStart={value(args[0]),value(args[1]),value(args[2])};response[0]=199;break;}++probes;assert(argc==9);response[0]=99;break;
     case _GET_RAYCAST_RESULT:
         if(args[0]==201){
-            *reinterpret_cast<int*>(args[1])=1;
+            *reinterpret_cast<int*>(args[1])=movingSim?blocked:1;
             auto p=reinterpret_cast<Slots*>(args[2]);p->x=7;p->y=8;
             reinterpret_cast<Slots*>(args[3])->y=-1;
             *reinterpret_cast<int*>(args[4])=impactTarget;response[0]=2;break;
@@ -250,6 +261,7 @@ Word* finish(){
 }
 }
 void step(int ms=16){
+    if(movingSim)simPos=simPos+measured*(ms*.001f);
     guardMask=0;now+=ms;dt=clamp(ms*.001f,.001f,.1f);tick(false);
     assert(guardMask==(enabled&&flight.air?63:0));
 }
@@ -258,7 +270,7 @@ int main(){
     assert(configure("BlackWhite-Reference.ini")&&!settings.hidden);
     assert(cfg.Speedometer.Enabled&&cfg.Effects.Hover&&cfg.Effects.CrackMs==4500);
     assert(!configure("README.md")&&!settings.hidden);
-    save(path,"BlackWhite.ini");assert(configure(path));assert(count==630);
+    save(path,"BlackWhite.ini");assert(configure(path));assert(count==632);
     assert(settings.hidden&&settings.unlimited&&settings.interval==100);
     assert(is(cfg.Reticle.Style,"shield")&&cfg.Overheat.LaserMaxMs==5000&&cfg.Overheat.LaserCooldownMs==4000);
     press(121);assert(enabled&&invincible);
@@ -364,7 +376,7 @@ int main(){
     assert(vision.active);step(10);assert(!vision.active);
     step(3999);assert(!vision.active);step(1);assert(vision.active);
     held['R']=false;step();
-    puts("PASS 630 options, heat carryover, 5 s limit, 4 s cooldown");
+    puts("PASS 632 options, heat carryover, 5 s limit, 4 s cooldown");
     held[32]=true;step();assert(is(lastAnim,"charge"));held[32]=false;step(249);
     assert(!flight.air&&is(lastAnim,"launch"));step(700);
     #include "flight.inc"

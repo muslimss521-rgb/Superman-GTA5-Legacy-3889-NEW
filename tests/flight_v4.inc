@@ -115,9 +115,43 @@
     for(int i=0;i<300;i++)step();
     held['X']=true;step();held['X']=false;step();
     assert(!flight.fast&&flight.current==S::Boost&&plays==boostPlays);
-    assert(fabs(commandedVelocity.length()*3.6f-396.f)<.1f);
-    assert(simLimit>396/3.6f&&fabs(frame.speedKmh-396)<.1f);
-    fixedCap=524/3.6f;step();step();assert(fabs(frame.speedKmh-396)<.1f);fixedCap=0;
+    assert(fabs(commandedVelocity.length()*3.6f-800.f)<.1f);
+    assert(simLimit>800/3.6f&&fabs(frame.speedKmh-800)<.1f);
+    fixedCap=524/3.6f;step();step();assert(fabs(frame.speedKmh-524)<.1f);fixedCap=0;
+    auto cappedTravel=[&](float kmh){
+        fixedCap=524/3.6f;movingSim=true;
+        int anim=plays;
+        for(int fps:rates){
+            int ms=(1000+fps/2)/fps;
+            for(int i=0;i<fps;i++)step(ms);
+            int before=corrections;
+            V start=simPos;
+            for(int i=0;i<fps;i++)step(ms);
+            float actual=(simPos-start).length()*3600/(ms*fps);
+            assert(corrections>before&&fabs(actual-kmh)<2&&fabs(frame.speedKmh-kmh)<2);
+            assert(plays==anim);
+            if(flight.air){
+                int pause=corrections;
+                interrupted=true;step(ms);interrupted=false;
+                assert(corrections==pause&&!flight.motion.tracking&&plays==anim);
+                for(int i=0;i<fps/3;i++)step(ms);
+                assert(corrections>pause&&plays==anim);
+            }
+            ::blocked=true;before=corrections;
+            for(int i=0;i<fps/3;i++)step(ms);
+            assert(corrections==before);::blocked=false;
+        }
+        cfg.Flight.SpeedAssist=false;
+        int before=corrections;
+        for(int i=0;i<30;i++)step();
+        assert(corrections==before&&fabs(frame.speedKmh-524)<.1f);
+        cfg.Flight.SpeedAssist=true;
+        fixedCap=0;
+        for(int i=0;i<40;i++)step();
+        assert(corrections==before&&plays==anim);
+        movingSim=false;simPos={};step();
+    };
+    cappedTravel(800);
     turns("Flying_Turn_Back","Flying_Turn_Forward","Flying_Accelerate");
     held[160]=false;step(40);held[160]=true;check("Flying_Accelerate",70);
     held['W']=false;check("Flying_Backward",30);assert(!powered(flight.current));
@@ -146,6 +180,8 @@
     fixedCap=524/3.6f;step();step();
     assert(flight.fast&&fabs(frame.speedKmh-524)<.1f&&commandedVelocity.length()>499);
     fixedCap=0;
+    cappedTravel(1800);
+    puts("PASS capped physics: measured boost and superboost travel, stable clips, obstacle and assist off");
     held['W']=false;held['S']=true;check("Flying_Backward_Super");held['S']=held[160]=false;
     step(1000);check("Levitate_Idle");fastV4();
     altitude=500;cameraPitch=-30;cameraYaw=45;
@@ -185,6 +221,24 @@
     for(int i=0;i<64;i++)step();
     assert(fabs(runHeading-45)<.01f&&commandedVelocity.y>23);
     held['W']=held['D']=held[160]=false;cameraPitch=cameraYaw=0;step();
+    held['W']=true;press(160);step(260);held[160]=true;step();
+    assert(flight.sprinting&&!flight.sonicRun);
+    held[160]=false;held['W']=false;step();
+    held['W']=true;press(160);held['W']=false;step();
+    held['W']=held[160]=true;step();assert(!flight.sonicRun);
+    held[160]=false;step(45);held[160]=true;step();
+    assert(flight.sonicRun&&!flight.air);
+    for(int i=0;i<100;i++)step();
+    assert(fabs(commandedVelocity.length()-400)<.1f);
+    cappedTravel(1440);
+    fixedCap=524/3.6f;movingSim=true;surfaceStatus=1;
+    int beforeEdge=corrections;
+    for(int i=0;i<40;i++)step();
+    assert(corrections==beforeEdge);
+    surfaceStatus=2;fixedCap=0;movingSim=false;simPos={};
+    held[160]=false;step();assert(!flight.sonicRun&&!flight.sprinting&&simLimit==150.f);
+    held['W']=false;step();
+    puts("PASS sonic run: double Shift, W continuity, timeout, measured 1440 km/h, missing support, release");
     puts("PASS rapid W turns, directional sprint, Ctrl trajectory, soft and hard knee landings");
     puts("PASS W cruise, Shift release with/without W, double Shift, camera steering and uninterrupted wall contact");
     puts("PASS 23 V4 clips, six reversals, legacy jump, dive and knee recovery");

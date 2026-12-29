@@ -57,20 +57,20 @@ void diagnostics(){
 }
 void speedometer(){
     const auto& meter=cfg.Speedometer;
-    if(!meter.Enabled||!flight.air||flight.landed)return;
+    if(!meter.Enabled||(!flight.sprinting&&(!flight.air||flight.landed)))return;
     float scale=clamp(meter.Scale,.6f,1.6f);
     float unit=scale*1.77778f/clamp(real(GET_ASPECT_RATIO,0),1.25f,4);
     float w=.118f*unit,h=.064f*scale;
     float x=clamp(meter.X,.025f+w*.5f,.975f-w*.5f);
     float y=clamp(meter.Y,.025f+h*.5f,.975f-h*.5f);
-    float top=cfg.SuperBoost.SpeedKmh;
+    float top=flight.sprinting?cfg.SuperSpeed.SonicRunKmh:cfg.SuperBoost.SpeedKmh;
     if(top<=0)top=cfg.Flight.SupersonicSpeed*clamp(cfg.SuperBoost.SpeedScale,.1f,5)*flight.speedScale()*3.6f;
     float fill=clamp(frame.speedKmh/clamp(top,1,3600),0,1);
     float left=x-w*.43f,barY=y+h*.34f;
-    bool boost=powered(flight.current);
+    bool boost=powered(flight.current)||flight.sonicRun;
     int red=boost?255:74,green=flight.fast?81:boost?185:202,blue=boost?62:255;
     rect(x,y-.046f*scale,w,.028f*scale,9,16,26,210);
-    label(boost?(flight.fast?"BW31  SUPERBOOST":"BW31  BOOST"):"BW31  FLIGHT",left,y-.062f*scale,.30f*scale);
+    label(flight.sprinting?(flight.sonicRun?"BW32  SONIC RUN":"BW32  RUN"):boost?(flight.fast?"BW32  SUPERBOOST":"BW32  BOOST"):"BW32  FLIGHT",left,y-.062f*scale,.30f*scale);
     rect(x,y,w,h,9,16,26,186);
     rect(x,barY,w*.86f,.004f*scale,70,83,98,220);
     if(fill>0)rect(left+w*.43f*fill,barY,w*.86f*fill,.004f*scale,red,green,blue);

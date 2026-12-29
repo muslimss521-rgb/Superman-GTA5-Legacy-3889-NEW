@@ -104,7 +104,7 @@ struct BodyImpacts {
         }
     }
     void tick(){
-        if(Fx::events.running)sweep(Fx::events.along*(cfg.SuperSpeed.SpeedBoost*rate()));
+        if(Fx::events.running)sweep(Fx::events.along*((flight.sonicRun?flight.runSpeed:cfg.SuperSpeed.SpeedBoost)*rate()));
         else if(flight.air&&!flight.landed)sweep(flight.velocity*rate());
         else if(!flight.air&&frame.height<1.4f&&!flight.charging&&!landingState(flight.current)&&
                 (input.x||input.y)&&!call(IS_PED_IN_ANY_VEHICLE,frame.hero,0)){
