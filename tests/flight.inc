@@ -160,9 +160,9 @@
     for(int i=0;i<60&&flight.air;i++)step(100);
     assert(!flight.air&&gravity);
     loadedDict=true;step();takeoff();
-    model++;step();assert(!enabled&&gravity);press(121);
-    takeoff();dead=true;step();assert(!enabled&&gravity);dead=false;step();press(121);
-    takeoff();player=2;step();assert(!enabled&&gravity);player=1;step();press(121);
+    model++;step();assert(!enabled&&gravity&&!Fx::fx.sampled&&!Fx::fx.sonic.live());press(121);
+    takeoff();dead=true;step();assert(!enabled&&gravity&&!Fx::fx.sampled&&!Fx::fx.sonic.live());dead=false;step();press(121);
+    takeoff();player=2;step();assert(!enabled&&gravity&&!Fx::fx.sampled&&!Fx::fx.sonic.live());player=1;step();press(121);
     puts("PASS interruption debounce, phase recovery, stalled playback, freefall, retry limit, unloaded dictionary, death, respawn, ped/model replacement");
     takeoff();
     missingClip=true;held['D']=true;step(150);step();

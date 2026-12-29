@@ -1,22 +1,25 @@
 #pragma once
 namespace BW::Fx {
-constexpr Word materialResult=0x65287525D951F6BEULL, waterHeight=0x8EE6B53CE13A9794ULL;
-struct Surface {
-    V at,normal;
-    unsigned material;
-    bool valid,water;
-    bool match(Text name)const{return material&&material==unsigned(call(GET_HASH_KEY,name));}
-};
-Surface below(V pos,float range){
-    int ticket=call(PROBE,pos,pos-up*range,19,frame.hero,7),hit=0,object=0;
-    Slots p{},n{};unsigned mat=0;
-    int result=call(materialResult,ticket,&hit,&p,&n,&mat,&object);
-    bool solid=result==2&&hit&&n.z>.45f;
+Surface visible(Surface s,V pos,float range){
     float z=0;
-    if(call(waterHeight,pos,&z)&&pos.z>=z&&pos.z-z<=range&&(!solid||z>p.z))
-        return {{pos.x,pos.y,z+.035f},up,0,true,true};
-    if(!solid)return {};
-    return {p.xyz()+n.xyz()*.025f,n.xyz(),mat,true,false};
+    if(call(waterHeight,pos,&z)&&pos.z>=z&&pos.z-z<=range&&(!s.valid||z>s.at.z))
+        return {{pos.x,pos.y,z+.025f},up,0,0,true,true};
+    if(s.valid)s.at=s.at+s.normal*.017f;
+    return s;
+}
+Surface below(V pos,float range){return visible(solidBelow(pos,range),pos,range);}
+enum class Kind {Unknown,Road,Soil,Grass,Metal,Water};
+Kind kind(const Surface& s){
+    if(s.water)return Kind::Water;
+    if(s.object&&vehicle(s.object))return Kind::Metal;
+    if(s.match("tarmac")||s.match("tarmac_painted")||s.match("tarmac_pothole")||
+       s.match("concrete")||s.match("concrete_pothole")||s.match("paving_slab"))return Kind::Road;
+    if(s.match("grass")||s.match("grass_short")||s.match("grass_long"))return Kind::Grass;
+    if(s.match("sand_loose")||s.match("sand_compact")||s.match("sand_wet")||s.match("mud_soft")||
+       s.match("dirt_track")||s.match("soil")||s.match("gravel_small")||s.match("mud_hard"))return Kind::Soil;
+    if(s.match("metal_solid_small")||s.match("metal_solid_medium")||s.match("metal_solid_large")||
+       s.match("metal_hollow_medium")||s.match("metal_hollow_large"))return Kind::Metal;
+    return Kind::Unknown;
 }
 struct Pulse {
     Time start,duration;
@@ -24,41 +27,100 @@ struct Pulse {
     float size;
     void set(V p,V axis,float radius,Time ms){*this={now,ms,p,axis,radius};}
     bool live()const{return duration&&now-start<duration;}
-    float phase()const{return float(now-start)/duration;}
+    float phase()const{return duration?clamp(float(now-start)/duration,0,1):1;}
 };
+struct Budget {
+    Time stamps[96];
+    int first,count,used;
+    bool ready;
+    Timer preload;
+    void begin(){
+        used=0;
+        while(count&&now-stamps[first]>=1000){first=(first+1)%96;--count;}
+        ready=call(HAS_NAMED_PTFX_ASSET_LOADED,"core")!=0;
+        if(!ready&&preload.every(1000))call(REQUEST_NAMED_PTFX_ASSET,"core");
+    }
+    bool emit(Text name,V p,float scale,bool priority=false){
+        int cap=int(clamp(cfg.Effects.MaxParticleBurstsPerSecond,0,96));
+        if(!priority&&cap>=4)cap-=2;
+        if(!ready||scale<.025f||count>=cap||used>=clamp(cfg.Effects.MaxParticleBurstsPerFrame,0,12))return false;
+        stamps[(first+count)%96]=now;++count;++used;
+        spark("core",name,p,clamp(scale,.025f,3));return true;
+    }
+};
+struct Spread {
+    Pulse pulse;
+    Kind type;
+    float power;
+    V drift;
+    int bits,clouds;
+};
+struct Path {
+    V p[8];int count;
+    void add(V point){
+        if(count&& (point-p[0]).length()<.025f)return;
+        if(count<8)++count;
+        for(int i=count-1;i>0;--i)p[i]=p[i-1];
+        p[0]=point;
+    }
+    void draw(float length,float alpha,V drift={} )const{
+        float left=length;
+        for(int i=1;i<count&&left>.01f;i++){
+            V step=p[i]-p[i-1];float size=step.length();
+            if(size<.001f)continue;
+            V a=p[i-1]+drift;
+            line(a,a+step*clamp(left/size,0,1),211,222,228,int(alpha*left/length));
+            left-=size;
+        }
+    }
+};
+struct Segment {V a,b;};
 struct Runtime {
-    Pulse launch,slam,cracks,sonic,ripple,prints[6];
-    Timer wash,step,shock,preload;
-    int foot,wind;
-    bool wasSuper;
+    Budget budget;
+    Spread launch,slam;
+    Pulse cracks,sonic,ripple,brake,prints[6];
+    Segment pattern[36];int segments,ray;
+    Timer wash,step,pass,volumeTick;
+    int foot,wind,volume;
+    float gain,compression,azimuth,speed,bend,tail;
+    V axis,side,lastPos;
+    Time sample;
+    Path trails[4],outside;
+    bool sampled,wasSuper,wasPowered,braking;
+    unsigned fronts,stops,landings[4];
 } fx;
 V radial(V axis,float a){
     V x=cross(axis,fabs(axis.z)>.95f?V{0,1,0}:up).normal();
     return x*cosine(a)+cross(axis,x)*sine(a);
 }
-void ring(V p,V axis,float radius,int opacity){
-    V last=p+radial(axis,0)*radius;
-    for(int i=1;i<=24;i++){
-        V next=p+radial(axis,i*15*rad)*radius;
-        line(last,next,200,231,255,opacity);last=next;
-    }
+void arc(V p,V axis,float radius,int opacity){
+    for(int i=0;i<24;i++)if(i%6!=0)
+        line(p+radial(axis,i*15*rad)*radius,p+radial(axis,(i+1)*15*rad)*radius,200,222,231,opacity);
 }
-void wavefront(const Pulse& event){
-    if(!event.live())return;
-    float t=event.phase();
-    ring(event.origin,event.normal,event.size*t*(2-t),int(175*(1-t)));
-}
-void dust(const Surface& s,float scale){
-    spark("core",s.water?"water_splash_ped_wade":"ent_dst_dust",s.at,scale);
+bool dust(Kind k,V p,float scale,bool priority=false){
+    Text name="ent_dst_dust";
+    if(k==Kind::Water)name="water_splash_ped_wade";
+    if(k==Kind::Grass)name="ent_amb_wind_grass_dir";
+    if(k==Kind::Metal||k==Kind::Unknown)scale*=.23f;
+    if(k==Kind::Soil)scale*=1.24f;
+    return fx.budget.emit(name,p,scale,priority);
 }
 void wind(int mode){
-    if(fx.wind==mode)return;
     fx.wind=mode;
-    if(!cfg.Sound.Enabled||!flight.air)return;
-    float gain=mode?clamp(cfg.Effects.WindGain,1,4)*(mode==2?1.2f:1.f):1;
-    int volume=int(clamp(cfg.Sound.MasterVolume*cfg.Sound.FlightVolume*gain,0,1)*1000);
+    if(!flight.air){fx.gain=0;fx.volume=0;fx.volumeTick={};return;}
+    if(!cfg.Sound.Enabled)return;
+    float target=mode?clamp(cfg.Effects.WindGain,1,4)*(mode==2?1.2f:1.f):1;
+    fx.gain+=(target-fx.gain)*filterGain(17);
+    int volume=int(clamp(cfg.Sound.MasterVolume*cfg.Sound.FlightVolume*fx.gain,0,1)*1000+.5f);
+    if(fx.volume==volume||!fx.volumeTick.every(32))return;
+    fx.volume=volume;
     sprintf(command,"setaudio bw1 volume to %d",volume);
     mciSendStringA(command,nullptr,0,nullptr);
 }
-void reset(){wind(0);fx={};events={};}
+void reset(){
+    if(flight.air&&cfg.Sound.Enabled&&fx.volume){
+        mciSendStringA("setaudio bw1 volume to 0",nullptr,0,nullptr);
+    }
+    fx={};events={};
+}
 }

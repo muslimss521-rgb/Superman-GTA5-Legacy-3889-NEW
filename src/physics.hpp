@@ -156,13 +156,9 @@ struct LandingController {
     float distance,approach;
     bool valid;
     Timer probe;
-    bool surface(V end,float& gap){
-        int hit=0,entity=0;Slots p{},n{};
-        int ticket=call(PROBE,frame.pos,end,19,frame.hero,7);
-        if(call(_GET_RAYCAST_RESULT,ticket,&hit,&p,&n,&entity)!=2||!hit)return false;
-        gap=frame.pos.z-p.z;
-        return n.z>=cfg.Landing.MinGroundNormal&&gap>=0;
-    }
+    Fx::Surface support;
+    V incoming;
+    bool contact()const{return valid&&distance-cfg.Landing.ContactHeight<=.030001f;}
     void scan(V v,bool lower){
         auto& l=cfg.Landing;
         float horizon=clamp(l.PredictionSeconds,dt,.6f);
@@ -170,7 +166,9 @@ struct LandingController {
         if(!lower&&descent<l.MinimumDescent&&v.length()<20&&!probe.every(100))return;
         float depth=clamp(l.ProbeDepth+descent*horizon,5,500);
         distance=frame.height;
-        valid=surface(frame.pos-up*depth,distance);
+        support=Fx::solidBelow(frame.pos,depth);
+        valid=support.valid;
+        if(valid)distance=frame.pos.z-support.at.z;
         // Only a floor directly below the ped can confirm touchdown.
         if(!valid)distance=frame.height;
     }

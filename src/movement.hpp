@@ -76,7 +76,8 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         call(SET_RUN_SPRINT_MULTIPLIER_FOR_PLAYER,frame.player,1.f);
         call(SET_ENTITY_HAS_GRAVITY,frame.hero,0);
         velocity=up*(cfg.Flight.VerticalSpeed*speedScale());grace.set(cfg.Flight.TakeoffGraceMs);
-        sound("takeoff");audio(1,"flight_loop",cfg.Sound.FlightVolume);
+        if(cfg.Effects.TakeoffSound)sound("takeoff");
+        audio(1,"flight_loop",0.f);
     }
     void touch(float speed,bool super=false){
         auto& l=cfg.Landing;
@@ -84,9 +85,12 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         if(super)request(S::LandingSuperBoost,"superboost_to_land");
         else one(hard?S::LandingHard:S::LandingSoft,cfg.Animations.Landing);
         if(!landingState(current)||current==S::LandingPrepare)return;
-        if(air){Fx::events.impact=true;Fx::events.speed=speed;}
+        if(air){
+            Fx::events.contact={hard?Fx::Landing::Hard:Fx::Landing::Normal,ground.support,speed,ground.incoming};
+        }
         landed=true;fall=0;sonic(false);velocity={};move(frame.hero,{});
-        if(hard&&landing.every(650)){
+        if(hard&&(air||!landing.busy())){
+            landing.set(650);
             wave(frame.pos,l.ShockRadius,l.ShockForce,l.ShockLift);
             sound("landing_shockwave");
         }
@@ -234,18 +238,19 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         int h=frame.hero;
         if(current!=S::SoftDescent){
             if(!request(S::SoftDescent,cfg.Flight.HoverAnim,true))return;
-            velocity={};holding=false;
+            velocity={};holding=false;ground.incoming={};
         }
         ground.scan(velocity,true);
-        if(ground.valid&&ground.distance<=cfg.Landing.ContactHeight+.03f){
+        if(ground.contact()){
             // Relinquish flight physics immediately, even if the ground clip is unavailable.
-            Fx::events.soft=true;
+            Fx::events.contact={Fx::Landing::Soft,ground.support,clamp(-ground.incoming.z,0,10000),ground.incoming};
             move(h,{});landed=true;
             if(!one(S::SoftTouchdown,cfg.Animations.Landing))request(S::Disabled);
             restore();
             return;
         }
-        velocity=ground.landingStep(up*(-ground.softSpeed(-velocity.z)));
+        ground.incoming=up*(-ground.softSpeed(-velocity.z));
+        velocity=ground.landingStep(ground.incoming);
         move(h,velocity);rotation.update(current,0,0);
     }
     void tick(){
@@ -292,22 +297,21 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
             if(current!=S::LandingPrepare){
                 float speed=velocity.length();
                 ground.approach=speed>.5f?speed:clamp(cfg.Landing.ApproachSpeed,1,100);
-                if(ground.valid&&ground.distance<=cfg.Landing.ContactHeight+.03f){
-                    float angle=0;
-                    touch(-ground.approachVelocity(angle).z*rate(),fast);return;
+                if(ground.contact()){
+                    ground.incoming=velocity*rate();
+                    touch(clamp(-ground.incoming.z,0,10000),fast);return;
                 }
                 Text pose=fast?"superboost_dive":powered(current)?"boost_dive":
                           hovering(current)?"hover_down":"flight_dive";
                 if(!request(S::LandingPrepare,pose,true))return;
                 holding=false;
             }
-            float angle=0;
-            velocity=ground.approachVelocity(angle);
-            float gap=ground.distance-cfg.Landing.ContactHeight;
-            if(ground.valid&&gap<=.03f){
-                touch(-velocity.z*rate(),fast);return;
+            if(ground.contact()){
+                touch(clamp(-ground.incoming.z,0,10000),fast);return;
             }
-            velocity=ground.landingStep(velocity*rate())*(1.f/rate());
+            float angle=0;
+            ground.incoming=ground.approachVelocity(angle)*rate();
+            velocity=ground.landingStep(ground.incoming)*(1.f/rate());
             move(h,velocity*rate());
             rotation.update(current,0,angle);
             return;

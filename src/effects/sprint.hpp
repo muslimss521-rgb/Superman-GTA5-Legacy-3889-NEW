@@ -10,7 +10,7 @@ void sprint(){
             V foot=vector(GET_PED_BONE_COORDS,frame.hero,(fx.foot%2)?52301:14201,0.f,0.f,0.f);
             Surface s=below(foot+up*.45f,1.2f);
             if(s.valid){
-                spark("core",s.water?"ped_foot_water":"ped_foot_dusty",s.at,.75f);
+                fx.budget.emit(s.water?"ped_foot_water":"ped_foot_dusty",s.at,.75f);
                 V along=(events.along-s.normal*events.along.dot(s.normal)).normal();
                 if(!s.water)fx.prints[fx.foot].set(s.at,along,.12f,630);
             }

@@ -1,13 +1,25 @@
 #pragma once
 namespace BW::Fx {
-void flow(V axis,float speed){
-    float angle=float(now%2000)*.003141593f;
-    for(int i=0;i<5;i++){
-        V r=radial(axis,angle+i*72*rad);
-        V p=frame.pos+r*.43f+axis*.25f;
-        V mid=p+r*.13f-axis*.7f;
-        line(p,mid,222,239,255,75);
-        line(mid,mid-axis*clamp(speed*.035f,.5f,4),205,230,255,42);
+V lateral(V axis){
+    V side=cross(axis,up);
+    if(side.length()<.15f){
+        side=fx.side-axis*fx.side.dot(axis);
+        if(side.length()<.1f)side=cross(axis,V{0,1,0});
+    }
+    side=side.normal();
+    if(side.dot(fx.side)<0)side=side*(-1);
+    return side;
+}
+void flow(V axis,V side,float speed){
+    float opacity=clamp((speed-4)/35,0,1);
+    if(opacity<=0)return;
+    V vertical=cross(side,axis);
+    float length=clamp(speed*.025f,.4f,2);
+    for(int i=-1;i<=1;i+=2){
+        V p=frame.pos+side*(i*.29f)+vertical*.34f;
+        V mid=p+side*(i*.095f)-axis*(length*.35f);
+        line(p,mid,222,228,231,int(56*opacity));
+        line(mid,p-axis*length,205,216,221,int(27*opacity));
     }
 }
 }

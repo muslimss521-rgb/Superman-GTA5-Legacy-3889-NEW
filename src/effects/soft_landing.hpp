@@ -1,8 +1,17 @@
 #pragma once
 namespace BW::Fx {
-void softLanding(){
-    if(!events.soft)return;
-    Surface s=below(frame.pos,3);
-    if(s.valid)dust(s,.32f);
+void touchdown(){
+    const auto& c=events.contact;
+    if(c.kind==Landing::None||!c.support.valid)return;
+    ++fx.landings[int(c.kind)];
+    Surface s=visible(c.support,frame.pos,cfg.Landing.ContactHeight+.12f);
+    if(c.kind==Landing::Hard){
+        if(cfg.Effects.HardLanding)hardLanding(s,c);
+        return;
+    }
+    bool soft=c.kind==Landing::Soft;
+    if(soft?!cfg.Effects.SoftLanding:!cfg.Effects.HardLanding)return;
+    V p=s.at+radial(s.normal,0)*.12f;
+    dust(kind(s),p,soft?clamp(cfg.Effects.SoftDustScale,0,.35f):.43f,true);
 }
 }

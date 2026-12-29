@@ -1,10 +1,31 @@
 #pragma once
 namespace BW::Fx {
-// One frame of notifications from the movement controller. Never infer a
-// touchdown from proximity to the ground or from an interrupted animation.
-struct Events {
-    bool launch,impact,soft,running;
+constexpr Word materialResult=0x65287525D951F6BEULL,waterHeight=0x8EE6B53CE13A9794ULL;
+struct Surface {
+    V at,normal;
+    unsigned material;
+    int object;
+    bool valid,water;
+    bool match(Text name)const{return material&&material==unsigned(call(GET_HASH_KEY,name));}
+};
+// Always read the synchronous ticket once. Only the visual pass considers water.
+Surface solidBelow(V pos,float range){
+    int ticket=call(PROBE,pos,pos-up*range,19,frame.hero,7),hit=0,object=0;
+    alignas(8) Slots p{},n{};unsigned mat=0;
+    if(call(materialResult,ticket,&hit,&p,&n,&mat,&object)!=2||!hit||
+       n.z<cfg.Landing.MinGroundNormal||p.z>pos.z||pos.z-p.z>range+.001f)return {};
+    return {p.xyz(),n.xyz().normal(),mat,object,true,false};
+}
+enum class Landing {None,Soft,Normal,Hard};
+struct ContactEvent {
+    Landing kind;
+    Surface support;
     float speed;
+    V incoming;
+};
+struct Events {
+    bool launch,running;
     V along;
+    ContactEvent contact;
 } events;
 }

@@ -2,13 +2,14 @@
 #include "../src/BlackWhite.cpp"
 #include <cassert>
 using namespace BW;
+int landingSounds,vehicleWaves;
 bool held[256];
 extern "C" {
 unsigned GetCurrentProcessId(){return 100;}
 void* GetForegroundWindow(){return nullptr;}
 unsigned GetWindowThreadProcessId(void*,unsigned* n){*n=100;return 0;}
 short GetAsyncKeyState(int k){return held[k]?-32768:0;}
-unsigned mciSendStringA(Text,char*,unsigned,void*){return 0;}
+unsigned mciSendStringA(Text cmd,char*,unsigned,void*){if(strstr(cmd,"landing_shockwave.wav"))++landingSounds;return 0;}
 }
 namespace BW {
 Word code,args[40],response[4];
@@ -22,7 +23,9 @@ char lastText[128],speedText[128];int meters;V measured;
 V commandedVelocity;float runHeading;
 float altitude=15,carBody=1000,carEngine=1000;
 int particles,triangles;
-bool fxWater,fxGrass;
+bool fxWater,fxGrass,assets=true;
+int surfaceStatus=2,supportObject=0;
+V rayStart;float waterLevel=-.5f;
 char lastParticle[90];
 int shakes;bool simulateDamage,collided;
 bool hitWorld=true,weaponReady=true;
@@ -61,12 +64,15 @@ Word* finish(){
     case Fx::materialResult:
         assert(argc==6);
         *reinterpret_cast<int*>(args[1])=1;
-        reinterpret_cast<Slots*>(args[2])->z=-1;
-        reinterpret_cast<Slots*>(args[3])->z=1;
+        reinterpret_cast<Slots*>(args[2])->x=rayStart.x;
+        reinterpret_cast<Slots*>(args[2])->y=rayStart.y;
+        reinterpret_cast<Slots*>(args[2])->z=-altitude;
+        reinterpret_cast<Slots*>(args[3])->z=surfaceNormal;
+        *reinterpret_cast<int*>(args[5])=supportObject;
         *reinterpret_cast<unsigned*>(args[4])=1001;
-        response[0]=2;break;
+        response[0]=surfaceStatus;break;
     case Fx::waterHeight:
-        if(fxWater){*reinterpret_cast<float*>(args[3])=-.5f;response[0]=1;}
+        if(fxWater){*reinterpret_cast<float*>(args[3])=waterLevel;response[0]=1;}
         break;
     case START_PARTICLE_FX_NON_LOOPED_AT_COORD:
         ++particles;save(lastParticle,Text(args[0]));
@@ -130,6 +136,7 @@ Word* finish(){
     case SET_PLAYER_INVINCIBLE:invincible=int(args[1]);break;
     case SET_ENTITY_HEADING:if(args[0]==Word(player))runHeading=value(args[1]);break;
     case SET_ENTITY_VELOCITY:
+        if(args[0]==22)++vehicleWaves;
         if(args[0]==12)pedVelocity={value(args[1]),value(args[2]),value(args[3])};
         if(args[0]==Word(player))commandedVelocity={value(args[1]),value(args[2]),value(args[3])};
         break;
@@ -150,8 +157,8 @@ Word* finish(){
     case CREATE_CAM:response[0]=27;break;
     case PLAYER_PED_ID:response[0]=player;break;
     case KEYBOARD:
-    case DOES_ENTITY_EXIST:case HAS_ENTITY_CLEAR_LOS_TO_ENTITY:case CAN_PED_RAGDOLL:
-    case HAS_NAMED_PTFX_ASSET_LOADED:response[0]=1;break;
+    case DOES_ENTITY_EXIST:case HAS_ENTITY_CLEAR_LOS_TO_ENTITY:case CAN_PED_RAGDOLL:response[0]=1;break;
+    case HAS_NAMED_PTFX_ASSET_LOADED:response[0]=assets;break;
     case GET_ANIM_DURATION:
         fp((is(Text(args[0]),originalDict)||is(Text(args[0]),v4Dict))?(missingClip?0.f:clipMs(Text(args[1]))*.001f):1.f);break;
     case DOES_ANIM_DICT_EXIST:response[0]=v4Ready;break;
@@ -162,7 +169,7 @@ Word* finish(){
         if(args[6]==BodyImpacts::mask){
             response[0]=201;probeDistance=value(args[4])-value(args[1]);break;
         }
-        if(args[6]==19){response[0]=199;break;}++probes;assert(argc==9);response[0]=99;break;
+        if(args[6]==19){rayStart={value(args[0]),value(args[1]),value(args[2])};response[0]=199;break;}++probes;assert(argc==9);response[0]=99;break;
     case _GET_RAYCAST_RESULT:
         if(args[0]==201){
             *reinterpret_cast<int*>(args[1])=1;
@@ -231,7 +238,7 @@ int main(){
     assert(configure("BlackWhite-Reference.ini")&&!settings.hidden);
     assert(cfg.Speedometer.Enabled&&cfg.Effects.Hover&&cfg.Effects.CrackMs==4500);
     assert(!configure("README.md")&&!settings.hidden);
-    save(path,"BlackWhite.ini");assert(configure(path));assert(count==613);
+    save(path,"BlackWhite.ini");assert(configure(path));assert(count==629);
     assert(settings.hidden&&settings.unlimited&&settings.interval==100);
     assert(is(cfg.Reticle.Style,"shield")&&cfg.Overheat.LaserMaxMs==5000&&cfg.Overheat.LaserCooldownMs==4000);
     press(121);assert(enabled&&invincible);
@@ -326,10 +333,11 @@ int main(){
     assert(vision.active);step(10);assert(!vision.active);
     step(3999);assert(!vision.active);step(1);assert(vision.active);
     held['R']=false;step();
-    puts("PASS 613 options, heat carryover, 5 s limit, 4 s cooldown");
+    puts("PASS 629 options, heat carryover, 5 s limit, 4 s cooldown");
     held[32]=true;step();assert(is(lastAnim,"charge"));held[32]=false;step(249);
     assert(!flight.air&&is(lastAnim,"launch"));step(700);
     #include "flight.inc"
+    #include "landing_fx.inc"
     #include "flight_v4.inc"
     press('F');assert(carry.id==22);press('F');step(520);assert(!carry.id);
     press('N');press('P');press('Y');assert(senses.xray&&senses.hearing&&slow);

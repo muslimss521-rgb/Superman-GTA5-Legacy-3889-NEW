@@ -935,6 +935,22 @@ struct EffectsOptions {
     float HoverRange;
     float WindGain;
     int CrackMs;
+    bool Brake;
+    bool LowPass;
+    bool TakeoffSound;
+    float LandingFullSpeed;
+    float LandingVisualMaxRadius;
+    int LandingFrontMs;
+    int LandingDustTailMs;
+    float SoftDustScale;
+    float HardDustScale;
+    int SuperBoostConeMs;
+    float BoostTrailMax;
+    float SuperBoostTrailMax;
+    int BrakeFadeMs;
+    int MaxParticleBurstsPerFrame;
+    int MaxParticleBurstsPerSecond;
+    bool DebugFx;
     void load(const char* s){
         optional(s,"Takeoff",Takeoff,true);
         optional(s,"Hover",Hover,true);
@@ -949,6 +965,22 @@ struct EffectsOptions {
         optional(s,"HoverRange",HoverRange,5.0f);
         optional(s,"WindGain",WindGain,1.6f);
         optional(s,"CrackMs",CrackMs,4500);
+        optional(s,"Brake",Brake,true);
+        optional(s,"LowPass",LowPass,true);
+        optional(s,"TakeoffSound",TakeoffSound,false);
+        optional(s,"LandingFullSpeed",LandingFullSpeed,90.0f);
+        optional(s,"LandingVisualMaxRadius",LandingVisualMaxRadius,14.0f);
+        optional(s,"LandingFrontMs",LandingFrontMs,480);
+        optional(s,"LandingDustTailMs",LandingDustTailMs,1100);
+        optional(s,"SoftDustScale",SoftDustScale,0.28f);
+        optional(s,"HardDustScale",HardDustScale,1.5f);
+        optional(s,"SuperBoostConeMs",SuperBoostConeMs,320);
+        optional(s,"BoostTrailMax",BoostTrailMax,5.0f);
+        optional(s,"SuperBoostTrailMax",SuperBoostTrailMax,10.0f);
+        optional(s,"BrakeFadeMs",BrakeFadeMs,220);
+        optional(s,"MaxParticleBurstsPerFrame",MaxParticleBurstsPerFrame,4);
+        optional(s,"MaxParticleBurstsPerSecond",MaxParticleBurstsPerSecond,36);
+        optional(s,"DebugFx",DebugFx,false);
     }
 };
 struct SpeedometerOptions {

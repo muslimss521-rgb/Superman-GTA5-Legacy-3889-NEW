@@ -6,6 +6,7 @@
 #include "boost.hpp"
 #include "superboost.hpp"
 #include "turns.hpp"
+#include "brake.hpp"
 #include "hard_landing.hpp"
 #include "soft_landing.hpp"
 #include "sprint.hpp"
@@ -13,24 +14,53 @@
 namespace BW::Fx {
 void tick(){
     auto& e=cfg.Effects;
-    if(fx.preload.every(2000)&&!call(HAS_NAMED_PTFX_ASSET_LOADED,"core"))
-        call(REQUEST_NAMED_PTFX_ASSET,"core");
-    if(e.Takeoff)takeoff();
-    if(e.Hover)hover();
-    if(e.HardLanding)hardLanding();
-    if(e.SoftLanding)softLanding();
-    if(e.Sprint)sprint();
     State state=flight.current;
-    float speed=flight.velocity.length();
-    bool flying=flight.air&&speed>1&&(hovering(state)||cruising(state)||powered(state));
-    V axis=flight.velocity.normal();
-    bool fast=flying&&powered(state);
-    bool sonic=fast&&supersonic(state)&&e.SuperBoost;
-    if(flying&&e.Flight&&(cruising(state)||state==State::HoverForward))flow(axis,speed);
-    if(flying&&e.Turns)turns(axis,speed);
-    if(fast&&e.Boost)boost(axis,speed);
-    wind(sonic?2:fast&&e.Boost?1:0);
-    if(e.SuperBoost)superboost(sonic,axis);
+    float speed=frame.actual.length();
+    V axis=speed>1?frame.actual.normal():V{};
+    bool air=flight.air&&!flight.landed;
+    bool moving=air&&(hovering(state)||cruising(state)||powered(state));
+    bool fast=moving&&powered(state),sonic=fast&&supersonic(state);
+    bool stopping=state==State::BoostExit||state==State::Brake||state==State::AirStop;
+    bool jump=fx.sampled&&(now-fx.sample>180||(frame.pos-fx.lastPos).length()>5+2*dt*(speed+fx.speed));
+    if(jump||events.launch||!air){
+        fx.axis={};fx.side={};fx.bend=fx.speed=fx.compression=0;
+        fx.outside={};fx.brake={};fx.wasPowered=false;
+        for(auto& path:fx.trails)path={};
+        if(jump){fx.sonic={};fx.pass.set(100);}
+    }
+    fx.budget.begin();
+    touchdown();
+    if(e.Takeoff)takeoff();
+    if(e.HardLanding){aftermath();fractures();}
+    if(fx.ripple.live()){
+        float t=fx.ripple.phase();
+        arc(fx.ripple.origin,up,fx.ripple.size*t,int(65*(1-t)));
+    }
+    if(e.Sprint)sprint();
+    if(moving&&!jump&&!fx.launch.pulse.live()){
+        if(e.LowPass&&V{frame.actual.x,frame.actual.y,0}.length()>=12)lowPass(frame.actual);
+        else if(e.Hover&&hovering(state))hover();
+    }
+    fx.compression+=((fast?1.f:0.f)-fx.compression)*filterGain(17);
+    if(e.Brake)brake(air&&(moving||stopping),fast,stopping,speed);
+    else if(!fast)for(auto& path:fx.trails)path={};
+    if(moving&&speed>1){
+        V side=lateral(axis);
+        if(e.Flight&&!fast)flow(axis,side,speed);
+        if(e.Turns)turns(axis,side,speed);
+        if(fast&&e.Boost)boost(axis,speed,sonic);
+        fx.side=side;
+    }else{fx.bend=0;fx.outside={};}
+    if(e.SuperBoost)superboost(sonic,axis,speed);
+    wind(sonic&&e.SuperBoost?2:fast&&e.Boost?1:0);
+    fx.wasPowered=fast;fx.axis=axis;fx.speed=speed;
+    fx.lastPos=frame.pos;fx.sample=now;fx.sampled=true;
+    if(e.DebugFx){
+        char msg[160];
+        sprintf(msg,"FX %d/frame %d/s   Fronts %u   Brakes %u   X/Ctrl/Hard %u/%u/%u",
+            fx.budget.used,fx.budget.count,fx.fronts,fx.stops,fx.landings[1],fx.landings[2],fx.landings[3]);
+        label(msg,.025f,.045f,.32f);
+    }
     events={};
 }
 }

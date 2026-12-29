@@ -97,6 +97,7 @@ void updateMod(bool startup){
     }
     if(!focus){
         Fx::reset();
+        Fx::fx.wasSuper=flight.air&&supersonic(flight.current);
         vision.stop();powers.change(0);senses.close();senses.timeMode(false);
         if(flight.charging){flight.charging=false;flight.request(State::Grounded);}
         combat.cancel();

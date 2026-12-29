@@ -1,35 +1,90 @@
 #pragma once
 namespace BW::Fx {
+// Build one spoke at a time. Stop at the first missing or unsupported segment.
 void fractures(){
     auto& c=fx.cracks;
     if(!c.live())return;
-    int alpha=int(215*clamp((1-c.phase())*4,0,1));
-    for(int i=0;i<7;i++){
-        V dir=radial(c.normal,i*.898f),side=cross(c.normal,dir);
+    if(fx.ray<6){
+        int i=fx.ray++;
+        V dir=radial(c.normal,i*1.0472f+.17f*sine(i)),side=cross(c.normal,dir);
         V p=c.origin;
-        for(int j=1;j<=5;j++){
-            V q=p+(dir*(.15f+.04f*sine(i+j))+side*(.08f*sine(13*i+4*j)))*c.size;
-            line(p,q,29,25,24,alpha);
-            if(j==3)line(q,q+(dir+side)*(.13f*c.size),40,36,32,alpha/2);
-            p=q;
-        }
-    }
-}
-void hardLanding(){
-    if(events.impact){
-        Surface s=below(frame.pos,3);
-        if(s.valid){
-            float power=clamp(events.speed/90,.5f,1.8f);
-            dust(s,1.5f*power);
-            fx.slam.set(s.at,s.normal,6*power,480);
-            if(!s.water){
-                bool road=s.match("tarmac")||s.match("tarmac_painted")||s.match("tarmac_pothole")||
-                          s.match("concrete")||s.match("concrete_pothole")||s.match("paving_slab");
-                spark("core",road?"ent_brk_concrete":"ent_dst_rocks_small",s.at,power);
-                if(road)fx.cracks.set(s.at,s.normal,2.4f*power,Time(clamp(cfg.Effects.CrackMs,0,15000)));
+        for(int j=1;j<=4;j++){
+            V q=p+(dir*(.18f+.036f*sine(i+j))+side*(.08f*sine(13*i+4*j)))*c.size;
+            Surface s=below(q+up*.16f,.34f);
+            if(!s.valid||s.object||kind(s)!=Kind::Road||s.normal.dot(c.normal)<.94f||
+               fabs(s.at.z-q.z)>.065f)break;
+            fx.pattern[fx.segments++]={p,s.at};
+            p=s.at;
+            if(j==2){
+                V tip=p+(dir+side)*(.10f*c.size);
+                Surface branch=below(tip+up*.16f,.34f);
+                if(branch.valid&&!branch.object&&kind(branch)==Kind::Road&&
+                   branch.normal.dot(c.normal)>.94f&&fabs(branch.at.z-tip.z)<.065f)
+                    fx.pattern[fx.segments++]={p,branch.at};
             }
         }
     }
-    fractures();wavefront(fx.slam);
+    int alpha=int(208*clamp((1-c.phase())*4,0,1));
+    for(int i=0;i<fx.segments;i++)line(fx.pattern[i].a,fx.pattern[i].b,29,25,24,alpha);
+}
+void hardLanding(const Surface& s,const ContactEvent& contact){
+    auto& e=cfg.Effects;
+    auto& a=fx.slam;
+    a={};a.type=kind(s);
+    float threshold=cfg.Landing.ShockwaveMinSpeed;
+    float u=clamp((contact.speed-threshold)/clamp(e.LandingFullSpeed-threshold,1,10000),0,1);
+    a.power=u*u*(3-2*u);
+    float radius=3+(clamp(e.LandingVisualMaxRadius,3,30)-3)*a.power;
+    V drift=contact.incoming-s.normal*contact.incoming.dot(s.normal);
+    a.drift=drift.normal()*clamp(drift.length()*.006f,0,.5f);
+    float scale=clamp(e.HardDustScale,0,3)*(.36f+.64f*a.power);
+    bool started=dust(a.type,s.at,scale,true);
+    if(started&&a.type!=Kind::Unknown&&a.type!=Kind::Metal&&!s.object){
+        a.pulse.set(s.at,s.normal,radius,Time(clamp(e.LandingDustTailMs,0,5000)));
+        if(s.water)fx.ripple.set(s.at,up,radius,580);
+    }
+    if(a.type==Kind::Road&&!s.object){
+        fx.ray=fx.segments=0;
+        fx.cracks.set(s.at,s.normal,1.3f+2.6f*a.power,Time(clamp(e.CrackMs,0,15000)));
+    }
+}
+void aftermath(){
+    auto& a=fx.slam;auto& pulse=a.pulse;
+    if(!pulse.live())return;
+    float ms=float(now-pulse.start);
+    float strength=clamp(cfg.Effects.HardDustScale,0,3)*(.33f+.67f*a.power);
+    // Tiny ballistic chips settle at the original contact, without objects or forces.
+    if(ms>=60&&a.type==Kind::Road){
+        for(int i=0;i<8;i++){
+            float t=(ms-60-i*12)*.001f;
+            float vz=2.2f+.31f*i;
+            if(t<0||t>2*vz/9.81f)continue;
+            V d=radial(pulse.normal,i*2.4f)+a.drift;
+            V p=pulse.origin+d*(t*(1+a.power))+pulse.normal*(t*(vz-4.905f*t));
+            line(p,p+d*.035f,103,95,89,int(155*(1-pulse.phase())));
+        }
+    }
+    if(ms>=60&&ms<180&&a.type==Kind::Road){
+        int slot=1+int((ms-60)/30);
+        if(slot>a.bits){
+            a.bits=slot;
+            for(int j=0;j<2;j++){
+                V d=radial(pulse.normal,slot*2.4f+j*3.14159f)+a.drift;
+                fx.budget.emit("ent_brk_concrete",pulse.origin+d*(.4f+ms*.004f),.31f*strength,true);
+            }
+        }
+    }
+    float end=clamp(cfg.Effects.LandingFrontMs,0,2000);
+    if(ms<100||ms>=end)return;
+    float t=(ms-100)/(end-100);
+    int slot=1+int(t*12);
+    if(slot<=a.clouds)return;
+    a.clouds=slot;
+    V d=radial(pulse.normal,slot*2.4f);
+    float r=pulse.size*t*(2-t);
+    V p=pulse.origin+d*r;
+    Surface s=below(p+up*.52f,1.1f);
+    if(!s.valid||s.object||kind(s)!=a.type)return;
+    dust(a.type,s.at,strength*(1-t)*(1-t)*(1+d.dot(a.drift)),true);
 }
 }

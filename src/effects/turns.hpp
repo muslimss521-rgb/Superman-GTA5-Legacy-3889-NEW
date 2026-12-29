@@ -1,15 +1,16 @@
 #pragma once
 namespace BW::Fx {
-void turns(V axis,float speed){
-    float side=flight.camera.sideHold.busy()?flight.camera.side:input.x;
-    if(fabs(side)<.15f)return;
-    V p=frame.pos-frame.right*(side*.42f);
-    V last=p;
-    for(int i=1;i<=16;i++){
-        float t=i/16.f;
-        V swirl=radial(axis,side*10*t+(now%1000)*.006283185f);
-        V next=p-axis*(t*clamp(speed*.045f,1,9))+swirl*(.42f*t)-frame.right*(side*t*t);
-        line(last,next,205,235,255,int(130*(1-t)));last=next;
-    }
+void turns(V axis,V side,float speed){
+    V delta=axis-fx.axis;
+    float rate=fx.axis.length()>.5f?delta.length()/clamp(dt,.001f,.1f):0;
+    float target=clamp((rate-.12f)/2.8f,0,1);
+    fx.bend+=(target-fx.bend)*filterGain(16);
+    if(fx.bend<.04f){fx.outside={};return;}
+    V outward=delta.length()>.0001f?delta.normal()*-1:side;
+    V p=frame.pos+outward*(.42f+.18f*fx.bend);
+    fx.outside.add(p);
+    fx.outside.draw(clamp(speed*.05f,1,12),90*fx.bend);
+    V end=p-axis*clamp(speed*.018f,.35f,4)+outward*(fx.bend*.35f);
+    line(p,end,215,223,227,int(45*fx.bend));
 }
 }
