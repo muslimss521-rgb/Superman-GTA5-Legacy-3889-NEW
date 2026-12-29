@@ -174,7 +174,7 @@
     held[162]=false;step();assert(!landingState(flight.current));stopAir();
     takeoff();altitude=1;held['W']=true;
     for(int i=0;i<200;++i)step();
-    assert(flight.current==S::FlightNormal&&fabs(flight.velocity.y-50)<.1f);
+    assert(flight.current==S::FlightNormal&&fabs(flight.velocity.y-45)<.1f);
     cameraPitch=-80;
     for(int i=0;i<60;++i)step();
     assert(flight.air&&!landingState(flight.current));

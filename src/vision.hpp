@@ -223,7 +223,7 @@ struct Vision {
             // Do not ignite the engine early or repair a previously damaged one.
             float floor=thermal?0.f:-4000.f;
             if(hp>floor)call(SET_VEHICLE_ENGINE_HEALTH,id,clamp(hp-loss,floor,hp));
-            if((l.StartFires||is(l.Effect,"incinerate"))&&!call(IS_ENTITY_ON_FIRE,id))call(START_ENTITY_FIRE,id);
+            if(index!=0&&(l.StartFires||is(l.Effect,"incinerate"))&&!call(IS_ENTITY_ON_FIRE,id))call(START_ENTITY_FIRE,id);
             if(l.VehicleExplode&&(remaining<=0||(!thermal&&hp<=loss))&&living(id)){
                 // Debounce even if the game reports the wreck as alive for a few frames.
                 if(state)state->detonation.set(10000);
@@ -237,19 +237,19 @@ struct Vision {
         s->heat+=seconds*1000;
         float t=clamp(s->heat/(l.MeltTimeMs>0?l.MeltTimeMs:1500),0,1);
         if(index!=0)halo(p,l.EmberScale*(.6f+.8f*t),255,int(170-140*t),20,220);
-        if(scorch.every(351))spark("core","exp_grd_bzgas_smoke",p,.3f);
+        if(index!=0&&scorch.every(351))spark("core","exp_grd_bzgas_smoke",p,.3f);
         if(vehicle(e)){
-            Fx::hotMetal(p,t,sparks,index==0);
+            if(index!=0)Fx::hotMetal(p,t,sparks);
             return;
         }
-        if(smoke.every(121))spark("core","exp_grd_bzgas_smoke",p,.45f);
-        if(l.TargetFire&&l.IgniteAfterMs>=0&&s->heat>=l.IgniteAfterMs&&!call(IS_ENTITY_ON_FIRE,e))
+        if(index!=0&&smoke.every(121))spark("core","exp_grd_bzgas_smoke",p,.45f);
+        if(index!=0&&l.TargetFire&&l.IgniteAfterMs>=0&&s->heat>=l.IgniteAfterMs&&!call(IS_ENTITY_ON_FIRE,e))
             call(START_ENTITY_FIRE,e);
         if(t>.45f&&!call(IS_PED_RAGDOLL,e))call(SET_PED_TO_RAGDOLL,e,4000,4000,0,0,0,0);
         if(t<1||call(IS_ENTITY_A_MISSION_ENTITY,e)||call(IS_PED_A_PLAYER,e))return;
         if(!l.Disintegrate){call(APPLY_DAMAGE_TO_PED,e,1000,1);return;}
         s->alpha=call(GET_ENTITY_ALPHA,e);s->ash.set(12000);
-        spark("core","exp_grd_bzgas_smoke",p,1.1f);
+        if(index!=0)spark("core","exp_grd_bzgas_smoke",p,1.1f);
         if(index!=0)spark("core","ent_sht_flame",p,.6f);
         call(SET_ENTITY_HEALTH,e,0,0);call(STOP_ENTITY_FIRE,e);
         int victim=e;
@@ -260,9 +260,9 @@ struct Vision {
     void applyLaserEffect(const Beam& l,int e,V p){
         if(e&&vehicle(e))damageCar(e,p,l);
         if(is(l.Effect,"melt")&&e)melt(e,p,l);
-        if(l.DamageMode!=1&&l.ExplosionType>=0&&is(l.Effect,"explosive")&&(l.Mode==1||blast.every(l.PulseMs>0?l.PulseMs:250)))
+        if(index!=0&&l.DamageMode!=1&&l.ExplosionType>=0&&is(l.Effect,"explosive")&&(l.Mode==1||blast.every(l.PulseMs>0?l.PulseMs:250)))
             call(ADD_OWNED_EXPLOSION,frame.hero,p,l.ExplosionType,1.f,1,0,.4f);
-        if(is(l.Effect,"incinerate")&&e&&!call(IS_ENTITY_ON_FIRE,e))call(START_ENTITY_FIRE,e);
+        if(index!=0&&is(l.Effect,"incinerate")&&e&&!call(IS_ENTITY_ON_FIRE,e))call(START_ENTITY_FIRE,e);
         if(is(l.Effect,"chain")&&arc.every(90)){
             int chosen[32],usedTargets=0;
             int left=int(clamp(l.ChainTargets,0,32));
@@ -327,26 +327,22 @@ struct Vision {
         int e=impact.object;
         if(!exists(e)||e==frame.hero)e=0;
 
-        if(visual.every(91)){
+        if(index!=0&&visual.every(91)){
             if(l.Mode==2)call(SET_PARTICLE_FX_NON_LOOPED_COLOUR,cfg.FreezeBreath.TintR,cfg.FreezeBreath.TintG,cfg.FreezeBreath.TintB,0);
-            // Older profiles still select the flame jet. Molten cars already
-            // emit their own short, heat-scaled burst in hotMetal().
-            Text particle=index==0&&is(l.PtfxName,"ent_sht_flame")?"sp_foundry_sparks":l.PtfxName;
-            bool metalSparks=index==0&&cfg.Effects.Lasers&&is(l.Effect,"melt")&&vehicle(e)&&is(particle,"sp_foundry_sparks");
-            if(!metalSparks)spark(l.PtfxAsset,particle,p,is(l.Effect,"melt")?clamp(l.PtfxScale,0,.6f):l.PtfxScale);
+            spark(l.PtfxAsset,l.PtfxName,p,is(l.Effect,"melt")?clamp(l.PtfxScale,0,.6f):l.PtfxScale);
         }
         if(l.Mode==2){ice(l,e,p);return;}
         if(l.DamageMode==1){
             fireBeamBullet(l.Mode!=1&&rightShot?right:left,p,l);
         }else{
-            if(l.ExplosionType>=0&&!is(l.Effect,"explosive")&&
+            if(index!=0&&l.ExplosionType>=0&&!is(l.Effect,"explosive")&&
                (l.Mode==1||blast.every(int(clamp(l.ExplosionIntervalMs,30,60000))+1)))
                 call(ADD_OWNED_EXPLOSION,frame.hero,p,l.ExplosionType,l.Mode==1?1.f:.6f,1,0,l.Mode==1?.3f:0.f);
             directDamage(e,l);
         }
         if(is(l.Effect,"freeze"))ice(l,e,p);
         else applyLaserEffect(l,e,p);
-        if(l.StartFires&&l.FireIntervalMs>0&&ignition.every(l.FireIntervalMs)){
+        if(index!=0&&l.StartFires&&l.FireIntervalMs>0&&ignition.every(l.FireIntervalMs)){
             if(used==24)clearFires();
             int id=call(START_SCRIPT_FIRE,p,4,0);
             if(id>=0)fires[used++]=id;
@@ -423,7 +419,7 @@ struct Vision {
         if(index!=0&&impact.hit)halo(impact.point,l.Spread,l.ColorR,l.ColorG,l.ColorB,opacity*120/255);
         if(index!=0&&impact.hit)call(DRAW_LIGHT_WITH_RANGE,impact.point+up*.15f,l.ColorR,l.ColorG,l.ColorB,7.f,gain*3);
         if(impact.hit){
-            mesh[2].place(l.BlastModel,impact.point,dir,1,1);
+            if(index!=0)mesh[2].place(l.BlastModel,impact.point,dir,1,1);
             if(fire)contact(l,center-offset,center+offset);
         }else if(mesh[2].entity)mesh[2].reset();
     }

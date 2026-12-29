@@ -129,11 +129,11 @@ void post(Text name,bool on){
     if(on)call(FX_START,name,0,1);else call(FX_STOP,name);
 }
 void shake(float power){if(power>0)call(SHAKE_GAMEPLAY_CAM,"SMALL_EXPLOSION_SHAKE",power);}
-void spark(Text asset,Text name,V point,float size){
-    if(!*asset||!*name)return;
-    if(!call(HAS_NAMED_PTFX_ASSET_LOADED,asset)){call(REQUEST_NAMED_PTFX_ASSET,asset);return;}
+bool spark(Text asset,Text name,V point,float size){
+    if(!*asset||!*name)return false;
+    if(!call(HAS_NAMED_PTFX_ASSET_LOADED,asset)){call(REQUEST_NAMED_PTFX_ASSET,asset);return false;}
     call(SELECT_PARTICLE,asset);
-    call(START_PARTICLE_FX_NON_LOOPED_AT_COORD,name,point,0.f,0.f,0.f,size,0,0,0);
+    return call(START_PARTICLE_FX_NON_LOOPED_AT_COORD,name,point,0.f,0.f,0.f,size,0,0,0)!=0;
 }
 char command[1600];
 void audio(int channel,Text file=nullptr,float level=1){

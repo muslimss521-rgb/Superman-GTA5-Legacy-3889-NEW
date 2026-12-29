@@ -1,3 +1,4 @@
+#include <initializer_list>
 #define BW_TEST
 #include "../src/BlackWhite.cpp"
 #include <cassert>
@@ -20,11 +21,11 @@ int impactTarget,impulses,ragdolls;
 V impulse,lever,dent,pedVelocity,targetVelocity;
 float dentPower,probeDistance;
 char lastText[128],speedText[128];int meters;V measured;
-V commandedVelocity;float runHeading,simLimit=150;bool applySimLimit;
+V commandedVelocity;float runHeading,simLimit=150,fixedCap;bool applySimLimit;
 float altitude=15,carBody=1000,carEngine=1000;
 int heatSparks,heatFlames,hitMarkers;
 int particles,triangles;
-bool fxWater,fxGrass,assets=true;
+bool fxWater,fxGrass,assets=true,particleOK=true;
 int surfaceStatus=2,supportObject=0;unsigned surfaceMaterial=1001;
 V rayStart;float waterLevel=-.5f;
 char lastParticle[90];
@@ -84,10 +85,11 @@ Word* finish(){
             if(is(Text(args[0]),"sp_foundry_sparks"))++heatSparks;
             if(is(Text(args[0]),"ent_sht_flame"))++heatFlames;
         }
-        ++particles;save(lastParticle,Text(args[0]));
+        response[0]=particleOK;++particles;save(lastParticle,Text(args[0]));
         if(vision.active&&is(Text(args[0]),"bul_carmetal"))assert(vision.index==1);
         break;
-    case START_ENTITY_FIRE:if(simulateDamage)assert(args[0]!=22);break;
+    case START_SCRIPT_FIRE:assert(!vision.active||vision.index!=0);break;
+    case START_ENTITY_FIRE:assert(!vision.active||vision.index!=0);if(simulateDamage)assert(args[0]!=22);break;
     case GET_ENTITY_MODEL:if(args[0]==Word(player))response[0]=model;break;
     case IS_ENTITY_DEAD:response[0]=args[0]==Word(player)&&dead;break;
     case GET_GAMEPLAY_CAM_ROT:fp(cameraPitch);fp(cameraYaw,2);break;
@@ -153,7 +155,8 @@ Word* finish(){
             commandedVelocity={value(args[1]),value(args[2]),value(args[3])};
             if(applySimLimit){
                 float speed=commandedVelocity.length();
-                measured=speed>simLimit?commandedVelocity.normal()*simLimit:commandedVelocity;
+                float cap=fixedCap>0?fixedCap:simLimit;
+                measured=speed>cap?commandedVelocity.normal()*cap:commandedVelocity;
             }
         }
         break;
@@ -273,14 +276,17 @@ int main(){
         if(mode==3)assert(pedLoss-ped==320);
     }
     puts("PASS shipped profile: direct ped, prop, body and engine damage, no shots/explosions, cryo safe");
-    assert(heatSparks>=3&&!heatFlames&&!hitMarkers);
+    assert(!heatSparks&&!heatFlames&&!hitMarkers);
     auto& firstBeam=cfg.laser[0];
-    assert(is(firstBeam.PtfxName,"sp_foundry_sparks"));
+    assert(!*firstBeam.PtfxName&&!firstBeam.TargetFire);
     save(firstBeam.PtfxName,"ent_sht_flame");firstBeam.ImpactGlowScale=.22f;firstBeam.EmberScale=.35f;
+    firstBeam.TargetFire=firstBeam.StartFires=true;firstBeam.FireIntervalMs=1;
     press(97);current=33;int sparksBefore=heatSparks,lightBefore=screenLights;
     held['R']=true;step(100);step(100);held['R']=false;step();
-    assert(heatSparks>sparksBefore&&!heatFlames&&!hitMarkers&&lightBefore==screenLights);
-    puts("PASS Heat Vision sparks without flame jet or impact halo, including legacy INI");
+    assert(heatSparks==sparksBefore&&!heatFlames&&!hitMarkers&&lightBefore==screenLights);
+    puts("PASS Heat Vision without sparks, flame jet or impact halo, including legacy INI");
+    current=12;held['R']=true;step(100);step(100);held['R']=false;step();
+    firstBeam.TargetFire=firstBeam.StartFires=false;firstBeam.FireIntervalMs=0;
     simulateDamage=true;current=22;
     for(int mode=0;mode<5;mode++){
         press(121);press(121);press(97+mode);

@@ -45,10 +45,10 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
     void flyVelocity(V command){
         float speed=command.length();
         float base=clamp(cfg.Flight.GroundMaxSpeedMps,0,2000);
-        if(base>0&&speed>base){
+        if(base>0&&(speed>base||powered(current))){
             // Reapply before SET_ENTITY_VELOCITY: the game can refresh ped limits.
             if(!limitOwner){limitOwner=frame.hero;restoreLimit=base;}
-            call(SET_ENTITY_MAX_SPEED,limitOwner,speed*1.10f+2.f);
+            call(SET_ENTITY_MAX_SPEED,limitOwner,clamp(speed*1.10f+2.f,base,4000.f));
         }else if(limitOwner)releaseLimit();
         move(frame.hero,command);
         State mode=fast?S::SuperBoost:powered(current)?S::Boost:S::Grounded;
@@ -58,6 +58,8 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
             char detail[144];
             sprintf(detail,"%s command=%.1f measured=%.1f km/h",title(mode),speed*3.6f,frame.speedKmh);
             logLine("Flight speed",detail);
+            if(speed>155&&frame.speedKmh<speed*3.f)
+                logLine("BW31 speed below command", "Check steady flight, collisions and other speed limits");
             reported=true;
         }
     }

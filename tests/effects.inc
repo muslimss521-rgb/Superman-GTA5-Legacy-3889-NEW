@@ -53,7 +53,17 @@
     Fx::hotMetal({},1,sparks);Fx::hotMetal({},1,sparks);
     assert(particles==before+1&&is(lastParticle,"sp_foundry_sparks"));
     Fx::reset();assets=false;before=particles;hit(Fx::Landing::Hard,90);
+    assert(Fx::fx.cloud.live());
     assets=true;now+=120;Fx::tick();assert(particles==before&&!Fx::fx.slam.pulse.live());
+    for(auto mode:{Fx::Landing::Hard,Fx::Landing::Normal,Fx::Landing::Soft}){
+        Fx::reset();particleOK=false;triangles=0;
+        hit(mode,40);
+        assert(triangles>=352&&Fx::fx.cloud.live()&&!Fx::fx.slam.pulse.live());
+        now+=120;triangles=0;Fx::tick();assert(triangles>=352);
+        now+=5000;triangles=0;Fx::tick();assert(!triangles&&!Fx::fx.cloud.live());
+    }
+    particleOK=true;
+    puts("PASS independent landing geometry on rejected particle native, expiry and reset");
     surfaceStatus=1;assert(!Fx::below(frame.pos,3).valid);surfaceStatus=2;
     Fx::reset();auto options=cfg.Effects;
     cfg.Effects.MaxParticleBurstsPerSecond=6;cfg.Effects.MaxParticleBurstsPerFrame=2;

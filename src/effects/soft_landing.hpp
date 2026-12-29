@@ -34,6 +34,7 @@ void touchdown(){
     bool soft=c.kind==Landing::Soft;
     if(soft?!cfg.Effects.SoftLanding:!cfg.Effects.HardLanding)return;
     V p=s.at+radial(s.normal,0)*.12f;
+    startCloud(s,soft,0);
     Kind k=kind(s);
     landingBurst(k,p,soft?clamp(cfg.Effects.SoftDustScale,0,.35f):.74f);
     if(s.water)fx.ripple.set(s.at,up,soft?.8f:2.f,480);

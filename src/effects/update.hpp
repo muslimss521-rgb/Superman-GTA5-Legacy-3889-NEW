@@ -30,7 +30,7 @@ void tick(){
         if(jump){fx.sonic={};fx.pass.set(100);}
     }
     fx.budget.begin();
-    touchdown();
+    touchdown();drawCloud();
     if(e.Takeoff)takeoff();
     if(e.HardLanding){aftermath();fractures();}
     if(fx.ripple.live()){

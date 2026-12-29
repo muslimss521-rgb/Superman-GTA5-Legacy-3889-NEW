@@ -1,5 +1,41 @@
 #pragma once
 namespace BW::Fx {
+// Keep a short world-space dust cloud even if the native rejects the burst.
+// Two translucent layers soften each puff. The contact stays fixed as the camera moves.
+void startCloud(const Surface& s,bool soft,float power){
+    if(s.water)return;
+    auto& e=cfg.Effects;
+    float scale=soft?clamp(e.SoftDustScale,0,.35f):clamp(e.HardDustScale,0,3);
+    if(scale<=0)return;
+    float radius=soft?scale*3.f:(1.5f+power*1.6f)*scale;
+    fx.cloud.set(s.at,s.normal,radius,soft?490:Time(clamp(e.LandingDustTailMs,0,2000)));
+    logLine("BW31 landing cloud",soft?"X":"Ctrl");
+}
+void drawCloud(){
+    const auto& c=fx.cloud;
+    if(!c.live())return;
+    float t=c.phase(),fade=(1-t)*(1-t);
+    V right=frame.right,vertical=cross(right,(c.origin-frame.cam).normal()).normal();
+    if(vertical.length()<.5f)vertical=up;
+    for(int i=0;i<11;i++){
+        V dir=radial(c.normal,i*2.4f);
+        float r=c.size*(.18f+.055f*sine(i*7.f))*(.55f+t*1.8f);
+        V p=c.origin+dir*(c.size*(.17f+t*(1.8f-t)*(.72f+.21f*cosine(i*5.f))))
+            +c.normal*(r*(.52f+t));
+        for(int layer=0;layer<2;layer++){
+            V x=right*(r*(layer?.83f:1.28f)),y=vertical*(r*(layer?.58f:.91f));
+            V a=p+x;
+            for(int j=1;j<=8;j++){
+                float angle=j*.78539816f;
+                V b=p+x*cosine(angle)+y*sine(angle);
+                int alpha=int((layer?68:34)*fade);
+                call(drawPoly,p,a,b,188,171,145,alpha);
+                call(drawPoly,p,b,a,188,171,145,alpha);
+                a=b;
+            }
+        }
+    }
+}
 // All landing materials get a visible burst. Never reduce unknown surfaces
 // to the faint background dust used by hover and low passes.
 bool landingBurst(Kind k,V p,float scale){
@@ -39,7 +75,12 @@ void fractures(){
     int alpha=int(240*clamp((1-c.phase())*4,0,1));
     for(int i=0;i<fx.segments;i++){
         auto& seg=fx.pattern[i];
-        V edge=cross(seg.b-seg.a,c.normal).normal()*.014f;
+        V edge=cross(seg.b-seg.a,c.normal).normal()*.034f;
+        V a=seg.a-edge,b=seg.a+edge,d=seg.b-edge*.65f,e=seg.b+edge*.65f;
+        call(drawPoly,a,b,d,24,20,19,alpha);
+        call(drawPoly,b,e,d,24,20,19,alpha);
+        call(drawPoly,d,b,a,24,20,19,alpha);
+        call(drawPoly,d,e,b,24,20,19,alpha);
         line(seg.a,seg.b,24,20,19,alpha);
         line(seg.a+edge,seg.b+edge,34,29,26,alpha*3/4);
     }
@@ -63,6 +104,7 @@ void hardLanding(const Surface& s,const ContactEvent& contact){
     V drift=contact.incoming-s.normal*contact.incoming.dot(s.normal);
     a.drift=drift.normal()*clamp(drift.length()*.006f,0,.5f);
     float scale=clamp(e.HardDustScale,0,3)*(.36f+.64f*a.power);
+    startCloud(s,false,a.power);
     bool started=landingBurst(a.type,s.at,scale);
     if(started){
         a.pulse.set(s.at,s.normal,radius,Time(clamp(e.LandingDustTailMs,0,5000)));

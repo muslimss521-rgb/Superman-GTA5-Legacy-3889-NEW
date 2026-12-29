@@ -45,7 +45,7 @@ struct Budget {
         if(!priority&&cap>=4)cap-=2;
         if(!ready||scale<.025f||count>=cap||used>=clamp(cfg.Effects.MaxParticleBurstsPerFrame,0,12))return false;
         stamps[(first+count)%96]=now;++count;++used;
-        spark("core",name,p,clamp(scale,.025f,3));return true;
+        return spark("core",name,p,clamp(scale,.025f,3));
     }
 };
 struct Spread {
@@ -98,7 +98,7 @@ struct Segment {V a,b;};
 struct Runtime {
     Budget budget;
     Spread launch,slam;
-    Pulse cracks,sonic,ripple,brake,prints[6];
+    Pulse cloud,cracks,sonic,ripple,brake,prints[6];
     bool waterContact;
     int crackObject;V crackAnchor;
     Segment pattern[36];int segments,ray;
