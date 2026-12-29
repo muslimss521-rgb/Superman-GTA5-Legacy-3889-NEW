@@ -59,3 +59,11 @@ jobs:
             GTA5/BlackWhite.asi
             GTA5/BlackWhite.ini
           if-no-files-found: error
+      - name: Upload dictionaries for OpenIV
+        uses: actions/upload-artifact@v4
+        with:
+          name: BlackWhite-Animations-RPF
+          path: |
+            anims/gtaxdev@flight.ycd
+            anims/gtaxdev@flight_v4.ycd
+          if-no-files-found: error

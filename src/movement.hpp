@@ -89,7 +89,9 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
     void finishLanding(){
         if(air)rotation.update(current,0,0);
         if(!complete())return;
-        if(current==S::LandingSuperBoost)request(S::LandingRecovery,"recover");
+        if(v4Active()&&is(animations.main.name,"Kneeling_Tired"))
+            request(S::LandingRecovery,"recover",false,originalDict);
+        else if(current==S::LandingSuperBoost)request(S::LandingRecovery,"recover");
         else if(current!=S::LandingRecovery)request(S::LandingRecovery);
         else{restore();request(S::Grounded);}
     }
@@ -117,7 +119,16 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
             V along=frame.dir;along.z=0;move(h,along.normal()*(cfg.SuperSpeed.SpeedBoost*rate())+up*vz);
         }
     }
+    bool turnAround(S target){
+        if(!v4Active()||!call(HAS_ANIM_DICT_LOADED,v4Dict))return false;
+        if(reversing())return !complete();
+        float delta=wrap(frame.rotation.z-rotation.yaw);
+        if(fabs(delta)<150||fabs(camera.pitch)>45||animations.main.age()<cfg.Animation.DirectionHoldMs)return false;
+        Text turn=reversalClip(target,delta>0);
+        return real(GET_ANIM_DURATION,v4Dict,turn)>0&&request(target,turn,false,v4Dict);
+    }
     void hover(float x,float y,float z){
+        if(hovering(current)&&turnAround(current))return;
         if(z)request(z>0?S::HoverUp:S::HoverDown,z>0?"hover_up":"hover_down",true);
         else if(fabs(x)>fabs(y))request(x>0?S::HoverRight:S::HoverLeft,x>0?"hover_right":"hover_left",true);
         else if(y)request(y>0?S::HoverForward:S::HoverBackward,y>0?"hover_forward":"hover_back",true);
@@ -130,6 +141,8 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
                         {"boost","boost_left","boost_right","boost_climb","boost_dive"},
                         {cfg.Flight.SupersonicAnim,"superboost_left","superboost_right","superboost_climb","superboost_dive"}};
         S statesByDirection[]={S::FlightNormal,S::FlightTurnLeft,S::FlightTurnRight,S::FlightAscend,S::FlightDescend};
+        if((cruising(current)||current==S::Boost||current==S::SuperBoost)&&
+           mode==(supersonic(current)?2:powered(current)?1:0)&&turnAround(current))return;
         Text dict=mode==2?cfg.Flight.SupersonicDict:cfg.Flight.FlyDict;
         request(mode==2?S::SuperBoost:mode==1?S::Boost:statesByDirection[direction],poses[mode][direction],true,dict);
     }

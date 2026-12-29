@@ -21,6 +21,9 @@ bool cruising(State s){return s>=State::FlightStart&&s<=State::FlightDescend;}
 bool powered(State s){return s>=State::BoostStart&&s<=State::SuperBoost;}
 bool supersonic(State s){return s==State::SuperBoostStart||s==State::SuperBoost;}
 bool landingState(State s){return GetPriority(s)==90;}
+}
+#include "flight_v4.hpp"
+namespace BW {
 struct AnimationStateMachine {
     using S=State;
     S current,previous,requested;
@@ -47,7 +50,17 @@ struct AnimationStateMachine {
         if(to==S::HoverLeft||to==S::HoverRight)return b.HoverSide;
         return b.DefaultMs;
     }
-    bool complete()const{return skipped||animations.done();}
+    bool complete()const{
+        if(skipped)return true;
+        if(v4Active()){
+            // Use the entry of long manoeuvres without extending control lock.
+            if(current==S::BoostStart||current==S::SuperBoostStart)return age()>=600;
+            if(current==S::Brake)return age()>=967;
+            if(current==S::LandingRecovery)return age()>=cfg.AnimationBlending.LandingGround;
+            if(current==S::LandingHard||current==S::LandingSuperBoost)return age()>=animations.main.length;
+        }
+        return animations.done();
+    }
     bool CanTransition(S to)const{
         if(to==S::Disabled||current==S::Disabled)return true;
         if(current==S::LandingPrepare)return landingState(to)||to==S::HoverIdle||to==S::Interrupted;
@@ -73,6 +86,12 @@ struct AnimationStateMachine {
         if(s!=current&&!CanTransition(s))return false;
         if(name){
             if(!dict)dict=cfg.Flight.HoverDict;
+            if(is(dict,originalDict)&&call(HAS_ANIM_DICT_LOADED,v4Dict)){
+                Text replacement=v4Pose(s,name);
+                if(replacement&&(animations.main.same(v4Dict,replacement)||real(GET_ANIM_DURATION,v4Dict,replacement)>0)){
+                    name=replacement;dict=v4Dict;
+                }
+            }
             if(current==s&&loop&&!animations.main.same(dict,name)&&int(now-changed)<cfg.Animation.DirectionHoldMs)return false;
             bool different=!animations.main.same(dict,name);
             const bool flightClip=(s>=S::TakeOff&&s<=S::AirStop)||s==S::Interrupted||s==S::Recovery;

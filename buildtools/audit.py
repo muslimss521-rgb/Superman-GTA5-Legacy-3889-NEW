@@ -1,7 +1,33 @@
-"""Read the RSC7 v46 single-sequence layouts used by the four BlackWhite assets."""
+"""Read the RSC7 v46 single-sequence layouts used by the BlackWhite assets."""
 from pathlib import Path
 import math, struct, re, zlib, glob
 roles="""
+custom_anim LandingRecovery Выпрямление после посадки на колено
+Jump_Start — Исключён по выбору автора
+Jump_air — Исключён по выбору автора
+Kneeling_Tired LandingHard/LandingSuperBoost Удар и поза на колене
+Levitate_Entrance TakeOff Удержание пробела
+Levitate_Idle HoverIdle/HoverUp/HoverDown Зависание и вертикальное движение
+Levitate_Forward HoverForward W
+Levitate_Backward HoverBackward S
+Levitate_Turn_Left HoverLeft A
+Levitate_Turn_Right HoverRight D
+Levitate_Turn_Back Hover Разворот камеры в отрицательном направлении
+Levitate_Turn_Forward Hover Разворот камеры в положительном направлении
+Flying_Forward FlightNormal/Boost Полёт, набор высоты, пикирование
+Flying_Accelerate BoostStart Первые 600 мс при ускорении
+Flying_Backward Brake Первые 967 мс при торможении
+Flying_Turn_Left FlightTurnLeft/Boost Левый манёвр
+Flying_Turn_Right FlightTurnRight/Boost Правый манёвр
+Flying_Turn_Back Flight/Boost Отрицательный разворот
+Flying_Turn_Forward Flight/Boost Положительный разворот
+Flying_Forward_Super SuperBoost Сверхзвук, набор высоты, пикирование
+Flying_Accelerate_Super SuperBoostStart Первые 600 мс при ускорении
+Flying_Backward_Super Brake Первые 967 мс торможения со сверхзвука
+Flying_Turn_Left_Super SuperBoost Левый манёвр
+Flying_Turn_Right_Super SuperBoost Правый манёвр
+Flying_Turn_Back_Super SuperBoost Отрицательный разворот
+Flying_Turn_Forward_Super SuperBoost Положительный разворот
 charge Charge Нажатие пробела на земле
 launch Jump Короткий пробел, суперпрыжок
 takeoff TakeOff Удержание пробела до порога взлёта
@@ -47,7 +73,7 @@ mapping={x[0]:x[1:] for x in (line.split(' ',2) for line in roles.strip().splitl
 rows=['# Измерения YCD','',
  'Время в секундах из интервала клипа и скорости. Режим выбран по назначению и совпадению поз, а не по флагу движка. Движение персонажа задаёт скорость сущности. Во всех последовательностях число ссылок Root Motion равно нулю. Локальные движения корня сохранены.',
  '', 'Углы X/Y в градусах для начального и конечного кватернионов корня в порядке Y·X. Z в метрах. Размах — максимальное отклонение от первого кадра по позиции и вращению. Шов — наибольшее отличие первого и последнего кадров среди всех локальных дорожек. Кости 0 и 11816 проверены на каждом кадре. Проверка не учитывает пропорции игровой модели.',
- '', 'AirStop удерживает конец торможения, LandingPrepare сохраняет текущую позу до контакта. Grounded и Disabled освобождают слой. Для обычной посадки LandingRecovery завершает land. Отдельные словари не заменяют основной автоматически.']
+ '', 'AirStop удерживает конец торможения, LandingPrepare сохраняет текущую позу до контакта. Grounded и Disabled освобождают слой. Для обычной посадки LandingRecovery завершает land. V4 имеет приоритет при загрузке. Таблица старого словаря также показывает резервные назначения.']
 seen=set()
 timing=["// Generated from RSC7 clip intervals by buildtools/audit.py"]
 for f in sorted(glob.glob('anims/*')):
@@ -55,7 +81,7 @@ for f in sorted(glob.glob('anims/*')):
  rows.extend(["", "## "+Path(f).stem,"","|Клип|Состояние|Условие|Сек / кадры|Режим|X/Y начало → конец|Z начало → конец|Размах Root м/°|Размах Pelvis м/°|Шов м/°|","|---|---|---|---|---|---|---|---|---|---|"])
  def u(fmt,i):return struct.unpack_from('<'+fmt,d,i)
  def ptr(i):return u('Q',i)[0]-0x50000000
- for m in re.finditer(rb'pack:/([a-z_]+)\.clip',d):
+ for m in re.finditer(rb'pack:/([a-zA-Z_]+)\.clip',d):
   name=m[1].decode()
   c=d.index(struct.pack('<Q',0x50000000+m.start()))-24
   a=ptr(c+80)
@@ -114,6 +140,10 @@ for f in sorted(glob.glob('anims/*')):
   timing.append('{"%s",%d},'%(name,round(1000*(end-start)/rate)))
   state,role=mapping[name]
   mode='цикл' if seam(0)<.001 and seam(1)<.05 else 'один раз'
+  if Path(f).stem=='gtaxdev@flight_v4':
+   mode='цикл'
+   if name.startswith('Jump'):mode='выключен'
+   elif state in ('Brake','TakeOff','BoostStart','SuperBoostStart','LandingRecovery','LandingHard/LandingSuperBoost') or '_Turn_Back' in name or '_Turn_Forward' in name:mode='один раз'
   first,last=poses[0],poses[-1]
   rows.append(f'|{name}|{state}|{role}|{duration:.3f} / {frames}|{mode}|{tilt(first)} → {tilt(last)}|'
               f'{first[0,0][2]:.3f} → {last[0,0][2]:.3f}|'

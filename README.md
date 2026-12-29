@@ -9,7 +9,7 @@
 1. Закройте GTA V. Переместите старый Superman.asi и предыдущие версии мода за пределы каталога игры. Сохраните резервную копию настроек.
 2. Убедитесь, что установлен совместимый с вашей GTA V Legacy ScriptHookV и загрузчик ASI.
 3. В последней успешной сборке GitHub Actions скачайте артефакт BlackWhite-Windows-x64. Распакуйте BlackWhite.asi и BlackWhite.ini рядом с GTA5.exe. Сохраните свои настройки перед заменой.
-4. Если gtaxdev@flight уже установлен, переустанавливать словарь не нужно. Иначе скачайте [gtaxdev@flight.ycd](anims/gtaxdev@flight.ycd) отдельно и импортируйте его в загружаемый игрой архив анимаций RPF в копии mods через OpenIV. Один файл рядом с GTA5.exe словарь не зарегистрирует. При отсутствии манёвра используется базовая поза. Если загрузить обязательный словарь невозможно, полёт отключается.
+4. В артефакте BlackWhite-Animations-RPF находятся [gtaxdev@flight.ycd](anims/gtaxdev@flight.ycd) и [gtaxdev@flight_v4.ycd](anims/gtaxdev@flight_v4.ycd). Импортируйте оба словаря через OpenIV в подключённый архив анимаций RPF в копии mods. Если первый уже есть, добавьте только V4 рядом с ним. Сохраните оба имени. Копирование YCD рядом с GTA5.exe не регистрирует анимации.
 5. Если у вас есть WAV-эффекты, используйте папку BlackWhite_SFX или настройте Sound.Folder. Звуковые файлы и дополнительные модели не входят в комплект. Без моделей лучи рисуются линиями.
 
 ## Управление
@@ -56,20 +56,18 @@
 
 ## Анимации
 
-Все 37 клипов из `gtaxdev@flight.ycd` привязаны к действиям. Названия проверяются при упаковке. Длительности и положение корня приведены в [таблице YCD](docs/YCD.md).
+При стандартных настройках доступны 24 из 26 клипов V4. Jump_Start и Jump_air исключены из воспроизведения. Оригинальный файл V4 сохранён целиком. В [таблице YCD](docs/YCD.md) приведены точные имена и длительности. Если V4 не установлен, мод продолжит использовать исходный словарь. В BlackWhite.log при включении появится Flight V4 registered или Flight V4 missing. В режиме Debug проверьте фактический словарь активного клипа.
 
 | Действие | Клипы |
 |---|---|
-| Нажатие пробела, короткий прыжок, взлёт при удержании | charge, launch, takeoff |
-| Зависание, движение вперёд и назад, в стороны, вверх и вниз | hover, hover_forward, hover_back, hover_left, hover_right, hover_up, hover_down |
-| Удержание W от 210 мс, полёт, торможение | hover_to_flight, flight, flight_brake |
-| Повороты, подъём и пикирование | flight_left, flight_right, flight_climb, flight_dive |
-| Левый Shift, ускорение, выход и торможение | boost_in, boost, boost_out, boost_brake |
-| Манёвры на ускорении | boost_left, boost_right, boost_climb, boost_dive |
-| Удержание Shift от 850 мс после входа в ускорение, сверхзвук, выход и торможение | superboost_in, superboost, superboost_out, superboost_brake |
-| Манёвры на сверхзвуке | superboost_left, superboost_right, superboost_climb, superboost_dive |
-| Сильный удар с резкой потерей скорости и восстановление | impact, recover |
-| Посадка со сверхзвука и обычная посадка | superboost_to_land, land |
+| Подготовка и короткий прыжок | charge, launch из прежнего словаря |
+| Взлёт, Hover и изменение высоты | Levitate_Entrance, Levitate_Idle |
+| WASD в зависании | Levitate_Forward, Levitate_Backward, Levitate_Turn_Left, Levitate_Turn_Right |
+| Полёт и ускорение | Flying_Forward, Flying_Accelerate, Flying_Backward и их варианты _Super |
+| Боковой манёвр | Flying_Turn_Left, Flying_Turn_Right и их варианты _Super |
+| Резкая смена курса камеры от 150° вблизи горизонтали | Turn_Back или Turn_Forward для Hover, полёта и сверхзвука |
+| Жёсткая посадка и посадка со сверхзвука | Kneeling_Tired на 750 мс, затем плавное выпрямление через custom_anim |
+| Мягкая посадка, переходы и удар о препятствие | land, hover_to_flight, superboost_out, boost_out, impact, recover из прежнего словаря |
 
 Полёт ускорен в 1,5 раза. Для автоматической посадки направьте Boost или SuperBoost вертикально вниз (Shift + левый Ctrl). Нужна скорость от 140 м/с и отклонение от вертикали не более 2°. Для ручной посадки отпустите Shift и WASD, дождитесь Hover и удерживайте левый Ctrl. [Настройки и проверка](docs/Flight.md).
 

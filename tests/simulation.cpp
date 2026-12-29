@@ -32,6 +32,8 @@ int model,player=1,plays,resumes;Time started;
 float cameraPitch,cameraYaw,surfaceNormal=1,phaseOffset;
 bool dead,interrupted,falling,stall;
 int guardMask,forcedStarts;
+bool v4Ready=false;
+bool v4Used[sizeof(timings)/sizeof(timings[0])];
 bool loadedDict=true,missingClip=false;int probes,wallProbe;
 char lastWeapon[80],lastAnim[100];
 int enumerate(int type,int* out,int){
@@ -104,8 +106,9 @@ Word* finish(){
     case DOES_ENTITY_EXIST:case HAS_ENTITY_CLEAR_LOS_TO_ENTITY:case CAN_PED_RAGDOLL:
     case HAS_NAMED_PTFX_ASSET_LOADED:response[0]=1;break;
     case GET_ANIM_DURATION:
-        fp(is(Text(args[0]),"gtaxdev@flight")?(missingClip?0.f:clipMs(Text(args[1]))*.001f):1.f);break;
-    case HAS_ANIM_DICT_LOADED:response[0]=loadedDict;break;
+        fp((is(Text(args[0]),originalDict)||is(Text(args[0]),v4Dict))?(missingClip?0.f:clipMs(Text(args[1]))*.001f):1.f);break;
+    case DOES_ANIM_DICT_EXIST:response[0]=v4Ready;break;
+    case HAS_ANIM_DICT_LOADED:response[0]=loadedDict&&(!is(Text(args[0]),v4Dict)||v4Ready);break;
     case IS_ENTITY_A_PED:response[0]=args[0]!=22&&args[0]!=33;break;
     case IS_ENTITY_A_VEHICLE:response[0]=args[0]==22;break;
     case PROBE:if(args[6]==19){response[0]=199;break;}++probes;assert(argc==9);response[0]=99;break;
@@ -136,6 +139,15 @@ Word* finish(){
         if(args[6]==40&&args[7]==210&&args[8]==255&&args[9]==220)arcs++;
         break;
     case TASK_PLAY_ANIM:
+        if(is(Text(args[1]),v4Dict)){
+            Text name=Text(args[2]);
+            assert(v4Ready&&clipMs(name)>0&&!strstr(name,"Jump"));
+            for(unsigned i=0;i<sizeof(v4Used);++i)if(is(timings[i].name,name))v4Used[i]=true;
+            bool ground=is(name,"Kneeling_Tired")||is(name,"custom_anim");
+            assert(bool(args[6]&8)==!ground);
+            if(strstr(name,"_Turn_Back")||strstr(name,"_Turn_Forward"))assert(!(args[6]&1));
+            ++plays;started=now;phaseOffset=0;save(lastAnim,name);break;
+        }
         if(args[6]&131072)++forcedStarts;
         if(is(Text(args[1]),"gtaxdev@flight")&&!(args[6]&48)){
             Text name=Text(args[2]);
@@ -260,6 +272,7 @@ int main(){
     held[32]=true;step();assert(is(lastAnim,"charge"));held[32]=false;step(249);
     assert(!flight.air&&is(lastAnim,"launch"));step(700);
     #include "flight.inc"
+    #include "flight_v4.inc"
     press('F');assert(carry.id==22);press('F');step(520);assert(!carry.id);
     press('N');press('P');press('Y');assert(senses.xray&&senses.hearing&&slow);
     press('Y');assert(!slow);press('V');step(600);assert(cooldown[ThunderClap].busy());

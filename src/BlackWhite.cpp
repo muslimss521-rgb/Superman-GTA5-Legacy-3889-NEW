@@ -36,6 +36,7 @@ void enable(){
     if(cfg.General.Invincible)call(SET_PLAYER_INVINCIBLE,frame.player,1);
     if(cfg.General.NoRagdoll)call(SET_PED_CAN_RAGDOLL,frame.hero,0);
     for(auto& list:pool)list.loaded=false;
+    logLine(call(DOES_ANIM_DICT_EXIST,v4Dict)?"Flight V4 registered":"Flight V4 missing, using legacy",v4Dict);
     enabled=true;notify("BlackWhite ON");
 }
 void updateMod(bool startup){
@@ -103,6 +104,7 @@ void updateMod(bool startup){
     if(cfg.General.NoWantedLevel)call(CLEAR_PLAYER_WANTED_LEVEL,frame.player);
     frame.update();senses.sight();senses.bullets();
     loaded(cfg.Flight.HoverDict);
+    if(call(DOES_ANIM_DICT_EXIST,v4Dict))loaded(v4Dict);
     if(combat.enabled||input.down[HeatVision])call(DISABLE_PLAYER_FIRING,frame.player,1);
     bool busy=combat.tick();
     if(!busy){flight.tick();carry.tick();}

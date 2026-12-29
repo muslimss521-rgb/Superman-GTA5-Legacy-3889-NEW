@@ -40,14 +40,35 @@ struct Quaternion {
     }
 };
 struct FlightRotation {
-    float yaw,pitch,roll;
+    float yaw,pitch,roll,rootYaw,releaseYaw;
+    bool turning;
+    Time releaseStart;
+    // Root yaw at six-frame intervals from the 37-frame V4 turns.
+    float turnOffset(){
+        if(reversing()){
+            turning=true;
+            bool positive=strstr(animations.main.name,"_Turn_Forward")!=nullptr;
+            constexpr float curve[]={0,5,35,90,145,175,180};
+            float t=clamp(animations.main.progress,0,1)*6;
+            int i=t>=6?5:int(t);
+            float a=curve[i]+(curve[i+1]-curve[i])*(t-i);
+            float weight=clamp(float(animations.main.age())/animations.main.blend,0,1);
+            rootYaw=(positive?a-180:-a)*weight;
+        }else{
+            if(turning){turning=false;releaseStart=now;releaseYaw=rootYaw;}
+            if(rootYaw!=0)rootYaw=releaseYaw*(1-clamp(float(now-releaseStart)/
+                clamp(float(animations.main.blend),60,2000),0,1));
+        }
+        return rootYaw;
+    }
     Quaternion q;
-    void start(){yaw=real(GET_ENTITY_HEADING,frame.hero);pitch=roll=0;q=Quaternion::angles(yaw,0,0);}
+    void start(){turning=false;rootYaw=releaseYaw=0;yaw=real(GET_ENTITY_HEADING,frame.hero);pitch=roll=0;q=Quaternion::angles(yaw,0,0);}
     void update(State s,float x,float angle){
         auto& r=cfg.FlightRotation;
         bool hover=hovering(s),level=landingState(s)||s==State::TakeOff||GetPriority(s)==95||s==State::Brake||s==State::AirStop;
         float turn=level?0:wrap(frame.rotation.z-yaw);
         float limit=dt*r.YawRate;
+        if(reversing())limit=clamp(limit,0,dt*130.f);
         yaw=wrap(yaw+clamp(turn*filterGain(r.YawResponse),-limit,limit));
         float cap=hover?r.HoverMaxRoll:supersonic(s)?r.SuperBoostMaxRoll:powered(s)?r.BoostMaxRoll:r.FlightMaxRoll;
         cap=clamp(cap,0,65);
@@ -59,6 +80,14 @@ struct FlightRotation {
         float bank=clamp(x*cap-turn*r.TurnBank,-cap,cap)-baked*(hover?19.f:38.f);
         float maxPitch=clamp(r.MaxPitch,1,65);
         float target=level||hover?0:clamp(angle*cfg.Flight.PitchScale-offset,-maxPitch,maxPitch);
+        if(v4Active()){
+            // V4 supplies its own roll and a horizontal flight pose.
+            if(strstr(pose,"_Turn_"))bank=0;
+            if(!level&&!hover&&strstr(pose,"Flying_")){
+                float vertical=clamp((fabs(angle)-55.f)/34.9f,0,1);
+                target+=(clamp(angle,-89.9f,89.9f)-target)*vertical;
+            }
+        }
         // Fade into a head-down pose. The three dive clips already supply
         // 102, 112 and 116 degrees of forward rotation respectively.
         if(!level&&!hover&&custom&&strstr(pose,"dive")){
@@ -68,7 +97,9 @@ struct FlightRotation {
         float gain=filterGain(r.TiltResponse);
         pitch+=(target-pitch)*gain;roll+=((level?0:clamp(bank,-cap,cap))-roll)*gain;
         q=q.slerp(Quaternion::angles(yaw,pitch,roll),gain);
-        call(SET_ENTITY_QUATERNION,frame.hero,q.x,q.y,q.z,q.w);
+        // Subtract authored root yaw after smoothing the world orientation.
+        float half=-turnOffset()*rad*.5f,c=cosine(half),k=sine(half);
+        call(SET_ENTITY_QUATERNION,frame.hero,c*q.x-k*q.y,c*q.y+k*q.x,c*q.z+k*q.w,c*q.w-k*q.z);
     }
 };
 struct FlightPhysics {
