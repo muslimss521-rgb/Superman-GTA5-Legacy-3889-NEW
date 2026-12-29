@@ -36,6 +36,9 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         if(!air)return;
         // Reset flags expire each frame. Never edit inventory or persistent ped config.
         constexpr int disableParachuting=217, disableHeadSolver=135, disableBodyLookSolver=186;
+        // The airborne event precedes GTA's choice of ordinary fall vs skydive.
+        constexpr int suppressInAirEvent=150;
+        call(SET_PED_RESET_FLAG,frame.hero,suppressInAirEvent,1);
         call(SET_PED_RESET_FLAG,frame.hero,disableParachuting,1);
         call(SET_PED_RESET_FLAG,frame.hero,disableHeadSolver,1);
         call(SET_PED_RESET_FLAG,frame.hero,disableBodyLookSolver,1);

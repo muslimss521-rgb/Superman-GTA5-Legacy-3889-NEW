@@ -54,7 +54,7 @@ Word* finish(){
     case GET_GAMEPLAY_CAM_ROT:fp(cameraPitch);fp(cameraYaw,2);break;
     case SET_PED_RESET_FLAG:
         assert(args[0]==Word(player)&&args[2]==1);
-        guardMask|=args[1]==217?1:args[1]==135?2:args[1]==186?4:0;
+        guardMask|=args[1]==217?1:args[1]==135?2:args[1]==186?4:args[1]==150?32:0;
         break;
     case DISABLE_CONTROL_ACTION:
         if(args[0]==0&&args[2]==1)guardMask|=args[1]==144?8:args[1]==145?16:0;
@@ -133,6 +133,12 @@ Word* finish(){
         break;
     case TASK_PLAY_ANIM:
         if(args[6]&131072)++forcedStarts;
+        if(is(Text(args[1]),"gtaxdev@flight")&&!(args[6]&48)){
+            Text name=Text(args[2]);
+            bool ground=is(name,"charge")||is(name,"launch")||is(name,"land")||
+                        is(name,"superboost_to_land")||is(name,"recover");
+            if(!is(name,"recover"))assert(bool(args[6]&8)==!ground);
+        }else assert(!(args[6]&8));
         assert(argc==11&&value(args[3])<=12&&value(args[3])>0&&value(args[4])<0);
         if(is(Text(args[1]),"gtaxdev@flight")){plays++;started=now;phaseOffset=0;}
         if(missingClip)save(lastAnim,Text(args[2]));else assert(!strstr(Text(args[1]),"skydive"));
@@ -145,7 +151,7 @@ Word* finish(){
 }
 void step(int ms=16){
     guardMask=0;now+=ms;dt=clamp(ms*.001f,.001f,.1f);tick(false);
-    assert(guardMask==(enabled&&flight.air?31:0));
+    assert(guardMask==(enabled&&flight.air?63:0));
 }
 void press(int key){held[key]=1;step();held[key]=0;step();}
 int main(){

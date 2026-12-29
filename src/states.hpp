@@ -75,11 +75,12 @@ struct AnimationStateMachine {
             if(!dict)dict=cfg.Flight.HoverDict;
             if(current==s&&loop&&!animations.main.same(dict,name)&&int(now-changed)<cfg.Animation.DirectionHoldMs)return false;
             bool different=!animations.main.same(dict,name);
-            if(!animations.request(dict,name,loop,current==s?cfg.AnimationBlending.DefaultMs:blendTime(current,s))){
+            const bool flightClip=(s>=S::TakeOff&&s<=S::AirStop)||s==S::Interrupted||s==S::Recovery;
+            if(!animations.request(dict,name,loop,flightClip,current==s?cfg.AnimationBlending.DefaultMs:blendTime(current,s))){
                 if(!animations.missing)return false;
                 if(loop){
                     Text base=hovering(s)?cfg.Flight.HoverAnim:supersonic(s)?cfg.Flight.SupersonicAnim:cfg.Flight.FlyAnim;
-                    if(!animations.request(dict,base,true,cfg.AnimationBlending.DefaultMs)){
+                    if(!animations.request(dict,base,true,flightClip,cfg.AnimationBlending.DefaultMs)){
                         if(animations.missing)animations.failed=true;
                         return false;
                     }

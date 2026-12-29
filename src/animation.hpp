@@ -21,7 +21,7 @@ struct AnimationManager {
         Time start;
         int length,blend;
         float progress;
-        bool playing,loop;
+        bool playing,loop,flightClip;
         Layer owner;
         bool same(Text d,Text a)const{return *name&&is(dict,d)&&is(name,a);}
         bool active()const{return *name&&call(IS_ENTITY_PLAYING_ANIM,frame.hero,dict,name,3);}
@@ -75,12 +75,13 @@ struct AnimationManager {
         main.start=now;main.blend=blend;main.playing=false;
         // Hold the final sample of one-shots until the next task blends over it.
         constexpr int forceStart=131072; // AF_FORCE_START only on confirmed loss to falling
-        int flags=(main.loop?1:2)|(reclaim?forceStart:0);
+        constexpr int notInterruptable=8; // AF_NOT_INTERRUPTABLE, primary air tasks only
+        int flags=(main.loop?1:2)|(main.flightClip?notInterruptable:0)|(reclaim?forceStart:0);
         issue(frame.hero,main.dict,main.name,-1,flags,blend,cfg.AnimationBlending.DefaultMs);
         watch.resetWatch();
     }
-    bool request(Text d,Text a,bool loop,int blend){
-        if(main.same(d,a)&&main.loop==loop){watch.load={};missing=false;return true;}
+    bool request(Text d,Text a,bool loop,bool flightClip,int blend){
+        if(main.same(d,a)&&main.loop==loop&&main.flightClip==flightClip){watch.load={};missing=false;return true;}
         if(!loaded(d)){
             missing=false;
             if(!watch.load.running){watch.load.set(cfg.AnimationRecovery.LoadTimeoutMs);logLine("Waiting for dictionary",d);}
@@ -93,7 +94,7 @@ struct AnimationManager {
             missing=true;return false;
         }
         missing=false;watch.load={};main={};save(main.dict,d);save(main.name,a);
-        main.length=int(length*1000+.5f);main.loop=loop;
+        main.length=int(length*1000+.5f);main.loop=loop;main.flightClip=flightClip;
         launch(blend);return true;
     }
     bool done()const{
@@ -127,13 +128,16 @@ struct AnimationManager {
             return;
         }
         watch.stable={};
+        bool falling=air&&(call(IS_PED_IN_PARACHUTE_FREE_FALL,frame.hero)||call(IS_PED_FALLING,frame.hero));
         if(!watch.confirm.running){
-            watch.confirm.set(r.ConfirmMs);return;
+            // A missing task AND a fall signal allow earlier confirmation.
+            // Retain startup grace, the retry cooldown and the finite retry budget.
+            bool takeover=ready&&!main.playing&&falling;
+            watch.confirm.set(takeover&&r.ConfirmMs>50?50:r.ConfirmMs);return;
         }
         if(watch.confirm.busy()||watch.retry.busy())return;
         if(watch.attempts>=r.MaxAttempts){failed=true;logLine("Recovery exhausted",main.name);return;}
         ++watch.attempts;++watch.count;watch.retry.set(r.RetryMs);
-        bool falling=air&&(call(IS_PED_IN_PARACHUTE_FREE_FALL,frame.hero)||call(IS_PED_FALLING,frame.hero));
         logLine(!ready?"Dictionary unloaded":falling?"Freefall":stuck?"Phase stalled":"Clip interrupted",main.name);
         if(!ready||real(GET_ANIM_DURATION,main.dict,main.name)<=0)return;
         if(falling)call(SET_ENTITY_HAS_GRAVITY,frame.hero,0);

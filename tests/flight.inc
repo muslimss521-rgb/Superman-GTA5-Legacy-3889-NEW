@@ -113,7 +113,9 @@
     falling=true;
     for(int i=0;i<400;++i)step();
     assert(plays==steady+1&&flight.air&&!gravity&&forcedStarts==0);
-    interrupted=true;gravity=1;step();step(170);
+    interrupted=true;gravity=1;step();step(32);
+    assert(plays==steady+1);
+    step(18);
     assert(plays==steady+2&&forcedStarts==1&&!gravity);
     interrupted=false;step();
     for(int i=0;i<220;++i)step();
@@ -123,6 +125,16 @@
     stall=true;step(300);step(1150);step(170);stall=false;step();
     assert(plays==steady+3);
     stopAir();takeoff();
+    // Alternate ordinary flight and hover while the engine reports brief losses.
+    for(int i=0;i<6;++i){
+        held['W']=true;check("hover_forward");check("hover_to_flight",220);check("flight",1000);
+        step(300);steady=plays;falling=interrupted=true;step();step(16);
+        falling=interrupted=false;step(50);
+        assert(plays==steady&&flight.air&&!gravity);
+        held['W']=false;check("flight_brake");step(1000);check("hover");
+        assert(!animations.watch.attempts);
+    }
+    puts("PASS repeated short freefall signals through flight, braking and hover");
     steady=plays;interrupted=true;
     for(int i=0;i<100&&flight.air;i++)step(50);
     assert(!flight.air&&gravity&&plays==steady+cfg.AnimationRecovery.MaxAttempts);
