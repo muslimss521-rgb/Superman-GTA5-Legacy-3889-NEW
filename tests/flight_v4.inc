@@ -116,6 +116,7 @@
     held['X']=true;step();held['X']=false;step();
     assert(!flight.fast&&flight.current==S::Boost&&plays==boostPlays);
     assert(fabs(commandedVelocity.length()*3.6f-600.f)<.1f);
+    assert(simLimit>600/3.6f&&fabs(frame.speedKmh-600)<.1f);
     turns("Flying_Turn_Back","Flying_Turn_Forward","Flying_Accelerate");
     held[160]=false;step(40);held[160]=true;check("Flying_Accelerate",70);
     held['W']=false;check("Flying_Backward",30);assert(!powered(flight.current));
@@ -139,6 +140,7 @@
     surfaceNormal=0;collided=true;
     for(int i=0;i<90;i++)step();
     assert(flight.fast&&plays==beforeHit&&fabs(commandedVelocity.y*3.6f-1800)<.1f);
+    assert(simLimit>500&&fabs(frame.speedKmh-1800)<.1f);
     surfaceNormal=1;collided=false;
     held['W']=false;held['S']=true;check("Flying_Backward_Super");held['S']=held[160]=false;
     step(1000);check("Levitate_Idle");fastV4();
@@ -150,7 +152,7 @@
     for(int i=0;i<180;i++)step();
     assert(flight.rotation.pitch< -89&&commandedVelocity.z< -entrySpeed+.1f);
     altitude=1;check("Kneeling_Tired");held['W']=held[162]=held[160]=false;
-    assert(flight.current==S::LandingSuperBoost);
+    assert(flight.current==S::LandingSuperBoost&&simLimit==150.f);
     check("Kneeling_Tired",749);int kneePlays=plays;step(1);step(400);assert(plays==kneePlays);
     assert(gravity&&!flight.air&&flight.current==S::Grounded);
     int total=0;for(bool used:v4Used)if(used)++total;

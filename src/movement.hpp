@@ -32,6 +32,35 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
     Time pressed,forwardStart;
     Timer grace,landing,secondShift;
     float fall;
+    int limitOwner;
+    float restoreLimit;
+    Timer speedSample;
+    State sampleMode;
+    bool reported;
+    void releaseLimit(){
+        if(limitOwner&&exists(limitOwner))call(SET_ENTITY_MAX_SPEED,limitOwner,restoreLimit);
+        limitOwner=0;
+        speedSample={};reported=false;
+    }
+    void flyVelocity(V command){
+        float speed=command.length();
+        float base=clamp(cfg.Flight.GroundMaxSpeedMps,0,2000);
+        if(base>0&&speed>base){
+            // Reapply before SET_ENTITY_VELOCITY: the game can refresh ped limits.
+            if(!limitOwner){limitOwner=frame.hero;restoreLimit=base;}
+            call(SET_ENTITY_MAX_SPEED,limitOwner,speed*1.10f+2.f);
+        }else if(limitOwner)releaseLimit();
+        move(frame.hero,command);
+        State mode=fast?S::SuperBoost:powered(current)?S::Boost:S::Grounded;
+        if(mode!=sampleMode){
+            sampleMode=mode;speedSample.set(1800);reported=false;
+        }else if(mode!=S::Grounded&&!reported&&speedSample.running&&!speedSample.busy()){
+            char detail[144];
+            sprintf(detail,"%s command=%.1f measured=%.1f km/h",title(mode),speed*3.6f,frame.speedKmh);
+            logLine("Flight speed",detail);
+            reported=true;
+        }
+    }
     float speedScale()const{return clamp(cfg.Flight.SpeedMultiplier,.1f,5.f);}
     bool ownsBody()const{return air||landingState(current)||current==S::TakeOff;}
     bool protectedAction()const{return ownsBody()&&priority>=85;}
@@ -56,6 +85,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         if(fast&&cfg.Flight.SonicCameraShake)shake(.6f);
     }
     void restore(){
+        releaseLimit();
         sonic(false);
         if(air&&exists(frame.hero)){
             call(SET_ENTITY_HAS_GRAVITY,frame.hero,1);
@@ -88,7 +118,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         if(air){
             Fx::events.contact={hard?Fx::Landing::Hard:Fx::Landing::Normal,ground.support,speed,ground.incoming};
         }
-        landed=true;fall=0;sonic(false);velocity={};move(frame.hero,{});
+        releaseLimit();landed=true;fall=0;sonic(false);velocity={};move(frame.hero,{});
         if(hard&&(air||!landing.busy())){
             landing.set(650);
             wave(frame.pos,l.ShockRadius,l.ShockForce,l.ShockLift);
@@ -313,7 +343,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
             float angle=0;
             ground.incoming=ground.approachVelocity(angle)*rate();
             velocity=ground.landingStep(ground.incoming)*(1.f/rate());
-            move(h,velocity*rate());
+            flyVelocity(velocity*rate());
             rotation.update(current,0,angle);
             return;
         }
@@ -364,7 +394,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
                 velocity.z=stepVelocity.z/rate();
             }
         }
-        move(h,stepVelocity);
+        flyVelocity(stepVelocity);
     }
 } flight;
 void attach(int e,V offset){

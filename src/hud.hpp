@@ -69,6 +69,7 @@ void speedometer(){
     float left=x-w*.43f,barY=y+h*.34f;
     bool boost=powered(flight.current);
     int red=boost?255:74,green=flight.fast?81:boost?185:202,blue=boost?62:255;
+    if(boost)label(flight.fast?"SUPERBOOST":"BOOST",left,y-.064f*scale,.32f*scale);
     rect(x,y,w,h,9,16,26,186);
     rect(x,barY,w*.86f,.004f*scale,70,83,98,220);
     if(fill>0)rect(left+w*.43f*fill,barY,w*.86f*fill,.004f*scale,red,green,blue);
@@ -96,7 +97,7 @@ void drawHud(){
     auto row=[&](Text s){label(s,x,y,g.HudScale);y+=.031f;};
     row("~b~BlackWhite");row(cfg.laser[vision.index].Name);
     if(combat.enabled)row("Combat");
-    if(flight.air)row(flight.fast?"Supersonic":hovering(flight.current)?"Hover":"Flight");
+    if(flight.air)row(flight.fast?"SuperBoost":powered(flight.current)?"Boost":hovering(flight.current)?"Hover":"Flight");
     if(slow)row("Bullet time");
     auto meter=[&](float elapsed,Timer rest,int maxMs,int wait){
         if(!cfg.Overheat.Enabled||maxMs<=0||(elapsed<=0&&!rest.busy()))return;

@@ -20,7 +20,7 @@ int impactTarget,impulses,ragdolls;
 V impulse,lever,dent,pedVelocity,targetVelocity;
 float dentPower,probeDistance;
 char lastText[128],speedText[128];int meters;V measured;
-V commandedVelocity;float runHeading;
+V commandedVelocity;float runHeading,simLimit=150;bool applySimLimit;
 float altitude=15,carBody=1000,carEngine=1000;
 int particles,triangles;
 bool fxWater,fxGrass,assets=true;
@@ -135,10 +135,18 @@ Word* finish(){
     case GET_PED_BONE_COORDS:if(args[0]!=1)fp(5,1);break;
     case SET_PLAYER_INVINCIBLE:invincible=int(args[1]);break;
     case SET_ENTITY_HEADING:if(args[0]==Word(player))runHeading=value(args[1]);break;
+    case SET_ENTITY_MAX_SPEED:
+        assert(argc==2);simLimit=value(args[1]);break;
     case SET_ENTITY_VELOCITY:
         if(args[0]==22)++vehicleWaves;
         if(args[0]==12)pedVelocity={value(args[1]),value(args[2]),value(args[3])};
-        if(args[0]==Word(player))commandedVelocity={value(args[1]),value(args[2]),value(args[3])};
+        if(args[0]==Word(player)){
+            commandedVelocity={value(args[1]),value(args[2]),value(args[3])};
+            if(applySimLimit){
+                float speed=commandedVelocity.length();
+                measured=speed>simLimit?commandedVelocity.normal()*simLimit:commandedVelocity;
+            }
+        }
         break;
     case SET_ENTITY_HAS_GRAVITY:gravity=int(args[1]);break;
     case GET_ENTITY_HEIGHT_ABOVE_GROUND:fp(altitude);break;
@@ -238,7 +246,7 @@ int main(){
     assert(configure("BlackWhite-Reference.ini")&&!settings.hidden);
     assert(cfg.Speedometer.Enabled&&cfg.Effects.Hover&&cfg.Effects.CrackMs==4500);
     assert(!configure("README.md")&&!settings.hidden);
-    save(path,"BlackWhite.ini");assert(configure(path));assert(count==629);
+    save(path,"BlackWhite.ini");assert(configure(path));assert(count==630);
     assert(settings.hidden&&settings.unlimited&&settings.interval==100);
     assert(is(cfg.Reticle.Style,"shield")&&cfg.Overheat.LaserMaxMs==5000&&cfg.Overheat.LaserCooldownMs==4000);
     press(121);assert(enabled&&invincible);
@@ -333,12 +341,15 @@ int main(){
     assert(vision.active);step(10);assert(!vision.active);
     step(3999);assert(!vision.active);step(1);assert(vision.active);
     held['R']=false;step();
-    puts("PASS 629 options, heat carryover, 5 s limit, 4 s cooldown");
+    puts("PASS 630 options, heat carryover, 5 s limit, 4 s cooldown");
     held[32]=true;step();assert(is(lastAnim,"charge"));held[32]=false;step(249);
     assert(!flight.air&&is(lastAnim,"launch"));step(700);
     #include "flight.inc"
     #include "landing_fx.inc"
+    applySimLimit=true;
     #include "flight_v4.inc"
+    applySimLimit=false;measured={};assert(simLimit==150.f);
+    puts("PASS simulated 150 m/s cap: measured boost, superboost and landing reset");
     press('F');assert(carry.id==22);press('F');step(520);assert(!carry.id);
     press('N');press('P');press('Y');assert(senses.xray&&senses.hearing&&slow);
     press('Y');assert(!slow);press('V');step(600);assert(cooldown[ThunderClap].busy());
