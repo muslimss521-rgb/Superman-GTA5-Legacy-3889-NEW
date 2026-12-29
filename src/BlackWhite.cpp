@@ -4,6 +4,7 @@
 #include "vision.hpp"
 #include "effects/events.hpp"
 #include "movement.hpp"
+#include "impacts.hpp"
 #include "combat.hpp"
 #include "powers.hpp"
 #include "hud.hpp"
@@ -15,7 +16,7 @@ bool enabled,wasInvincible,wasRagdoll;
 char path[610];
 void disable(){
     if(!enabled)return;
-    Fx::reset();
+    Fx::reset();impacts={};
     vision.stop();vision.clearFires();powers.change(0);carry.drop();combat.cancel();flight.stop();senses.reset();
     animations.clearUpper();
     for(auto& s:effects)if(s.id)s.release(true);
@@ -111,7 +112,7 @@ void updateMod(bool startup){
     if(call(DOES_ANIM_DICT_EXIST,v4Dict))loaded(v4Dict);
     if(combat.enabled||input.down[HeatVision])call(DISABLE_PLAYER_FIRING,frame.player,1);
     bool busy=combat.tick();
-    if(!busy){flight.tick();carry.tick();}
+    if(!busy){flight.tick();carry.tick();impacts.tick();}
     else if(flight.current!=State::SpecialAction)flight.OnEnter(State::SpecialAction);
     bool free=!busy&&!carry.id;
     vision.tick(free&&input.down[HeatVision]&&!slow,combat.target,flight.ownsBody());

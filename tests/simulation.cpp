@@ -13,6 +13,9 @@ unsigned mciSendStringA(Text,char*,unsigned,void*){return 0;}
 namespace BW {
 Word code,args[40],response[4];
 int argc,current=12,bullets,explosions,frozen,lights,damaged,lines,shotsByMode[5],invincible,gravity=1;
+int impactTarget,impulses,ragdolls;
+V impulse,lever,dent,pedVelocity,targetVelocity;
+float dentPower,probeDistance;
 V commandedVelocity;float runHeading;
 float altitude=15,carBody=1000,carEngine=1000;
 int particles,triangles;
@@ -97,11 +100,24 @@ Word* finish(){
     case REQUEST_WEAPON_ASSET:assert(args[1]==31&&args[2]==0);requests++;break;
     case HAS_WEAPON_ASSET_LOADED:response[0]=weaponReady;break;
     case DRAW_LIGHT_WITH_RANGE:++screenLights;break;
-    case SET_VEHICLE_DAMAGE:++carDents;break;
+    case GET_ENTITY_VELOCITY:
+        if(args[0]==Word(impactTarget)){fp(targetVelocity.x);fp(targetVelocity.y,1);fp(targetVelocity.z,2);}
+        break;
+    case GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS:
+        if(impactTarget){assert(value(args[1])==7&&value(args[2])==8);fp(-.92f);fp(1.3f,1);fp(.24f,2);}
+        break;
+    case BodyImpacts::applyForce:
+        assert(argc==14&&args[0]==22&&args[1]==1&&!args[9]&&args[10]&&!args[11]);
+        impulse={value(args[2]),value(args[3]),value(args[4])};
+        lever={value(args[5]),value(args[6]),value(args[7])};++impulses;break;
+    case SET_PED_TO_RAGDOLL:++ragdolls;break;
+    case SET_VEHICLE_DAMAGE:
+        dent={value(args[1]),value(args[2]),value(args[3])};dentPower=value(args[4]);++carDents;break;
     case GET_PED_BONE_COORDS:if(args[0]!=1)fp(5,1);break;
     case SET_PLAYER_INVINCIBLE:invincible=int(args[1]);break;
     case SET_ENTITY_HEADING:if(args[0]==Word(player))runHeading=value(args[1]);break;
     case SET_ENTITY_VELOCITY:
+        if(args[0]==12)pedVelocity={value(args[1]),value(args[2]),value(args[3])};
         if(args[0]==Word(player))commandedVelocity={value(args[1]),value(args[2]),value(args[3])};
         break;
     case SET_ENTITY_HAS_GRAVITY:gravity=int(args[1]);break;
@@ -129,8 +145,18 @@ Word* finish(){
     case HAS_ANIM_DICT_LOADED:response[0]=loadedDict&&(!is(Text(args[0]),v4Dict)||v4Ready);break;
     case IS_ENTITY_A_PED:response[0]=args[0]!=22&&args[0]!=33;break;
     case IS_ENTITY_A_VEHICLE:response[0]=args[0]==22;break;
-    case PROBE:if(args[6]==19){response[0]=199;break;}++probes;assert(argc==9);response[0]=99;break;
+    case PROBE:
+        if(args[6]==BodyImpacts::mask){
+            response[0]=201;probeDistance=value(args[4])-value(args[1]);break;
+        }
+        if(args[6]==19){response[0]=199;break;}++probes;assert(argc==9);response[0]=99;break;
     case _GET_RAYCAST_RESULT:
+        if(args[0]==201){
+            *reinterpret_cast<int*>(args[1])=1;
+            auto p=reinterpret_cast<Slots*>(args[2]);p->x=7;p->y=8;
+            reinterpret_cast<Slots*>(args[3])->y=-1;
+            *reinterpret_cast<int*>(args[4])=impactTarget;response[0]=2;break;
+        }
         if(args[0]==199){
             *reinterpret_cast<int*>(args[1])=1;
             reinterpret_cast<Slots*>(args[2])->z=-altitude;
@@ -342,4 +368,5 @@ int main(){
     puts("PASS telescope, breath heat, wind, tornado, pound, burst, takedown, uppercut");
     puts("PASS carry, sight, hearing, time, clap, lock, piledrive, cleanup and timer rollover");
     #include "effects.inc"
+    #include "impacts.inc"
 }

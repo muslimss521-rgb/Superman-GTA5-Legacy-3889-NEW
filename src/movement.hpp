@@ -26,9 +26,9 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
     FlightRotation rotation;
     FlightCamera camera;
     LandingController ground;
-    bool air,charging,fast,landed,advancing,colliding;
+    bool air,charging,fast,landed,advancing;
     Time pressed,forwardStart;
-    Timer grace,landing,crash,knock,secondShift;
+    Timer grace,landing,secondShift;
     float fall;
     float speedScale()const{return clamp(cfg.Flight.SpeedMultiplier,.1f,5.f);}
     bool ownsBody()const{return air||landingState(current)||current==S::TakeOff;}
@@ -60,7 +60,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
             call(SET_ENTITY_ROTATION,frame.hero,0.f,0.f,rotation.yaw,2,1);
             audio(1);
         }
-        air=charging=advancing=colliding=holding=false;
+        air=charging=advancing=holding=false;
         velocity={};camera={};ground={};secondShift={};fall=0;
     }
     void stop(){
@@ -312,14 +312,6 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
             request(resume);
             camera.pitch=frame.rotation.x;
         }
-        bool contact=call(HAS_ENTITY_COLLIDED_WITH_ANYTHING,h);
-        float speed=velocity.length();
-        // Preserve the flight task and its speed even when GTA blocks displacement.
-        if(contact&&!colliding&&!grace.busy()&&speed>f.ImpactSpeed&&
-           vector(GET_ENTITY_VELOCITY,h).length()<speed*.45f&&crash.every(f.ImpactCooldownMs)){
-            if(f.FlyThroughDamage)wave(frame.pos,3.f,12.f,2.f);
-        }
-        colliding=contact;
         float x=input.x,y=input.y,z=float(input.down[Fly]-lower);
         bool brake=y<-.15f&&(powered(current)||cruising(current));
         bool shift=y>.15f&&input.down[Supersonic];
@@ -353,8 +345,6 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
             }
         }
         move(h,stepVelocity);rotation.update(current,x,camera.pitch,y>.15f?-45.f*x:0);
-        if(f.KnockPedsInFlight&&speed>f.FlightKnockMinSpeed&&knock.every(85))
-            around(frame.pos,f.FlightKnockRadius,1,[&](int e,V d,int){shove(e,velocity*.6f+d.normal()*10);});
     }
 } flight;
 void attach(int e,V offset){
