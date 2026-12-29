@@ -68,6 +68,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         request(S::Disabled);
     }
     void start(){
+        Fx::events.launch=true;
         air=true;charging=landed=false;rotation.start();
         call(SET_RUN_SPRINT_MULTIPLIER_FOR_PLAYER,frame.player,1.f);
         call(SET_ENTITY_HAS_GRAVITY,frame.hero,0);
@@ -80,6 +81,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         if(super)request(S::LandingSuperBoost,"superboost_to_land");
         else one(hard?S::LandingHard:S::LandingSoft,cfg.Animations.Landing);
         if(!landingState(current)||current==S::LandingPrepare)return;
+        if(air){Fx::events.impact=true;Fx::events.speed=speed;}
         landed=true;fall=0;sonic(false);velocity={};move(frame.hero,{});
         if(hard&&landing.every(650)){
             wave(frame.pos,l.ShockRadius,l.ShockForce,l.ShockLift);
@@ -119,6 +121,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
             float heading=wrap(frame.rotation.z-45.f*input.x);
             V along={-sine(heading*rad),cosine(heading*rad),0};
             call(SET_ENTITY_HEADING,h,heading);
+            Fx::events.running=true;Fx::events.along=along;
             move(h,along*(cfg.SuperSpeed.SpeedBoost*rate())+up*vz);
         }
     }
@@ -228,6 +231,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         ground.scan(velocity,true);
         if(ground.valid&&ground.distance<=cfg.Landing.ContactHeight+.03f){
             // Relinquish flight physics immediately, even if the ground clip is unavailable.
+            Fx::events.soft=true;
             move(h,{});landed=true;
             if(!one(S::SoftTouchdown,cfg.Animations.Landing))request(S::Disabled);
             restore();

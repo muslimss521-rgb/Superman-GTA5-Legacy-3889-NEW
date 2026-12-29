@@ -917,6 +917,36 @@ struct DebugOptions {
         optional(s,"Y",Y,0.12f);
     }
 };
+struct EffectsOptions {
+    bool Takeoff;
+    bool Hover;
+    bool Flight;
+    bool Boost;
+    bool SuperBoost;
+    bool Turns;
+    bool HardLanding;
+    bool SoftLanding;
+    bool Sprint;
+    bool Lasers;
+    float HoverRange;
+    float WindGain;
+    int CrackMs;
+    void load(const char* s){
+        optional(s,"Takeoff",Takeoff,true);
+        optional(s,"Hover",Hover,true);
+        optional(s,"Flight",Flight,true);
+        optional(s,"Boost",Boost,true);
+        optional(s,"SuperBoost",SuperBoost,true);
+        optional(s,"Turns",Turns,true);
+        optional(s,"HardLanding",HardLanding,true);
+        optional(s,"SoftLanding",SoftLanding,true);
+        optional(s,"Sprint",Sprint,true);
+        optional(s,"Lasers",Lasers,true);
+        optional(s,"HoverRange",HoverRange,5.0f);
+        optional(s,"WindGain",WindGain,1.6f);
+        optional(s,"CrackMs",CrackMs,4500);
+    }
+};
 struct Profile {
     KeysOptions Keys;
     ControllerOptions Controller;
@@ -953,6 +983,7 @@ struct Profile {
     SuperBoostOptions SuperBoost;
     CameraOptions Camera;
     DebugOptions Debug;
+    EffectsOptions Effects;
     Beam laser[5];
     void load(){
         Keys.load("Keys");
@@ -995,6 +1026,7 @@ struct Profile {
         SuperBoost.load("SuperBoost");
         Camera.load("Camera");
         Debug.load("Debug");
+        Effects.load("Effects");
     }
 };
 enum Action {

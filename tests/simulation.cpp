@@ -15,6 +15,9 @@ Word code,args[40],response[4];
 int argc,current=12,bullets,explosions,frozen,lights,damaged,lines,shotsByMode[5],invincible,gravity=1;
 V commandedVelocity;float runHeading;
 float altitude=15,carBody=1000,carEngine=1000;
+int particles,triangles;
+bool fxWater,fxGrass;
+char lastParticle[90];
 int shakes;bool simulateDamage,collided;
 bool hitWorld=true,weaponReady=true;
 int pedLoss,objectLoss,bodyHits,engineHits;
@@ -48,7 +51,19 @@ Word* finish(){
     memset(response,0,sizeof(response));
     switch(code){
     case HAS_ENTITY_COLLIDED_WITH_ANYTHING:response[0]=collided;break;
+    case Fx::drawPoly:assert(argc==13);++triangles;break;
+    case Fx::materialResult:
+        assert(argc==6);
+        *reinterpret_cast<int*>(args[1])=1;
+        reinterpret_cast<Slots*>(args[2])->z=-1;
+        reinterpret_cast<Slots*>(args[3])->z=1;
+        *reinterpret_cast<unsigned*>(args[4])=1001;
+        response[0]=2;break;
+    case Fx::waterHeight:
+        if(fxWater){*reinterpret_cast<float*>(args[3])=-.5f;response[0]=1;}
+        break;
     case START_PARTICLE_FX_NON_LOOPED_AT_COORD:
+        ++particles;save(lastParticle,Text(args[0]));
         if(vision.active&&is(Text(args[0]),"bul_carmetal"))assert(vision.index==1);
         break;
     case START_ENTITY_FIRE:if(simulateDamage)assert(args[0]!=22);break;
@@ -74,7 +89,9 @@ Word* finish(){
         for(int k=1;k<=4;k++)q+=value(args[k])*value(args[k]);
         assert(fabs(q-1)<.0001f);break;
     }
-    case GET_HASH_KEY:save(lastWeapon,Text(args[0]));response[0]=124+vision.index;break;
+    case GET_HASH_KEY:
+        if(is(Text(args[0]),fxGrass?"grass":"tarmac")){response[0]=1001;break;}
+        save(lastWeapon,Text(args[0]));response[0]=124+vision.index;break;
     case DELETE_ENTITY:assert(*reinterpret_cast<int*>(args[0])==12);++removed;break;
     case GET_WEAPON_DAMAGE:assert(false);break;
     case REQUEST_WEAPON_ASSET:assert(args[1]==31&&args[2]==0);requests++;break;
@@ -173,8 +190,9 @@ void step(int ms=16){
 void press(int key){held[key]=1;step();held[key]=0;step();}
 int main(){
     assert(configure("BlackWhite-Reference.ini")&&!settings.hidden);
+    assert(cfg.Effects.Hover&&cfg.Effects.CrackMs==4500);
     assert(!configure("README.md")&&!settings.hidden);
-    save(path,"BlackWhite.ini");assert(configure(path));assert(count==594);
+    save(path,"BlackWhite.ini");assert(configure(path));assert(count==607);
     assert(settings.hidden&&settings.unlimited&&settings.interval==100);
     assert(is(cfg.Reticle.Style,"shield")&&cfg.Overheat.LaserMaxMs==5000&&cfg.Overheat.LaserCooldownMs==4000);
     press(121);assert(enabled&&invincible);
@@ -269,7 +287,7 @@ int main(){
     assert(vision.active);step(10);assert(!vision.active);
     step(3999);assert(!vision.active);step(1);assert(vision.active);
     held['R']=false;step();
-    puts("PASS 594 options, heat carryover, 5 s limit, 4 s cooldown");
+    puts("PASS 607 options, heat carryover, 5 s limit, 4 s cooldown");
     held[32]=true;step();assert(is(lastAnim,"charge"));held[32]=false;step(249);
     assert(!flight.air&&is(lastAnim,"launch"));step(700);
     #include "flight.inc"
@@ -323,5 +341,5 @@ int main(){
     puts("PASS reload, 249/250 ms, single landing wave, fallback, 15 s eyes, 30/60/120 FPS");
     puts("PASS telescope, breath heat, wind, tornado, pound, burst, takedown, uppercut");
     puts("PASS carry, sight, hearing, time, clap, lock, piledrive, cleanup and timer rollover");
+    #include "effects.inc"
 }
-

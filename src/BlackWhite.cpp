@@ -2,10 +2,12 @@
 #include "core.hpp"
 #include "animation.hpp"
 #include "vision.hpp"
+#include "effects/events.hpp"
 #include "movement.hpp"
 #include "combat.hpp"
 #include "powers.hpp"
 #include "hud.hpp"
+#include "effects/update.hpp"
 
 namespace BW {
 int heroModel;
@@ -13,6 +15,7 @@ bool enabled,wasInvincible,wasRagdoll;
 char path[610];
 void disable(){
     if(!enabled)return;
+    Fx::reset();
     vision.stop();vision.clearFires();powers.change(0);carry.drop();combat.cancel();flight.stop();senses.reset();
     animations.clearUpper();
     for(auto& s:effects)if(s.id)s.release(true);
@@ -92,6 +95,7 @@ void updateMod(bool startup){
         return;
     }
     if(!focus){
+        Fx::reset();
         vision.stop();powers.change(0);senses.close();senses.timeMode(false);
         if(flight.charging){flight.charging=false;flight.request(State::Grounded);}
         combat.cancel();
@@ -112,6 +116,7 @@ void updateMod(bool startup){
     bool free=!busy&&!carry.id;
     vision.tick(free&&input.down[HeatVision]&&!slow,combat.target,flight.ownsBody());
     powers.tick(free&&!vision.active&&!slow);
+    Fx::tick();
     drawHud();
 }
 void tick(bool startup){
