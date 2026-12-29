@@ -55,6 +55,28 @@ void diagnostics(){
     sprintf(line,"Pitch %.1f   Roll %.1f   Yaw %.1f",flight.rotation.pitch,flight.rotation.roll,flight.rotation.yaw);row();
     sprintf(line,"Recoveries %d   Restarts %d   %.0f FPS",animations.watch.count,animations.watch.restarts,1.f/dt);row();
 }
+void speedometer(){
+    const auto& meter=cfg.Speedometer;
+    if(!meter.Enabled||!flight.air||flight.landed)return;
+    float scale=clamp(meter.Scale,.6f,1.6f);
+    float unit=scale*1.77778f/clamp(real(GET_ASPECT_RATIO,0),1.25f,4);
+    float w=.118f*unit,h=.064f*scale;
+    float x=clamp(meter.X,.025f+w*.5f,.975f-w*.5f);
+    float y=clamp(meter.Y,.025f+h*.5f,.975f-h*.5f);
+    float top=cfg.SuperBoost.SpeedKmh;
+    if(top<=0)top=cfg.Flight.SupersonicSpeed*clamp(cfg.SuperBoost.SpeedScale,.1f,5)*flight.speedScale()*3.6f;
+    float fill=clamp(frame.speedKmh/clamp(top,1,3600),0,1);
+    float left=x-w*.43f,barY=y+h*.34f;
+    bool boost=powered(flight.current);
+    int red=boost?255:74,green=flight.fast?81:boost?185:202,blue=boost?62:255;
+    rect(x,y,w,h,9,16,26,186);
+    rect(x,barY,w*.86f,.004f*scale,70,83,98,220);
+    if(fill>0)rect(left+w*.43f*fill,barY,w*.86f*fill,.004f*scale,red,green,blue);
+    char digits[16];
+    sprintf(digits,"%d",int(clamp(frame.speedKmh,0,99999)+.5f));
+    label(digits,left,y-.031f*scale,.57f*scale);
+    label("KM/H",x+.012f*unit,y-.018f*scale,.32f*scale);
+}
 void drawHud(){
     diagnostics();
     if(cfg.General.Notifications&&notice.busy())label(message,.39f,.83f,.44f);
@@ -69,6 +91,7 @@ void drawHud(){
         });
     }
     auto& g=cfg.General;if(!g.ShowHud)return;
+    speedometer();
     float x=g.HudX,y=g.HudY;
     auto row=[&](Text s){label(s,x,y,g.HudScale);y+=.031f;};
     row("~b~BlackWhite");row(cfg.laser[vision.index].Name);

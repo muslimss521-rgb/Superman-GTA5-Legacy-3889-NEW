@@ -54,9 +54,12 @@ struct Input {
 struct Frame {
     int hero,player;
     V pos,cam,eye,dir,right,vertical,rotation;
-    float height,rx,ry;
+    float height,rx,ry,speedKmh;
     void update(){
         pos=vector(GET_ENTITY_COORDS,hero,0);
+        // Sample before flight writes a new velocity for the next physics step.
+        if(cfg.General.ShowHud&&cfg.Speedometer.Enabled)
+            speedKmh=vector(GET_ENTITY_VELOCITY,hero).length()*3.6f;
         cam=vector(GET_GAMEPLAY_CAM_COORD);
         rotation=vector(GET_GAMEPLAY_CAM_ROT,2);
         float pitch=rotation.x*rad,yaw=rotation.z*rad;

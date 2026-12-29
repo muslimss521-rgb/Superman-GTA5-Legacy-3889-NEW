@@ -951,6 +951,18 @@ struct EffectsOptions {
         optional(s,"CrackMs",CrackMs,4500);
     }
 };
+struct SpeedometerOptions {
+    bool Enabled;
+    float X;
+    float Y;
+    float Scale;
+    void load(const char* s){
+        optional(s,"Enabled",Enabled,true);
+        optional(s,"X",X,0.865f);
+        optional(s,"Y",Y,0.825f);
+        optional(s,"Scale",Scale,1.0f);
+    }
+};
 struct Profile {
     KeysOptions Keys;
     ControllerOptions Controller;
@@ -988,6 +1000,7 @@ struct Profile {
     CameraOptions Camera;
     DebugOptions Debug;
     EffectsOptions Effects;
+    SpeedometerOptions Speedometer;
     Beam laser[5];
     void load(){
         Keys.load("Keys");
@@ -1031,6 +1044,7 @@ struct Profile {
         Camera.load("Camera");
         Debug.load("Debug");
         Effects.load("Effects");
+        Speedometer.load("Speedometer");
     }
 };
 enum Action {

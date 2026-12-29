@@ -18,6 +18,7 @@ bool touchingTarget;
 int impactTarget,impulses,ragdolls;
 V impulse,lever,dent,pedVelocity,targetVelocity;
 float dentPower,probeDistance;
+char lastText[128],speedText[128];int meters;V measured;
 V commandedVelocity;float runHeading;
 float altitude=15,carBody=1000,carEngine=1000;
 int particles,triangles;
@@ -102,7 +103,11 @@ Word* finish(){
     case REQUEST_WEAPON_ASSET:assert(args[1]==31&&args[2]==0);requests++;break;
     case HAS_WEAPON_ASSET_LOADED:response[0]=weaponReady;break;
     case DRAW_LIGHT_WITH_RANGE:++screenLights;break;
+    case TEXT_ADD:
+        if(is(Text(args[0]),"KM/H")){save(speedText,lastText);++meters;}
+        save(lastText,Text(args[0]));break;
     case GET_ENTITY_VELOCITY:
+        if(args[0]==Word(player)){fp(measured.x);fp(measured.y,1);fp(measured.z,2);}
         if(args[0]==Word(impactTarget)){fp(targetVelocity.x);fp(targetVelocity.y,1);fp(targetVelocity.z,2);}
         break;
     case GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS:
@@ -224,9 +229,9 @@ void step(int ms=16){
 void press(int key){held[key]=1;step();held[key]=0;step();}
 int main(){
     assert(configure("BlackWhite-Reference.ini")&&!settings.hidden);
-    assert(cfg.Effects.Hover&&cfg.Effects.CrackMs==4500);
+    assert(cfg.Speedometer.Enabled&&cfg.Effects.Hover&&cfg.Effects.CrackMs==4500);
     assert(!configure("README.md")&&!settings.hidden);
-    save(path,"BlackWhite.ini");assert(configure(path));assert(count==609);
+    save(path,"BlackWhite.ini");assert(configure(path));assert(count==613);
     assert(settings.hidden&&settings.unlimited&&settings.interval==100);
     assert(is(cfg.Reticle.Style,"shield")&&cfg.Overheat.LaserMaxMs==5000&&cfg.Overheat.LaserCooldownMs==4000);
     press(121);assert(enabled&&invincible);
@@ -321,7 +326,7 @@ int main(){
     assert(vision.active);step(10);assert(!vision.active);
     step(3999);assert(!vision.active);step(1);assert(vision.active);
     held['R']=false;step();
-    puts("PASS 609 options, heat carryover, 5 s limit, 4 s cooldown");
+    puts("PASS 613 options, heat carryover, 5 s limit, 4 s cooldown");
     held[32]=true;step();assert(is(lastAnim,"charge"));held[32]=false;step(249);
     assert(!flight.air&&is(lastAnim,"launch"));step(700);
     #include "flight.inc"
@@ -377,4 +382,17 @@ int main(){
     puts("PASS carry, sight, hearing, time, clap, lock, piledrive, cleanup and timer rollover");
     #include "effects.inc"
     #include "impacts.inc"
+    flight={};frame.hero=player;meters=0;
+    drawHud();assert(!meters);
+    flight.air=true;flight.velocity={0,500,0};
+    auto checkMeter=[](V actual,Text expected){
+        int before=meters;measured=actual;frame.update();drawHud();
+        assert(meters==before+1&&is(speedText,expected));
+    };
+    checkMeter({},"0");checkMeter({3,4,0},"18");
+    checkMeter({0,800.f/3.6f,0},"800");checkMeter({0,0,-500},"1800");
+    flight.landed=true;drawHud();flight.landed=false;
+    cfg.Speedometer.Enabled=false;drawHud();cfg.Speedometer.Enabled=true;
+    cfg.General.ShowHud=false;drawHud();assert(meters==4);
+    puts("PASS measured flight speed, hover, boost, vertical dive, touchdown and HUD switches");
 }
