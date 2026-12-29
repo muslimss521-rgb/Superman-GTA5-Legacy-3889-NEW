@@ -174,7 +174,7 @@ void press(int key){held[key]=1;step();held[key]=0;step();}
 int main(){
     assert(configure("BlackWhite-Reference.ini")&&!settings.hidden);
     assert(!configure("README.md")&&!settings.hidden);
-    save(path,"BlackWhite.ini");assert(configure(path));assert(count==590);
+    save(path,"BlackWhite.ini");assert(configure(path));assert(count==594);
     assert(settings.hidden&&settings.unlimited&&settings.interval==100);
     assert(is(cfg.Reticle.Style,"shield")&&cfg.Overheat.LaserMaxMs==5000&&cfg.Overheat.LaserCooldownMs==4000);
     press(121);assert(enabled&&invincible);
@@ -269,7 +269,7 @@ int main(){
     assert(vision.active);step(10);assert(!vision.active);
     step(3999);assert(!vision.active);step(1);assert(vision.active);
     held['R']=false;step();
-    puts("PASS 590 options, heat carryover, 5 s limit, 4 s cooldown");
+    puts("PASS 594 options, heat carryover, 5 s limit, 4 s cooldown");
     held[32]=true;step();assert(is(lastAnim,"charge"));held[32]=false;step(249);
     assert(!flight.air&&is(lastAnim,"launch"));step(700);
     #include "flight.inc"

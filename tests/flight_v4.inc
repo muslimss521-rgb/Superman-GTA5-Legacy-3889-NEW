@@ -5,6 +5,37 @@
         altitude=50;cameraYaw=cameraPitch=0;held[32]=true;step();
         check("Levitate_Entrance",250);held[32]=false;check("Levitate_Idle",1920);
     };
+    for(int fps:rates){
+        liftV4();step(500);
+        int ms=(1000+fps/2)/fps;
+        altitude=10;held['X']=true;step(ms);
+        assert(flight.current==S::SoftDescent&&flight.air&&!gravity&&commandedVelocity.z<0);
+        held['X']=false;step(ms);
+        assert(flight.current==S::HoverIdle&&flight.air&&!gravity&&commandedVelocity.length()==0);
+        held['X']=true;altitude=cfg.Landing.ContactHeight+.08f;step(ms);
+        held['X']=false;step(ms);
+        assert(flight.current==S::HoverIdle&&flight.air&&!gravity&&commandedVelocity.z==0);
+        altitude=12;cameraPitch=-48;cameraYaw=64;
+        int playsBefore=plays,wavesBefore=explosions;
+        held['X']=true;float peak=0;bool slowed=false;
+        for(int i=0;i<4*fps&&flight.air;i++){
+            step(ms);
+            assert(!commandedVelocity.x&&!commandedVelocity.y);
+            float down=-commandedVelocity.z;
+            if(down>peak)peak=down;
+            if(peak>6.9f&&down>0&&down<3)slowed=true;
+            altitude-=down*dt;
+            assert(altitude>=cfg.Landing.ContactHeight-.001f);
+        }
+        assert(peak>6.9f&&peak<=7.001f&&slowed);
+        assert(!flight.air&&gravity&&flight.current==S::SoftTouchdown);
+        assert(plays==playsBefore+1&&is(lastAnim,"land")&&wavesBefore==explosions);
+        if(fps==60)held['X']=false;
+        for(int i=0;i<2*fps;i++)step(ms);
+        assert(!flight.air&&gravity&&flight.current==S::Grounded&&plays==playsBefore+1);
+        held['X']=false;step();
+    }
+    puts("PASS hold X to descend, release to hover, feet landing and gravity at contact at 30-144 FPS");
     auto turns=[&](Text back,Text forward,Text base){
         step(160);
         cameraYaw=-170;check(back,16);
@@ -68,6 +99,7 @@
     };
     held[160]=true;check("Flying_Accelerate");int boostPlays=plays;
     for(int i=0;i<300;i++)step();
+    held['X']=true;step();held['X']=false;step();
     assert(!flight.fast&&flight.current==S::Boost&&plays==boostPlays);
     assert(fabs(commandedVelocity.length()-157.5f)<.1f);
     turns("Flying_Turn_Back","Flying_Turn_Forward","Flying_Accelerate");

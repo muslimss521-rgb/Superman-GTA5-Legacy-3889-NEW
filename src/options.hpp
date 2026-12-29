@@ -29,6 +29,7 @@ struct KeysOptions {
     int Piledrive;
     int SolarFlare;
     int CombatMode;
+    int SoftLand;
     void load(const char* s){
         read(s,"Toggle",Toggle);
         read(s,"Fly",Fly);
@@ -59,6 +60,7 @@ struct KeysOptions {
         read(s,"Piledrive",Piledrive);
         read(s,"SolarFlare",SolarFlare);
         read(s,"CombatMode",CombatMode);
+        optional(s,"SoftLand",SoftLand,88);
     }
 };
 struct ControllerOptions {
@@ -186,6 +188,9 @@ struct FlightOptions {
     }
 };
 struct LandingOptions {
+    float SoftMaxSpeed;
+    float SoftContactSpeed;
+    float SoftBrakeHeight;
     float DiveMinSpeed;
     float DiveTolerance;
     float ContactHeight;
@@ -203,6 +208,9 @@ struct LandingOptions {
     int ShockExplosionType;
     float ShockCameraShake;
     void load(const char* s){
+        optional(s,"SoftMaxSpeed",SoftMaxSpeed,7.0f);
+        optional(s,"SoftContactSpeed",SoftContactSpeed,2.0f);
+        optional(s,"SoftBrakeHeight",SoftBrakeHeight,1.5f);
         optional(s,"DiveMinSpeed",DiveMinSpeed,140.0f);
         optional(s,"DiveTolerance",DiveTolerance,2.0f);
         optional(s,"ContactHeight",ContactHeight,1.08f);
@@ -990,7 +998,7 @@ struct Profile {
     }
 };
 enum Action {
-    Toggle, Fly, Descend, Land, Supersonic, HeatVision, FreezeBreath, LiftThrow, GroundPound, XRayVision, ThunderClap, TornadoSpin, SuperBreath, BulletTime, UppercutLaunch, Takedown, LockTarget, Laser1, Laser2, Laser3, Laser4, Laser5, LaserCycle, Telescope, SuperHearing, Piledrive, SolarFlare, CombatMode, Actions
+    Toggle, Fly, Descend, Land, Supersonic, HeatVision, FreezeBreath, LiftThrow, GroundPound, XRayVision, ThunderClap, TornadoSpin, SuperBreath, BulletTime, UppercutLaunch, Takedown, LockTarget, Laser1, Laser2, Laser3, Laser4, Laser5, LaserCycle, Telescope, SuperHearing, Piledrive, SolarFlare, CombatMode, SoftLand, Actions
 };
 void bindings(Profile& p,int* key,int* pad){
     key[Toggle]=p.Keys.Toggle; pad[Toggle]=-1;
@@ -1021,4 +1029,5 @@ void bindings(Profile& p,int* key,int* pad){
     key[Piledrive]=p.Keys.Piledrive; pad[Piledrive]=p.Controller.Piledrive;
     key[SolarFlare]=p.Keys.SolarFlare; pad[SolarFlare]=p.Controller.SolarFlare;
     key[CombatMode]=p.Keys.CombatMode; pad[CombatMode]=p.Controller.CombatMode;
+    key[SoftLand]=p.Keys.SoftLand; pad[SoftLand]=-1;
 }

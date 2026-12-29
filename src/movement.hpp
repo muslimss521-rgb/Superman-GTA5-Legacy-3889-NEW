@@ -219,6 +219,23 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
             if(current!=S::FlightStart||complete())fly(0,x,camera.pitch);
         }else hover(x,y,z);
     }
+    void softDescent(){
+        int h=frame.hero;
+        if(current!=S::SoftDescent){
+            if(!request(S::SoftDescent,cfg.Flight.HoverAnim,true))return;
+            velocity={};holding=false;
+        }
+        ground.scan(velocity,true);
+        if(ground.valid&&ground.distance<=cfg.Landing.ContactHeight+.03f){
+            // Relinquish flight physics immediately, even if the ground clip is unavailable.
+            move(h,{});landed=true;
+            if(!one(S::SoftTouchdown,cfg.Animations.Landing))request(S::Disabled);
+            restore();
+            return;
+        }
+        velocity=ground.landingStep(up*(-ground.softSpeed(-velocity.z)));
+        move(h,velocity);rotation.update(current,0,0);
+    }
     void tick(){
         int h=frame.hero;auto& f=cfg.Flight;
         if(input.y<=.15f||!air||landingState(current))secondShift={};
@@ -230,7 +247,13 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         OnUpdate(air);
         if(current==S::Disabled){restore();return;}
         call(DISABLE_CONTROL_ACTION,0,22,1);
-        if(landingState(current)&&current!=S::LandingPrepare){finishLanding();return;}
+        if(current==S::SoftTouchdown){
+            if(complete())request(S::Grounded);
+            return;
+        }
+        if(landingState(current)&&current!=S::LandingPrepare&&current!=S::SoftDescent){
+            finishLanding();return;
+        }
         if(!air){
             onGround();
             if(air)move(h,velocity);
@@ -241,6 +264,16 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         bool lower=input.down[Descend]||input.down[Land];
         bool canLand=!input.down[Fly]&&!grace.busy()&&current!=S::TakeOff&&
                      current!=S::Interrupted&&current!=S::Recovery;
+        bool soft=canLand&&input.down[SoftLand]&&!lower&&!input.x&&!input.y&&!input.down[Supersonic];
+        if(soft&&(current==S::HoverIdle||current==S::SoftDescent)){
+            softDescent();return;
+        }
+        if(current==S::SoftDescent){
+            // Re-anchor here, never pull the player back to the original hover height.
+            velocity={};holding=false;move(h,{});
+            request(S::HoverIdle,cfg.Flight.HoverAnim,true);
+            return;
+        }
         bool manual=canLand&&input.down[Land];
         ground.scan(velocity*rate(),lower);
         if(manual){

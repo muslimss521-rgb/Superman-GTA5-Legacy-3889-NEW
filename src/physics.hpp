@@ -164,6 +164,16 @@ struct LandingController {
         // Only a floor directly below the ped can confirm touchdown.
         if(!valid)distance=frame.height;
     }
+    float softSpeed(float speed)const{
+        auto& l=cfg.Landing;
+        float cap=clamp(l.SoftMaxSpeed,.5f,30.f);
+        float contact=clamp(l.SoftContactSpeed,.1f,cap);
+        float zone=clamp(l.SoftBrakeHeight,.1f,20.f);
+        float gap=valid?clamp(distance-l.ContactHeight,0,zone):zone;
+        // v^2 = v_contact^2 + 2*a*gap, with constant braking over the last zone.
+        float limit=float(sqrt(double(contact*contact+(cap*cap-contact*contact)*gap/zone)));
+        return clamp(speed+9.81f*dt,0,limit);
+    }
     V landingStep(V command)const{
         float gap=distance-cfg.Landing.ContactHeight;
         float drop=-command.z*dt;

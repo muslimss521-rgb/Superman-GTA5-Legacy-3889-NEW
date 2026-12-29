@@ -7,7 +7,7 @@ Jump_Start — Исключён по выбору автора
 Jump_air — Исключён по выбору автора
 Kneeling_Tired LandingSoft/LandingHard/LandingSuperBoost Удар и поза на колене
 Levitate_Entrance TakeOff Удержание пробела
-Levitate_Idle HoverIdle/HoverUp/HoverDown Зависание и вертикальное движение
+Levitate_Idle HoverIdle/HoverUp/HoverDown/SoftDescent Зависание и вертикальное движение, снижение по X
 Levitate_Forward HoverForward/FlightNormal W
 Levitate_Backward HoverBackward S
 Levitate_Turn_Left HoverLeft/FlightTurnLeft A
@@ -61,7 +61,7 @@ boost_in BoostStart Начало ускорения
 boost_out BoostExit Выход в полёт
 superboost_in SuperBoostStart Вход в сверхзвук
 superboost_out BoostExit Снижение до ускорения
-land LandingSoft/LandingHard Контакт с поверхностью
+land SoftTouchdown/LandingSoft/LandingHard Посадка на ноги по X, резервный клип для Ctrl
 superboost_to_land LandingSuperBoost Контакт после сверхзвукового снижения
 impact — Отключён для сохранения скорости
 recover LandingRecovery/Recovery Подъём из низкой позы или восстановление после удара

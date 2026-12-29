@@ -17,7 +17,7 @@ require(asi[:2]==b'MZ' and asi[pe:pe+6]==b'PE\x00\x00\x64\x86','Expected a Windo
 require(b'ScriptHookV.dll' in asi and b'BlackWhite.ini' in asi,'Missing imports/profile')
 config=configparser.ConfigParser(interpolation=None,inline_comment_prefixes=(';',))
 config.read('BlackWhite.ini',encoding='utf-8')
-require(len(config.sections())==41 and sum(len(config[s]) for s in config.sections())==590,'Unexpected profile')
+require(len(config.sections())==41 and sum(len(config[s]) for s in config.sections())==594,'Unexpected profile')
 anim=Path('anims/gtaxdev@flight.ycd').read_bytes()
 data=zlib.decompress(anim[16:],-15)
 clips={n.decode() for n in re.findall(rb'pack:/([a-z_]+)\.clip\x00',data)}

@@ -5,7 +5,7 @@ namespace BW {
  X(HoverIdle,30) X(HoverForward,40) X(HoverBackward,40) X(HoverLeft,40) X(HoverRight,40) X(HoverUp,40) X(HoverDown,40) \
  X(FlightStart,50) X(FlightNormal,50) X(FlightTurnLeft,50) X(FlightTurnRight,50) X(FlightAscend,50) X(FlightDescend,50) \
  X(BoostStart,60) X(Boost,60) X(SuperBoostStart,70) X(SuperBoost,70) X(BoostExit,60) X(Brake,55) X(AirStop,55) \
- X(LandingPrepare,90) X(LandingSoft,90) X(LandingHard,90) X(LandingSuperBoost,90) X(LandingRecovery,90) \
+ X(SoftDescent,90) X(SoftTouchdown,90) X(LandingPrepare,90) X(LandingSoft,90) X(LandingHard,90) X(LandingSuperBoost,90) X(LandingRecovery,90) \
  X(Interrupted,95) X(Recovery,95) X(SpecialAction,80) X(Disabled,100)
 #define BW_ID(n,p) n,
 enum class State { BW_STATES(BW_ID) };
@@ -64,6 +64,7 @@ struct AnimationStateMachine {
     }
     bool CanTransition(S to)const{
         if(to==S::Disabled||current==S::Disabled)return true;
+        if(current==S::SoftDescent)return to==S::HoverIdle||to==S::SoftTouchdown;
         if(current==S::LandingPrepare)return landingState(to)||to==previous||to==S::Boost||to==S::SuperBoost||to==S::HoverIdle||to==S::Interrupted;
         if(landingState(current))return complete()&&(to==S::LandingRecovery||to==S::Grounded);
         if(to==S::Interrupted||landingState(to))return true;
@@ -97,7 +98,7 @@ struct AnimationStateMachine {
             }
             if(current==s&&loop&&!animations.main.same(dict,name)&&int(now-changed)<cfg.Animation.DirectionHoldMs)return false;
             bool different=!animations.main.same(dict,name);
-            const bool flightClip=(s>=S::TakeOff&&s<=S::LandingPrepare)||s==S::Interrupted||s==S::Recovery;
+            const bool flightClip=(s>=S::TakeOff&&s<=S::SoftDescent)||s==S::LandingPrepare||s==S::Interrupted||s==S::Recovery;
             if(!animations.request(dict,name,loop,flightClip,current==s?cfg.AnimationBlending.DefaultMs:blendTime(current,s))){
                 if(!animations.missing)return false;
                 if(loop){

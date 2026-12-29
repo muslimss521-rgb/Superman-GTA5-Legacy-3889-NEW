@@ -8,7 +8,7 @@ Text v4Pose(State s,Text original){
     using S=State;
     switch(s){
     case S::TakeOff:return "Levitate_Entrance";
-    case S::HoverIdle:case S::HoverUp:case S::HoverDown:return "Levitate_Idle";
+    case S::SoftDescent:case S::HoverIdle:case S::HoverUp:case S::HoverDown:return "Levitate_Idle";
     case S::HoverForward:return "Levitate_Forward";
     case S::HoverBackward:return "Levitate_Backward";
     case S::HoverLeft:return "Levitate_Turn_Left";
