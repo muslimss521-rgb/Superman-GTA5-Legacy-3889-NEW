@@ -236,10 +236,10 @@ struct Vision {
         auto s=status(e);if(!s||s->ash.running)return;
         s->heat+=seconds*1000;
         float t=clamp(s->heat/(l.MeltTimeMs>0?l.MeltTimeMs:1500),0,1);
-        halo(p,l.EmberScale*(.6f+.8f*t),255,int(170-140*t),20,220);
+        if(index!=0)halo(p,l.EmberScale*(.6f+.8f*t),255,int(170-140*t),20,220);
         if(scorch.every(351))spark("core","exp_grd_bzgas_smoke",p,.3f);
         if(vehicle(e)){
-            Fx::hotMetal(p,t,sparks);
+            Fx::hotMetal(p,t,sparks,index==0);
             return;
         }
         if(smoke.every(121))spark("core","exp_grd_bzgas_smoke",p,.45f);
@@ -250,7 +250,7 @@ struct Vision {
         if(!l.Disintegrate){call(APPLY_DAMAGE_TO_PED,e,1000,1);return;}
         s->alpha=call(GET_ENTITY_ALPHA,e);s->ash.set(12000);
         spark("core","exp_grd_bzgas_smoke",p,1.1f);
-        spark("core","ent_sht_flame",p,.6f);
+        if(index!=0)spark("core","ent_sht_flame",p,.6f);
         call(SET_ENTITY_HEALTH,e,0,0);call(STOP_ENTITY_FIRE,e);
         int victim=e;
         call(DELETE_ENTITY,&victim);
@@ -329,7 +329,11 @@ struct Vision {
 
         if(visual.every(91)){
             if(l.Mode==2)call(SET_PARTICLE_FX_NON_LOOPED_COLOUR,cfg.FreezeBreath.TintR,cfg.FreezeBreath.TintG,cfg.FreezeBreath.TintB,0);
-            spark(l.PtfxAsset,l.PtfxName,p,is(l.Effect,"melt")?clamp(l.PtfxScale,0,.6f):l.PtfxScale);
+            // Older profiles still select the flame jet. Molten cars already
+            // emit their own short, heat-scaled burst in hotMetal().
+            Text particle=index==0&&is(l.PtfxName,"ent_sht_flame")?"sp_foundry_sparks":l.PtfxName;
+            bool metalSparks=index==0&&cfg.Effects.Lasers&&is(l.Effect,"melt")&&vehicle(e)&&is(particle,"sp_foundry_sparks");
+            if(!metalSparks)spark(l.PtfxAsset,particle,p,is(l.Effect,"melt")?clamp(l.PtfxScale,0,.6f):l.PtfxScale);
         }
         if(l.Mode==2){ice(l,e,p);return;}
         if(l.DamageMode==1){
@@ -364,7 +368,7 @@ struct Vision {
         if(!allowed){
             stop();
             if(!down&&cfg.laser[index].Mode==1&&flash.busy()&&!*cfg.laser[index].BeamModel)
-                Fx::drawBeam(mesh[0],impact.hit,head(frame.hero),impact.point,cfg.laser[index],int((flash.end-now)*255/90));
+                Fx::drawBeam(mesh[0],impact.hit,head(frame.hero),impact.point,cfg.laser[index],int((flash.end-now)*255/90),index==0);
             return;
         }
         auto& l=cfg.laser[index];
@@ -413,11 +417,11 @@ struct Vision {
                 V focus=impact.point+dir*l.ConvergeDistance;
                 b=a+(focus-a).normal()*length;
             }
-            Fx::drawBeam(mesh[i],impact.hit,a,b,l,opacity);
+            Fx::drawBeam(mesh[i],impact.hit,a,b,l,opacity,index==0);
         }
         if(!bolt&&l.CameraShake>0&&!call(IS_GAMEPLAY_CAM_SHAKING))shake(l.CameraShake);
-        if(impact.hit)halo(impact.point,l.Spread,l.ColorR,l.ColorG,l.ColorB,opacity*120/255);
-        if(impact.hit)call(DRAW_LIGHT_WITH_RANGE,impact.point+up*.15f,l.ColorR,l.ColorG,l.ColorB,7.f,gain*3);
+        if(index!=0&&impact.hit)halo(impact.point,l.Spread,l.ColorR,l.ColorG,l.ColorB,opacity*120/255);
+        if(index!=0&&impact.hit)call(DRAW_LIGHT_WITH_RANGE,impact.point+up*.15f,l.ColorR,l.ColorG,l.ColorB,7.f,gain*3);
         if(impact.hit){
             mesh[2].place(l.BlastModel,impact.point,dir,1,1);
             if(fire)contact(l,center-offset,center+offset);

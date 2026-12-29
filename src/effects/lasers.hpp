@@ -27,13 +27,13 @@ struct RedEyes {
         }
     }
 };
-void hotMetal(V p,float heat,Timer& sparks){
-    call(DRAW_LIGHT_WITH_RANGE,p+up*.08f,255,90,8,1.8f,2.f+heat*3.f);
+void hotMetal(V p,float heat,Timer& sparks,bool clean=false){
+    if(!clean)call(DRAW_LIGHT_WITH_RANGE,p+up*.08f,255,90,8,1.8f,2.f+heat*3.f);
     if(!cfg.Effects.Lasers)return;
     if(sparks.every(125))spark("core","sp_foundry_sparks",p,.18f+.3f*heat);
-    halo(p,.035f+heat*.10f,255,210,90,205);
+    if(!clean)halo(p,.035f+heat*.10f,255,210,90,205);
 }
-void drawBeam(Mesh& model,bool hit,V a,V b,const Beam& l,int alpha){
+void drawBeam(Mesh& model,bool hit,V a,V b,const Beam& l,int alpha,bool clean=false){
     V d=b-a;float len=d.length();
     if(len<.05f)return;
     V axis=d.normal();
@@ -60,9 +60,9 @@ void drawBeam(Mesh& model,bool hit,V a,V b,const Beam& l,int alpha){
     int n=int(clamp(len/clamp(l.GlowStep,.01f,1000),0,120));
     for(int i=1;i<=n;++i){
         float t=n?float(i)/n:0;
-        if(t*len<.35f)continue;
+        if(t*len<.35f||(clean&&hit&&(1-t)*len<.25f))continue;
         halo(a+d*t,l.GlowScale*(.75f+.25f*sine(t*9)),l.ColorR,l.ColorG,l.ColorB,l.GlowAlpha*alpha/255);
     }
-    if(hit)halo(b,l.ImpactGlowScale,l.ColorR,l.ColorG,l.ColorB,int(clamp(alpha*1.2f,0,170)));
+    if(hit&&!clean)halo(b,l.ImpactGlowScale,l.ColorR,l.ColorG,l.ColorB,int(clamp(alpha*1.2f,0,170)));
 }
 }

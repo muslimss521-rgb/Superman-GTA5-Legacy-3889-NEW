@@ -22,6 +22,7 @@ float dentPower,probeDistance;
 char lastText[128],speedText[128];int meters;V measured;
 V commandedVelocity;float runHeading,simLimit=150;bool applySimLimit;
 float altitude=15,carBody=1000,carEngine=1000;
+int heatSparks,heatFlames,hitMarkers;
 int particles,triangles;
 bool fxWater,fxGrass,assets=true;
 int surfaceStatus=2,supportObject=0;
@@ -74,7 +75,15 @@ Word* finish(){
     case Fx::waterHeight:
         if(fxWater){*reinterpret_cast<float*>(args[3])=waterLevel;response[0]=1;}
         break;
+    case DRAW_MARKER:
+        if(vision.active&&vision.index==0&&args[0]==28&&
+           (V{value(args[1]),value(args[2]),value(args[3])}-vision.impact.point).length()<.24f)++hitMarkers;
+        break;
     case START_PARTICLE_FX_NON_LOOPED_AT_COORD:
+        if(vision.active&&vision.index==0){
+            if(is(Text(args[0]),"sp_foundry_sparks"))++heatSparks;
+            if(is(Text(args[0]),"ent_sht_flame"))++heatFlames;
+        }
         ++particles;save(lastParticle,Text(args[0]));
         if(vision.active&&is(Text(args[0]),"bul_carmetal"))assert(vision.index==1);
         break;
@@ -264,6 +273,14 @@ int main(){
         if(mode==3)assert(pedLoss-ped==320);
     }
     puts("PASS shipped profile: direct ped, prop, body and engine damage, no shots/explosions, cryo safe");
+    assert(heatSparks>=3&&!heatFlames&&!hitMarkers);
+    auto& firstBeam=cfg.laser[0];
+    assert(is(firstBeam.PtfxName,"sp_foundry_sparks"));
+    save(firstBeam.PtfxName,"ent_sht_flame");firstBeam.ImpactGlowScale=.22f;firstBeam.EmberScale=.35f;
+    press(97);current=33;int sparksBefore=heatSparks,lightBefore=screenLights;
+    held['R']=true;step(100);step(100);held['R']=false;step();
+    assert(heatSparks>sparksBefore&&!heatFlames&&!hitMarkers&&lightBefore==screenLights);
+    puts("PASS Heat Vision sparks without flame jet or impact halo, including legacy INI");
     simulateDamage=true;current=22;
     for(int mode=0;mode<5;mode++){
         press(121);press(121);press(97+mode);
