@@ -108,11 +108,13 @@ struct FlightRotation {
         float baked=custom?(strstr(pose,"left")?-1.f:strstr(pose,"right")?1.f:0.f):0.f;
         float offset=custom?(strstr(pose,"climb")?24.f:strstr(pose,"dive")?-28.f:0.f):0.f;
         float bank=clamp(x*cap-turn*r.TurnBank,-cap,cap)-baked*(hover?19.f:38.f);
-        float maxPitch=clamp(r.MaxPitch,1,65);
+        float maxPitch=clamp(r.MaxPitch,1,85);
         float target=level?0:clamp(angle*cfg.Flight.PitchScale-offset,-maxPitch,maxPitch);
         if(v4Active()){
             // Keep the tilt relative to the pose already supplied by the clip.
-            if(strstr(pose,"Levitate_"))target=clamp(target,-35,35);
+            // Keep the stationary pose upright. Forward and reverse clips
+            // use the configured pitch range without a separate 35 degree cap.
+            if(is(pose,"Levitate_Idle"))target=clamp(target,-35,35);
             if(strstr(pose,"_Turn_"))bank=0;
             if(!level&&!hover&&strstr(pose,"Flying_")){
                 float vertical=clamp((fabs(angle)-55.f)/34.9f,0,1);

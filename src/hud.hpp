@@ -70,7 +70,7 @@ void speedometer(){
     bool boost=powered(flight.current)||flight.sonicRun;
     int red=boost?255:74,green=flight.fast?81:boost?185:202,blue=boost?62:255;
     rect(x,y-.046f*scale,w,.028f*scale,9,16,26,210);
-    label(flight.sprinting?(flight.sonicRun?"BW32  SONIC RUN":"BW32  RUN"):boost?(flight.fast?"BW32  SUPERBOOST":"BW32  BOOST"):"BW32  FLIGHT",left,y-.062f*scale,.30f*scale);
+    label(flight.sprinting?(flight.sonicRun?"BW33  SONIC RUN":"BW33  RUN"):boost?(flight.fast?"BW33  SUPERBOOST":"BW33  BOOST"):"BW33  FLIGHT",left,y-.062f*scale,.30f*scale);
     rect(x,y,w,h,9,16,26,186);
     rect(x,barY,w*.86f,.004f*scale,70,83,98,220);
     if(fill>0)rect(left+w*.43f*fill,barY,w*.86f*fill,.004f*scale,red,green,blue);

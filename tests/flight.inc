@@ -19,7 +19,13 @@
     held['D']=true;check("hover_right");held['D']=false;
     held[32]=true;check("hover_up");held[32]=false;
     held[162]=true;check("hover_down");held[162]=false;
-    held['S']=true;check("hover_back");held['S']=false;
+    held['S']=true;check("hover_back");
+    for(float angle:{45.f,-45.f}){
+        cameraPitch=angle;
+        for(int i=0;i<90;i++)step();
+        assert(flight.velocity.y<0&&flight.velocity.z*angle>0&&is(lastAnim,"hover_back"));
+    }
+    cameraPitch=0;held['S']=false;
     held['W']=true;check("hover_forward");check("hover_to_flight",220);check("flight",1000);
     held['A']=true;check("flight_left");held['A']=false;
     held['D']=true;check("flight_right");held['D']=false;

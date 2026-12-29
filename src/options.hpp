@@ -879,7 +879,7 @@ struct FlightRotationOptions {
         optional(s,"YawRate",YawRate,190.0f);
         optional(s,"YawResponse",YawResponse,7.0f);
         optional(s,"TiltResponse",TiltResponse,9.0f);
-        optional(s,"MaxPitch",MaxPitch,48.0f);
+        optional(s,"MaxPitch",MaxPitch,78.0f);
         optional(s,"TurnBank",TurnBank,0.45f);
     }
 };

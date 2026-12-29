@@ -84,7 +84,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
             sprintf(detail,"%s command=%.1f measured=%.1f km/h",title(mode),speed*3.6f,frame.speedKmh);
             logLine("Flight speed",detail);
             if(speed>155&&frame.speedKmh<speed*3.f)
-                logLine("BW32 speed below command", "Check steady flight, collisions and other speed limits");
+                logLine("BW33 speed below command", "Check steady flight, collisions and other speed limits");
             reported=true;
         }
     }
@@ -418,6 +418,9 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         locomotion(shift,cruise,brake,side,y,z);
         sonic(supersonic(current));
         bool stopping=brake||current==S::Brake||current==S::AirStop;
+        // Reverse the horizontal course only. Looking up raises the ped
+        // on both W and S. Manual vertical input still takes precedence.
+        bool reverse=y<-.15f&&!stopping&&!z&&hovering(current);
         V travel=aim*(shift?1.f:y)+frame.right*x;
         if(travel.length()>1)travel=travel.normal();
         float speedLimit=slowMode?cfg.Hover.Speed:fast?f.SupersonicSpeed*clamp(cfg.SuperBoost.SpeedScale,.1f,5.f):
@@ -425,16 +428,22 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         float kmh=fast?cfg.SuperBoost.SpeedKmh:powered(current)?cfg.Boost.SpeedKmh:0.f;
         if(kmh>0&&!slowMode)speedLimit=clamp(kmh,1,3600)/(3.6f*speedScale());
         rotation.update(current,x,camera.pitch,y>.15f?-45.f*x:0);
-        if(y>.15f&&!stopping){
+        if(reverse){
+            float pitch=camera.pitch*rad;
+            V facing=course(rotation.yaw);
+            travel=facing*(y*cosine(pitch))+up*(-y*sine(pitch))+cross(facing,up)*x;
+            if(travel.length()>1)travel=travel.normal();
+        }else if(y>.15f&&!stopping){
             float flat=V{travel.x,travel.y,0}.length();
             travel=course(rotation.yaw)*flat+up*travel.z;
         }
         V desired=travel*speedLimit;
-        if(slowMode)desired.z=z*f.VerticalSpeed;
+        bool followPitch=reverse&&fabs(camera.pitch)>.1f;
+        if(slowMode&&!followPitch)desired.z=z*f.VerticalSpeed;
         if(stopping)desired={};
         float gain=stopping?f.BrakeDrag:desired.length()<.01f?f.HoverDrag:
                    fast?clamp(cfg.SuperBoost.Acceleration*1.6f,.001f,.99f):shift?cfg.Boost.Acceleration:f.Acceleration;
-        integrate(desired*speedScale(),gain,slowMode&&!z&&!stopping&&current!=S::TakeOff);
+        integrate(desired*speedScale(),gain,slowMode&&!followPitch&&!z&&!stopping&&current!=S::TakeOff);
         V stepVelocity=velocity*rate();
         if(ground.valid&&stepVelocity.z<0&&!grace.busy()){
             float gap=clamp(ground.distance-cfg.Landing.ContactHeight,0,10000);
