@@ -54,7 +54,20 @@
     superFlight();int waves=explosions;
     collided=true;check("impact");check("recover",1000);check("hover",1500);
     assert(explosions==waves);collided=false;superFlight();
-    flight.velocity.z=-26;altitude=1;check("superboost_to_land");held[160]=false;
+    altitude=1;flight.velocity={0,230,-26};step();
+    assert(flight.fast&&flight.velocity.y>225&&!landingState(flight.current));
+    flight.velocity={0,0,-130};step();
+    assert(flight.fast&&!landingState(flight.current));
+    flight.velocity={0,30,-220};step();
+    assert(flight.fast&&!landingState(flight.current));
+    altitude=500;held[162]=true;
+    for(int i=0;i<180;i++)step();
+    assert(flight.velocity.z< -254&&flight.rotation.pitch< -63);
+    altitude=30;step();
+    assert(flight.current==S::SuperBoost&&flight.velocity.z< -254);
+    altitude=3;step();
+    assert(flight.current==S::SuperBoost&&flight.velocity.z< -254);
+    altitude=1.08f;check("superboost_to_land");held[160]=held[162]=false;
     assert(explosions==waves&&flight.landing.busy()&&flight.air&&!gravity);
     held['W']=true;check("recover",1400);held['W']=false;step(1200);
     assert(gravity&&!flight.air&&flight.current==S::Grounded);
@@ -155,8 +168,35 @@
     assert(flight.current==S::LandingPrepare);
     step(cfg.Landing.ApproachTimeoutMs+1);held[162]=false;
     assert(!flight.air&&gravity);
+    LandingController gate{};gate.valid=true;
+    assert(!gate.dive({0,0,-139})&&gate.dive({0,0,-140}));
+    assert(gate.dive({0,6,-200})&&!gate.dive({0,8,-200}));
+    assert(!gate.dive({0,0,220})&&!gate.dive({0,255,0}));
+    gate.valid=false;assert(!gate.dive({0,0,-255}));
+    takeoff();altitude=1;held['W']=true;
+    for(int i=0;i<200;++i)step();
+    assert(flight.current==S::FlightNormal&&flight.velocity.y>67);
+    held[162]=true;
+    for(int i=0;i<60;++i)step();
+    assert(flight.air&&!landingState(flight.current));
+    held[162]=held['W']=false;stopAir();
+    puts("PASS low pass, shallow descent, speed and vertical angle gates, full-speed dive to contact");
     int rates[]={30,60,90,120,144};
     for(int fps:rates){
+        takeoff();superFlight();held[162]=true;altitude=500;
+        int ms=(1000+fps/2)/fps;
+        for(int i=0;i<fps*3;i++)step(ms);
+        assert(commandedVelocity.z< -254);
+        altitude=44;
+        for(int i=0;i<fps&&flight.current==S::SuperBoost;i++){
+            float gap=altitude-cfg.Landing.ContactHeight;
+            step(ms);
+            if(gap>255*dt+.03f)assert(commandedVelocity.z< -254);
+            altitude+=commandedVelocity.z*dt;
+            assert(altitude>=cfg.Landing.ContactHeight-.001f);
+        }
+        assert(flight.current==S::LandingSuperBoost&&commandedVelocity.z==0);
+        held[162]=held[160]=false;stopAir();
         takeoff();steady=plays;
         cfg.Debug.Enabled=true;
         int previous=0;

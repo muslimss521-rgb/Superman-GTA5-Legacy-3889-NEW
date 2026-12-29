@@ -59,6 +59,12 @@ struct FlightRotation {
         float bank=clamp(x*cap-turn*r.TurnBank,-cap,cap)-baked*(hover?19.f:38.f);
         float maxPitch=clamp(r.MaxPitch,1,65);
         float target=level||hover?0:clamp(angle*cfg.Flight.PitchScale-offset,-maxPitch,maxPitch);
+        // Fade into a head-down pose. The three dive clips already supply
+        // 102, 112 and 116 degrees of forward rotation respectively.
+        if(!level&&!hover&&custom&&strstr(pose,"dive")){
+            float residual=is(pose,"superboost_dive")?-64.f:is(pose,"boost_dive")?-68.f:-78.f;
+            target+=(residual-target)*clamp((-angle-60.f)/29.9f,0,1);
+        }
         float gain=filterGain(r.TiltResponse);
         pitch+=(target-pitch)*gain;roll+=((level?0:clamp(bank,-cap,cap))-roll)*gain;
         q=q.slerp(Quaternion::angles(yaw,pitch,roll),gain);
@@ -82,7 +88,7 @@ struct FlightPhysics {
 };
 struct LandingController {
     float distance,approach;
-    bool valid,obstacle,super,preparing;
+    bool valid,obstacle,preparing;
     Time approachStart;
     Timer probe;
     bool surface(V end,float& gap){
@@ -109,15 +115,20 @@ struct LandingController {
         }
         if(!valid)distance=frame.height;
     }
-    bool prepare(V v,bool lower,bool fast){
+    bool dive(V v)const{
         auto& l=cfg.Landing;
-        scan(v,lower);
+        float speed=v.length();
+        return valid&&speed>=clamp(l.DiveMinSpeed,1,1000)&&
+            -v.z>=speed*cosine(clamp(l.DiveTolerance,0,10)*rad);
+    }
+    bool prepareManual(V v,bool manual){
+        auto& l=cfg.Landing;
         float down=-v.z;
-        if(!valid||(!lower&&down<l.MinimumDescent&&!preparing)||
+        if(!valid||!manual||
             distance>l.PrepareHeight+clamp(down*l.PredictionSeconds,0,300)){
             preparing=false;return false;
         }
-        if(!preparing){approach=down;super=fast;approachStart=now;}
+        if(!preparing){approach=down;approachStart=now;}
         preparing=true;
         return true;
     }

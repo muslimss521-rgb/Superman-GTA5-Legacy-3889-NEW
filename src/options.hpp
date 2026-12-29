@@ -132,6 +132,7 @@ struct GeneralOptions {
     }
 };
 struct FlightOptions {
+    float SpeedMultiplier;
     float BrakeDrag;
     float ImpactSpeed;
     int ImpactCooldownMs;
@@ -157,6 +158,7 @@ struct FlightOptions {
     char SupersonicAnim[256];
     char SupersonicPostFx[256];
     void load(const char* s){
+        optional(s,"SpeedMultiplier",SpeedMultiplier,1.5f);
         optional(s,"BrakeDrag",BrakeDrag,0.16f);
         optional(s,"ImpactSpeed",ImpactSpeed,25.0f);
         optional(s,"ImpactCooldownMs",ImpactCooldownMs,850);
@@ -184,6 +186,8 @@ struct FlightOptions {
     }
 };
 struct LandingOptions {
+    float DiveMinSpeed;
+    float DiveTolerance;
     float ContactHeight;
     float PrepareHeight;
     float ProbeDepth;
@@ -199,6 +203,8 @@ struct LandingOptions {
     int ShockExplosionType;
     float ShockCameraShake;
     void load(const char* s){
+        optional(s,"DiveMinSpeed",DiveMinSpeed,140.0f);
+        optional(s,"DiveTolerance",DiveTolerance,2.0f);
         optional(s,"ContactHeight",ContactHeight,1.08f);
         optional(s,"PrepareHeight",PrepareHeight,3.8f);
         optional(s,"ProbeDepth",ProbeDepth,28.0f);

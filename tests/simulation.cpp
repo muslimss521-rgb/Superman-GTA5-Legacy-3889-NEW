@@ -13,6 +13,7 @@ unsigned mciSendStringA(Text,char*,unsigned,void*){return 0;}
 namespace BW {
 Word code,args[40],response[4];
 int argc,current=12,bullets,explosions,frozen,lights,damaged,lines,shotsByMode[5],invincible,gravity=1;
+V commandedVelocity;
 float altitude=15,carBody=1000,carEngine=1000;
 int shakes;bool simulateDamage,collided;
 bool hitWorld=true,weaponReady=true;
@@ -80,6 +81,9 @@ Word* finish(){
     case SET_VEHICLE_DAMAGE:++carDents;break;
     case GET_PED_BONE_COORDS:if(args[0]!=1)fp(5,1);break;
     case SET_PLAYER_INVINCIBLE:invincible=int(args[1]);break;
+    case SET_ENTITY_VELOCITY:
+        if(args[0]==Word(player))commandedVelocity={value(args[1]),value(args[2]),value(args[3])};
+        break;
     case SET_ENTITY_HAS_GRAVITY:gravity=int(args[1]);break;
     case GET_ENTITY_HEIGHT_ABOVE_GROUND:fp(altitude);break;
     case GET_ENTITY_COORDS:if(args[0]!=1)fp(2,1);break;
@@ -157,7 +161,7 @@ void press(int key){held[key]=1;step();held[key]=0;step();}
 int main(){
     assert(configure("BlackWhite-Reference.ini")&&!settings.hidden);
     assert(!configure("README.md")&&!settings.hidden);
-    save(path,"BlackWhite.ini");assert(configure(path));assert(count==586);
+    save(path,"BlackWhite.ini");assert(configure(path));assert(count==589);
     assert(settings.hidden&&settings.unlimited&&settings.interval==100);
     assert(is(cfg.Reticle.Style,"shield")&&cfg.Overheat.LaserMaxMs==5000&&cfg.Overheat.LaserCooldownMs==4000);
     press(121);assert(enabled&&invincible);
@@ -252,7 +256,7 @@ int main(){
     assert(vision.active);step(10);assert(!vision.active);
     step(3999);assert(!vision.active);step(1);assert(vision.active);
     held['R']=false;step();
-    puts("PASS 586 options, heat carryover, 5 s limit, 4 s cooldown");
+    puts("PASS 589 options, heat carryover, 5 s limit, 4 s cooldown");
     held[32]=true;step();assert(is(lastAnim,"charge"));held[32]=false;step(249);
     assert(!flight.air&&is(lastAnim,"launch"));step(700);
     #include "flight.inc"

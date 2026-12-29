@@ -30,6 +30,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
     Time pressed,forwardStart,boostStart;
     Timer grace,landing,crash,knock;
     float fall;
+    float speedScale()const{return clamp(cfg.Flight.SpeedMultiplier,.1f,5.f);}
     bool ownsBody()const{return air||landingState(current)||current==S::TakeOff;}
     bool protectedAction()const{return ownsBody()&&priority>=85;}
     void guardFlight()const{
@@ -70,7 +71,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         air=true;charging=landed=false;rotation.start();
         call(SET_RUN_SPRINT_MULTIPLIER_FOR_PLAYER,frame.player,1.f);
         call(SET_ENTITY_HAS_GRAVITY,frame.hero,0);
-        velocity=up*cfg.Flight.VerticalSpeed;grace.set(cfg.Flight.TakeoffGraceMs);
+        velocity=up*(cfg.Flight.VerticalSpeed*speedScale());grace.set(cfg.Flight.TakeoffGraceMs);
         sound("takeoff");audio(1,"flight_loop",cfg.Sound.FlightVolume);
     }
     void touch(float speed,bool super=false){
@@ -191,11 +192,22 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         for(int axis=30;axis<=31;++axis)call(DISABLE_CONTROL_ACTION,0,axis,1);
         call(DISABLE_CONTROL_ACTION,0,21,1);
         bool lower=input.down[Descend]||input.down[Land];
-        bool descending=!input.down[Fly]&&!grace.busy()&&ground.prepare(velocity*rate(),lower,fast);
-        if(descending&&current!=S::Interrupted&&current!=S::Recovery){
+        bool canLand=!input.down[Fly]&&!grace.busy()&&current!=S::TakeOff&&
+                     current!=S::Interrupted&&current!=S::Recovery;
+        bool manual=canLand&&input.down[Land]&&!input.down[Supersonic]&&!input.x&&!input.y&&
+                    (hovering(current)||current==S::LandingPrepare);
+        V travelSpeed=velocity*rate();
+        ground.scan(travelSpeed,lower);
+        // Do not enter the slow hover approach during a dive. Keep the flight
+        // clip and velocity until contact, including the last partial step.
+        bool dive=canLand&&(powered(current)||cruising(current))&&ground.dive(travelSpeed);
+        if(dive&&ground.distance<=cfg.Landing.ContactHeight+.03f){
+            touch(-travelSpeed.z,fast);return;
+        }
+        if(ground.prepareManual(travelSpeed,manual)){
             request(S::LandingPrepare);
             auto& l=cfg.Landing;
-            if(ground.distance<=l.ContactHeight){touch(ground.approach,ground.super);return;}
+            if(ground.distance<=l.ContactHeight){touch(ground.approach);return;}
             if(now-ground.approachStart>Time(cfg.Landing.ApproachTimeoutMs)){
                 logLine("Landing timeout","releasing flight physics");stop();return;
             }
@@ -242,9 +254,19 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         if(stopping)desired={};
         float gain=stopping?f.BrakeDrag:desired.length()<.01f?f.HoverDrag:
                    fast?cfg.SuperBoost.Acceleration:shift?cfg.Boost.Acceleration:f.Acceleration;
-        integrate(desired,gain,slowMode&&!z&&!stopping&&current!=S::TakeOff);
+        integrate(desired*speedScale(),gain,slowMode&&!z&&!stopping&&current!=S::TakeOff);
         if(ground.obstacle&&speed>f.ImpactSpeed)velocity=velocity*(1-smoothGain(f.BrakeDrag,dt));
-        move(h,velocity*rate());rotation.update(current,x,camera.pitch);
+        V stepVelocity=velocity*rate();
+        if(ground.valid&&stepVelocity.z<0&&!grace.busy()){
+            float gap=clamp(ground.distance-cfg.Landing.ContactHeight,0,10000);
+            if(-stepVelocity.z*dt>gap){
+                // Constrain the last frame only. Preserve the incoming velocity
+                // for impact classification and never brake horizontal motion.
+                stepVelocity.z=-gap/dt;
+                if(!ground.dive(velocity*rate()))velocity.z=stepVelocity.z/rate();
+            }
+        }
+        move(h,stepVelocity);rotation.update(current,x,camera.pitch);
         if(f.KnockPedsInFlight&&speed>f.FlightKnockMinSpeed&&knock.every(85))
             around(frame.pos,f.FlightKnockRadius,1,[&](int e,V d,int){shove(e,velocity*.6f+d.normal()*10);});
     }

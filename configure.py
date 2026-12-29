@@ -23,8 +23,8 @@ for section in p.sections():
         optional=group and key not in p['Laser2']
         prefix='if(is(s,"Laser1"))' if optional else ''
         extra=section in ('Animation','AnimationBlending','AnimationRecovery','Hover','FlightRotation','Boost','SuperBoost','Camera','Debug') or (
-            section=='Flight' and key in ('BrakeDrag','ImpactSpeed','ImpactCooldownMs','TakeoffGraceMs')) or (
-            section=='Landing' and key in ('ContactHeight','PrepareHeight','ProbeDepth','PredictionSeconds','MinGroundNormal','ApproachSpeed','ApproachTimeoutMs','MinimumDescent'))
+            section=='Flight' and key in ('SpeedMultiplier','BrakeDrag','ImpactSpeed','ImpactCooldownMs','TakeoffGraceMs')) or (
+            section=='Landing' and key in ('DiveMinSpeed','DiveTolerance','ContactHeight','PrepareHeight','ProbeDepth','PredictionSeconds','MinGroundNormal','ApproachSpeed','ApproachTimeoutMs','MinimumDescent'))
         if extra:
             value=v+('f' if t=='float' else '')
             ops.append(f'        optional(s,"{key}",{key},{value});')
