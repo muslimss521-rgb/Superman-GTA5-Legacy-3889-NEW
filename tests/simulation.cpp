@@ -25,7 +25,7 @@ float altitude=15,carBody=1000,carEngine=1000;
 int heatSparks,heatFlames,hitMarkers;
 int particles,triangles;
 bool fxWater,fxGrass,assets=true;
-int surfaceStatus=2,supportObject=0;
+int surfaceStatus=2,supportObject=0;unsigned surfaceMaterial=1001;
 V rayStart;float waterLevel=-.5f;
 char lastParticle[90];
 int shakes;bool simulateDamage,collided;
@@ -70,7 +70,7 @@ Word* finish(){
         reinterpret_cast<Slots*>(args[2])->z=-altitude;
         reinterpret_cast<Slots*>(args[3])->z=surfaceNormal;
         *reinterpret_cast<int*>(args[5])=supportObject;
-        *reinterpret_cast<unsigned*>(args[4])=1001;
+        *reinterpret_cast<unsigned*>(args[4])=surfaceMaterial;
         response[0]=surfaceStatus;break;
     case Fx::waterHeight:
         if(fxWater){*reinterpret_cast<float*>(args[3])=waterLevel;response[0]=1;}

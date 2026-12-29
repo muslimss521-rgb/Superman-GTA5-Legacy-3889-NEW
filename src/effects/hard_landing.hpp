@@ -1,9 +1,23 @@
 #pragma once
 namespace BW::Fx {
+// All landing materials get a visible burst. Never reduce unknown surfaces
+// to the faint background dust used by hover and low passes.
+bool landingBurst(Kind k,V p,float scale){
+    if(k==Kind::Water)return dust(k,p,scale,true);
+    bool started=fx.budget.emit("ent_dst_dust",p,scale*(k==Kind::Soil?1.24f:1.f),true);
+    if(k==Kind::Grass)fx.budget.emit("ent_amb_wind_grass_dir",p,scale*.65f,true);
+    return started;
+}
+bool continuousGround(const Surface& s,V p,V normal){
+    return s.valid&&!s.water&&s.object==fx.crackObject&&s.normal.dot(normal)>=.94f&&fabs(s.at.z-p.z)<=.065f;
+}
 // Build one spoke at a time. Stop at the first missing or unsupported segment.
 void fractures(){
     auto& c=fx.cracks;
     if(!c.live())return;
+    if(fx.crackObject&&(!exists(fx.crackObject)||(where(fx.crackObject)-fx.crackAnchor).length()>.04f)){
+        c={};return;
+    }
     if(fx.ray<6){
         int i=fx.ray++;
         V dir=radial(c.normal,i*1.0472f+.17f*sine(i)),side=cross(c.normal,dir);
@@ -11,15 +25,13 @@ void fractures(){
         for(int j=1;j<=4;j++){
             V q=p+(dir*(.18f+.036f*sine(i+j))+side*(.08f*sine(13*i+4*j)))*c.size;
             Surface s=below(q+up*.16f,.34f);
-            if(!s.valid||s.object||kind(s)!=Kind::Road||s.normal.dot(c.normal)<.94f||
-               fabs(s.at.z-q.z)>.065f)break;
+            if(!continuousGround(s,q,c.normal))break;
             fx.pattern[fx.segments++]={p,s.at};
             p=s.at;
             if(j==2){
                 V tip=p+(dir+side)*(.10f*c.size);
                 Surface branch=below(tip+up*.16f,.34f);
-                if(branch.valid&&!branch.object&&kind(branch)==Kind::Road&&
-                   branch.normal.dot(c.normal)>.94f&&fabs(branch.at.z-tip.z)<.065f)
+                if(continuousGround(branch,tip,c.normal))
                     fx.pattern[fx.segments++]={p,branch.at};
             }
         }
@@ -33,7 +45,10 @@ void fractures(){
     }
 }
 void crackGround(const Surface& s,float power){
-    if(s.object||kind(s)!=Kind::Road)return;
+    if(!s.valid||s.water)return;
+    if(s.object&&(vehicle(s.object)||!exists(s.object)||vector(GET_ENTITY_VELOCITY,s.object).length()>.05f))return;
+    fx.crackObject=s.object;
+    if(s.object)fx.crackAnchor=where(s.object);
     fx.ray=fx.segments=0;
     fx.cracks.set(s.at,s.normal,1.9f+2.6f*power,Time(clamp(cfg.Effects.CrackMs,0,15000)));
 }
@@ -48,8 +63,8 @@ void hardLanding(const Surface& s,const ContactEvent& contact){
     V drift=contact.incoming-s.normal*contact.incoming.dot(s.normal);
     a.drift=drift.normal()*clamp(drift.length()*.006f,0,.5f);
     float scale=clamp(e.HardDustScale,0,3)*(.36f+.64f*a.power);
-    bool started=dust(a.type,s.at,scale,true);
-    if(started&&a.type!=Kind::Unknown&&a.type!=Kind::Metal&&!s.object){
+    bool started=landingBurst(a.type,s.at,scale);
+    if(started){
         a.pulse.set(s.at,s.normal,radius,Time(clamp(e.LandingDustTailMs,0,5000)));
         if(s.water)fx.ripple.set(s.at,up,radius,580);
     }
@@ -61,7 +76,7 @@ void aftermath(){
     float ms=float(now-pulse.start);
     float strength=clamp(cfg.Effects.HardDustScale,0,3)*(.33f+.67f*a.power);
     // Tiny ballistic chips settle at the original contact, without objects or forces.
-    if(ms>=60&&a.type==Kind::Road){
+    if(ms>=60&&a.type!=Kind::Water&&a.type!=Kind::Metal){
         for(int i=0;i<8;i++){
             float t=(ms-60-i*12)*.001f;
             float vz=2.2f+.31f*i;
@@ -91,7 +106,7 @@ void aftermath(){
     float r=pulse.size*t*(2-t);
     V p=pulse.origin+d*r;
     Surface s=below(p+up*.52f,1.1f);
-    if(!s.valid||s.object||kind(s)!=a.type)return;
-    dust(a.type,s.at,strength*(1-t)*(1-t)*(1+d.dot(a.drift)),true);
+    if(!s.valid||s.water!=(a.type==Kind::Water))return;
+    landingBurst(kind(s),s.at,strength*(1-t)*(1-t)*(1+d.dot(a.drift)));
 }
 }

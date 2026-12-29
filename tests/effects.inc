@@ -67,7 +67,25 @@
     now+=1001;budget.begin();assert(budget.count==0);
     supportObject=22;altitude=1;Fx::reset();
     floor=Fx::below(frame.pos,3);hit(Fx::Landing::Hard,90);
-    assert(!Fx::fx.cracks.live()&&!Fx::fx.slam.pulse.live());supportObject=0;
+    assert(!Fx::fx.cracks.live()&&Fx::fx.slam.pulse.live());supportObject=0;
+    for(int i=0;i<4;i++){
+        fxGrass=i==0;surfaceMaterial=i==1?0:1001;supportObject=i==2?33:0;
+        fxWater=i==3;waterLevel=-.6f;
+        floor=Fx::solidBelow(frame.pos,3);
+        Fx::Landing modes[]={Fx::Landing::Soft,Fx::Landing::Normal,Fx::Landing::Hard};
+        for(auto mode:modes){
+            Fx::reset();before=particles;hit(mode,mode==Fx::Landing::Hard?90:2);
+            assert(particles>before);
+            assert(Fx::fx.cracks.live()==(!fxWater&&mode!=Fx::Landing::Soft));
+            if(Fx::fx.cracks.live())assert(Fx::fx.segments>0);
+            if(fxWater)assert(is(lastParticle,"water_splash_ped_wade"));
+        }
+    }
+    Fx::reset();flight.air=true;flight.current=State::LandingPrepare;
+    flight.ground={};before=particles;Fx::tick();Fx::tick();
+    assert(particles==before+1&&Fx::fx.ripple.live()&&flight.air&&!Fx::fx.landings[3]);
+    flight={};fxWater=false;
+    puts("PASS contact effects on vehicle, grass, unknown surface, solid object and water");
     Fx::reset();cfg.Effects={};
     Fx::events.launch=true;Fx::events.running=true;
     base=lines;before=particles;hit(Fx::Landing::Soft,2);

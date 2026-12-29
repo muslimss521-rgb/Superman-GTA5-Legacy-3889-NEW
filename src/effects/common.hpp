@@ -99,6 +99,8 @@ struct Runtime {
     Budget budget;
     Spread launch,slam;
     Pulse cracks,sonic,ripple,brake,prints[6];
+    bool waterContact;
+    int crackObject;V crackAnchor;
     Segment pattern[36];int segments,ray;
     Timer wash,step,pass,volumeTick;
     int foot,wind,volume;

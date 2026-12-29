@@ -1,10 +1,32 @@
 #pragma once
 namespace BW::Fx {
+// A water crossing only creates spray. It never supplies a floor to the
+// controller, changes gravity or requests a landing animation.
+void waterEntry(){
+    bool soft=flight.current==State::SoftDescent;
+    if(!flight.air||(!soft&&flight.current!=State::LandingPrepare)){
+        fx.waterContact=false;return;
+    }
+    if(fx.waterContact||(soft?!cfg.Effects.SoftLanding:!cfg.Effects.HardLanding))return;
+    float height=cfg.Landing.ContactHeight;
+    V pos=frame.pos;
+    float z=0;
+    if(!call(waterHeight,pos,&z)||pos.z-height>z+.03f)return;
+    if(flight.ground.valid&&flight.ground.support.at.z>=z)return;
+    if(pos.z<z&&(!fx.sampled||fx.lastPos.z-height<z))return;
+    fx.waterContact=true;
+    V p={pos.x,pos.y,z+.025f};
+    float strength=soft?clamp(cfg.Effects.SoftDustScale,0,.35f):clamp(.65f-flight.ground.incoming.z*.009f,.65f,2);
+    landingBurst(Kind::Water,p,strength);
+    fx.ripple.set(p,up,soft?.8f:strength*3,500);
+}
 void touchdown(){
     const auto& c=events.contact;
-    if(c.kind==Landing::None||!c.support.valid)return;
+    if(c.kind==Landing::None){waterEntry();return;}
+    if(!c.support.valid)return;
     ++fx.landings[int(c.kind)];
     Surface s=visible(c.support,frame.pos,cfg.Landing.ContactHeight+.12f);
+    if(s.water&&fx.waterContact)return;
     if(c.kind==Landing::Hard){
         if(cfg.Effects.HardLanding)hardLanding(s,c);
         return;
@@ -12,12 +34,11 @@ void touchdown(){
     bool soft=c.kind==Landing::Soft;
     if(soft?!cfg.Effects.SoftLanding:!cfg.Effects.HardLanding)return;
     V p=s.at+radial(s.normal,0)*.12f;
-    if(soft){dust(kind(s),p,clamp(cfg.Effects.SoftDustScale,0,.35f),true);return;}
     Kind k=kind(s);
-    dust(k,p,.74f,true);
-    if(k==Kind::Road||k==Kind::Soil){
-        dust(k,s.at-radial(s.normal,0)*.35f,.48f,true);
-        crackGround(s,0);
-    }
+    landingBurst(k,p,soft?clamp(cfg.Effects.SoftDustScale,0,.35f):.74f);
+    if(s.water)fx.ripple.set(s.at,up,soft?.8f:2.f,480);
+    if(soft)return;
+    landingBurst(k,s.at-radial(s.normal,0)*.35f,.48f);
+    crackGround(s,0);
 }
 }
