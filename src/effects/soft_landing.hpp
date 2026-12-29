@@ -12,6 +12,12 @@ void touchdown(){
     bool soft=c.kind==Landing::Soft;
     if(soft?!cfg.Effects.SoftLanding:!cfg.Effects.HardLanding)return;
     V p=s.at+radial(s.normal,0)*.12f;
-    dust(kind(s),p,soft?clamp(cfg.Effects.SoftDustScale,0,.35f):.43f,true);
+    if(soft){dust(kind(s),p,clamp(cfg.Effects.SoftDustScale,0,.35f),true);return;}
+    Kind k=kind(s);
+    dust(k,p,.74f,true);
+    if(k==Kind::Road||k==Kind::Soil){
+        dust(k,s.at-radial(s.normal,0)*.35f,.48f,true);
+        crackGround(s,0);
+    }
 }
 }

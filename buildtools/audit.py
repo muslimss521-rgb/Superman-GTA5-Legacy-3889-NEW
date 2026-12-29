@@ -2,7 +2,7 @@
 from pathlib import Path
 import math, struct, re, zlib, glob
 roles="""
-custom_anim LandingRecovery Выпрямление после посадки на колено
+custom_anim — Отключён после посадки на колено
 Jump_Start — Исключён по выбору автора
 Jump_air — Исключён по выбору автора
 Kneeling_Tired LandingSoft/LandingHard/LandingSuperBoost Удар и поза на колене
@@ -73,7 +73,7 @@ mapping={x[0]:x[1:] for x in (line.split(' ',2) for line in roles.strip().splitl
 rows=['# Измерения YCD','',
  'Время в секундах из интервала клипа и скорости. Режим выбран по назначению и совпадению поз, а не по флагу движка. Движение персонажа задаёт скорость сущности. Во всех последовательностях число ссылок Root Motion равно нулю. Локальные движения корня сохранены.',
  '', 'Углы X/Y в градусах для начального и конечного кватернионов корня в порядке Y·X. Z в метрах. Размах — максимальное отклонение от первого кадра по позиции и вращению. Шов — наибольшее отличие первого и последнего кадров среди всех локальных дорожек. Кости 0 и 11816 проверены на каждом кадре. Проверка не учитывает пропорции игровой модели.',
- '', 'AirStop удерживает конец торможения, LandingPrepare задаёт заход по Ctrl до контакта. Grounded и Disabled освобождают слой. В V4 после Kneeling_Tired используется custom_anim. V4 имеет приоритет при загрузке. Таблица старого словаря также показывает резервные назначения.']
+ '', 'AirStop удерживает конец торможения, LandingPrepare задаёт заход по Ctrl до контакта. Grounded и Disabled освобождают слой. В V4 после Kneeling_Tired управление возвращается игре. V4 имеет приоритет при загрузке. Таблица старого словаря также показывает резервные назначения.']
 seen=set()
 timing=["// Generated from RSC7 clip intervals by buildtools/audit.py"]
 for f in sorted(glob.glob('anims/*')):
@@ -143,7 +143,7 @@ for f in sorted(glob.glob('anims/*')):
   if name=='impact':mode='выключен'
   if Path(f).stem=='gtaxdev@flight_v4':
    mode='цикл'
-   if name.startswith('Jump'):mode='выключен'
+   if name.startswith('Jump') or name=='custom_anim':mode='выключен'
    elif state in ('Brake','BoostExit/Brake','TakeOff','LandingRecovery','LandingSoft/LandingHard/LandingSuperBoost') or '_Turn_Back' in name or '_Turn_Forward' in name:mode='один раз'
   first,last=poses[0],poses[-1]
   rows.append(f'|{name}|{state}|{role}|{duration:.3f} / {frames}|{mode}|{tilt(first)} → {tilt(last)}|'

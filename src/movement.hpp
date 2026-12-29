@@ -26,7 +26,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
     FlightRotation rotation;
     FlightCamera camera;
     LandingController ground;
-    float sprintYaw;
+    float sprintYaw,sprintCourse;
     bool sprinting;
     bool air,charging,fast,landed,advancing;
     Time pressed,forwardStart;
@@ -98,8 +98,9 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
     void finishLanding(){
         if(air)rotation.update(current,0,0);
         if(!complete())return;
-        if(v4Active()&&is(animations.main.name,"Kneeling_Tired"))
-            request(S::LandingRecovery,"recover",false,originalDict);
+        if(v4Active()&&is(animations.main.name,"Kneeling_Tired")){
+            if(request(S::Grounded))restore();
+        }
         else if(current==S::LandingSuperBoost)request(S::LandingRecovery,"recover");
         else if(current!=S::LandingRecovery)request(S::LandingRecovery);
         else{restore();request(S::Grounded);}
@@ -126,10 +127,10 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         call(SET_RUN_SPRINT_MULTIPLIER_FOR_PLAYER,frame.player,run?clamp(cfg.SuperSpeed.SprintMultiplier,1,1.49f):1.f);
         if(run&&frame.height<1.3f&&!charging){
             float target=wrap(frame.rotation.z-45.f*input.x);
-            if(!sprinting)sprintYaw=real(GET_ENTITY_HEADING,h);
+            if(!sprinting)sprintCourse=sprintYaw=real(GET_ENTITY_HEADING,h);
             sprinting=true;
             auto& r=cfg.FlightRotation;
-            sprintYaw=wrap(sprintYaw+steeringStep(wrap(target-sprintYaw),r.YawRate*2.6f,r.YawResponse*2.6f));
+            sprintYaw=smoothCourse(sprintYaw,sprintCourse,target,r.YawRate*1.65f,r.YawResponse*2.f);
             float heading=sprintYaw;
             V along=course(heading);
             call(SET_ENTITY_HEADING,h,heading);

@@ -34,7 +34,6 @@ Text v4Pose(State s,Text original){
         if(is(original,"boost_dive"))return "Flying_Forward";
         return is(original,"hover_down")?"Levitate_Idle":"Levitate_Forward";
     case S::LandingSoft:case S::LandingHard:case S::LandingSuperBoost:return "Kneeling_Tired";
-    case S::LandingRecovery:return "custom_anim";
     default:return nullptr;
     }
 }

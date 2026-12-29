@@ -20,6 +20,7 @@ void tick(){
     bool air=flight.air&&!flight.landed;
     bool moving=air&&(hovering(state)||cruising(state)||powered(state));
     bool fast=moving&&powered(state),sonic=fast&&supersonic(state);
+    bool plainForward=moving&&!fast&&(input.y>.15f||cruising(state)||state==State::HoverForward);
     bool stopping=state==State::BoostExit||state==State::Brake||state==State::AirStop;
     bool jump=fx.sampled&&(now-fx.sample>180||(frame.pos-fx.lastPos).length()>5+2*dt*(speed+fx.speed));
     if(jump||events.launch||!air){
@@ -37,14 +38,14 @@ void tick(){
         arc(fx.ripple.origin,up,fx.ripple.size*t,int(65*(1-t)));
     }
     if(e.Sprint)sprint();
-    if(moving&&!jump&&!fx.launch.pulse.live()){
+    if(moving&&!plainForward&&!jump&&!fx.launch.pulse.live()){
         if(e.LowPass&&V{frame.actual.x,frame.actual.y,0}.length()>=12)lowPass(frame.actual);
         else if(e.Hover&&hovering(state))hover();
     }
     fx.compression+=((fast?1.f:0.f)-fx.compression)*filterGain(17);
-    if(e.Brake)brake(air&&(moving||stopping),fast,stopping,speed);
+    if(e.Brake)brake(air&&!plainForward&&(moving||stopping),fast,stopping,speed);
     else if(!fast)for(auto& path:fx.trails)path={};
-    if(moving&&speed>1){
+    if(moving&&!plainForward&&speed>1){
         V side=lateral(axis);
         if(e.Flight&&!fast)flow(axis,side,speed);
         if(e.Turns)turns(axis,side,speed);

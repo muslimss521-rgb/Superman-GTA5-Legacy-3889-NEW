@@ -14,6 +14,12 @@ float steeringStep(float delta,float rate,float response){
     float remaining=(error-rate*linear)*float(exp(-double(response*(dt-linear))));
     return (delta<0?-1.f:1.f)*(error-remaining);
 }
+// Ease into a capped turn. Drive the velocity vector and the body from
+// this same heading, including the first frames of a direction reversal.
+float smoothCourse(float yaw,float& guide,float target,float rate,float response){
+    guide=wrap(guide+steeringStep(wrap(target-guide),rate,response));
+    return wrap(yaw+wrap(guide-yaw)*filterGain(22));
+}
 V course(float yaw){return {-sine(yaw*rad),cosine(yaw*rad),0};}
 struct FlightCamera {
     float pitch,lastYaw,side;
@@ -64,7 +70,7 @@ struct Quaternion {
     }
 };
 struct FlightRotation {
-    float yaw,pitch,roll,rootYaw,releaseYaw;
+    float yaw,pitch,roll,rootYaw,releaseYaw,guide;
     bool turning;
     Time releaseStart;
     // Root yaw at six-frame intervals from the 37-frame V4 turns.
@@ -86,13 +92,14 @@ struct FlightRotation {
         return rootYaw;
     }
     Quaternion q;
-    void start(){turning=false;rootYaw=releaseYaw=0;yaw=real(GET_ENTITY_HEADING,frame.hero);pitch=roll=0;q=Quaternion::angles(yaw,0,0);}
+    void start(){turning=false;rootYaw=releaseYaw=0;guide=yaw=real(GET_ENTITY_HEADING,frame.hero);pitch=roll=0;q=Quaternion::angles(yaw,0,0);}
     void update(State s,float x,float angle,float headingOffset=0){
         auto& r=cfg.FlightRotation;
         bool hover=hovering(s),level=(landingState(s)&&s!=State::LandingPrepare)||s==State::TakeOff||GetPriority(s)==95||s==State::Brake||s==State::AirStop;
         float turn=level?0:wrap(frame.rotation.z+headingOffset-yaw);
-        float rate=reversing()?130.f:r.YawRate*(supersonic(s)?1.65f:powered(s)?2.f:2.4f);
-        yaw=wrap(yaw+steeringStep(turn,rate,r.YawResponse*2.35f));
+        float rate=reversing()?130.f:r.YawRate*(supersonic(s)?1.f:powered(s)?1.2f:1.45f);
+        if(level)guide=yaw;
+        else yaw=smoothCourse(yaw,guide,yaw+turn,rate,r.YawResponse*1.8f);
         float cap=hover?r.HoverMaxRoll:supersonic(s)?r.SuperBoostMaxRoll:powered(s)?r.BoostMaxRoll:r.FlightMaxRoll;
         cap=clamp(cap,0,65);
         // The YCD has already rotated the root. Apply only the residual tilt.

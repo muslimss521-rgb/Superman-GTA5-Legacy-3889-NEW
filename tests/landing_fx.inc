@@ -13,7 +13,7 @@
             bool strong=down>=18;
             int index=strong?3:2;
             assert(Fx::fx.landings[index]==1);
-            assert(Fx::fx.slam.pulse.live()==strong&&Fx::fx.cracks.live()==strong);
+            assert(Fx::fx.slam.pulse.live()==strong&&Fx::fx.cracks.live()&&Fx::fx.segments>0);
             if(down==90)assert(flight.current==S::LandingSuperBoost&&Fx::fx.slam.pulse.size==14);
             held[162]=held['W']=held[160]=false;
             for(int i=0;i<fps*3;i++)step(ms);

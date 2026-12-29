@@ -24,8 +24,18 @@ void fractures(){
             }
         }
     }
-    int alpha=int(208*clamp((1-c.phase())*4,0,1));
-    for(int i=0;i<fx.segments;i++)line(fx.pattern[i].a,fx.pattern[i].b,29,25,24,alpha);
+    int alpha=int(240*clamp((1-c.phase())*4,0,1));
+    for(int i=0;i<fx.segments;i++){
+        auto& seg=fx.pattern[i];
+        V edge=cross(seg.b-seg.a,c.normal).normal()*.014f;
+        line(seg.a,seg.b,24,20,19,alpha);
+        line(seg.a+edge,seg.b+edge,34,29,26,alpha*3/4);
+    }
+}
+void crackGround(const Surface& s,float power){
+    if(s.object||kind(s)!=Kind::Road)return;
+    fx.ray=fx.segments=0;
+    fx.cracks.set(s.at,s.normal,1.9f+2.6f*power,Time(clamp(cfg.Effects.CrackMs,0,15000)));
 }
 void hardLanding(const Surface& s,const ContactEvent& contact){
     auto& e=cfg.Effects;
@@ -43,10 +53,7 @@ void hardLanding(const Surface& s,const ContactEvent& contact){
         a.pulse.set(s.at,s.normal,radius,Time(clamp(e.LandingDustTailMs,0,5000)));
         if(s.water)fx.ripple.set(s.at,up,radius,580);
     }
-    if(a.type==Kind::Road&&!s.object){
-        fx.ray=fx.segments=0;
-        fx.cracks.set(s.at,s.normal,1.3f+2.6f*a.power,Time(clamp(e.CrackMs,0,15000)));
-    }
+    crackGround(s,a.power);
 }
 void aftermath(){
     auto& a=fx.slam;auto& pulse=a.pulse;

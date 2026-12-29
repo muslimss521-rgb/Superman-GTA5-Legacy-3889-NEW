@@ -17,7 +17,7 @@ void boost(V axis,float speed,bool super){
         V p=vector(GET_PED_BONE_COORDS,frame.hero,limbs[i],0.f,0.f,0.f);
         if(!path.count)path.add(p-axis*fx.tail);
         path.add(p);
-        path.draw(fx.tail,fx.compression*(super?53:64));
+        path.draw(fx.tail,fx.compression*(super?68:63),{},super?.115f:.082f);
     }
 }
 }

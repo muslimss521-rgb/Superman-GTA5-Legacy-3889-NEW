@@ -55,6 +55,15 @@ struct Spread {
     V drift;
     int bits,clouds;
 };
+constexpr Word drawPoly=0xAC26716048436851ULL;
+void mistQuad(V a,V b,V c,V d,int alpha){
+    if(alpha<1)return;
+    call(drawPoly,a,b,c,221,231,236,alpha);
+    call(drawPoly,a,c,d,221,231,236,alpha);
+    call(drawPoly,c,b,a,221,231,236,alpha);
+    call(drawPoly,d,c,a,221,231,236,alpha);
+}
+V radial(V axis,float a);
 struct Path {
     V p[8];int count;
     void add(V point){
@@ -63,13 +72,24 @@ struct Path {
         for(int i=count-1;i>0;--i)p[i]=p[i-1];
         p[0]=point;
     }
-    void draw(float length,float alpha,V drift={} )const{
+    void draw(float length,float alpha,V drift={},float width=0)const{
         float left=length;
         for(int i=1;i<count&&left>.01f;i++){
             V step=p[i]-p[i-1];float size=step.length();
             if(size<.001f)continue;
             V a=p[i-1]+drift;
-            line(a,a+step*clamp(left/size,0,1),211,222,228,int(alpha*left/length));
+            V b=a+step*clamp(left/size,0,1);
+            float strength=left/length;
+            if(width>0){
+                V tangent=step.normal();
+                V across=cross(tangent,(frame.cam-a).normal());
+                if(across.length()<.05f)across=radial(tangent,0);
+                V edge=across.normal()*width;
+                V end=edge*(1+.45f*clamp(size/length,0,1));
+                mistQuad(a-edge,b-end,b+end,a+edge,int(alpha*.38f*strength));
+                mistQuad(a-edge*.48f,b-end*.48f,b+end*.48f,a+edge*.48f,int(alpha*.48f*strength));
+            }
+            line(a,b,211,222,228,int(alpha*strength));
             left-=size;
         }
     }
