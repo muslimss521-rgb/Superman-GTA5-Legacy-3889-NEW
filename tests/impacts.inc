@@ -26,10 +26,31 @@
     Fx::events={};impactTarget=22;now+=1000;
     impacts.strike(22,{7,8,0},{.8f,-.6f,0},{0,100,0});
     assert(impulses==3&&impulse.x<0&&impulse.y>0&&impulse.length()<47000);
-    impactTarget=0;
+    frame.height=1;input.y=1;input.x=0;frame.rotation={};frame.right={1,0,0};
+    flight={};dt=1.f/60;int dentsBefore=carDents;
+    impacts.tick();assert(!softHits);
+    touchingTarget=true;impacts.tick();
+    assert(softHits==1&&impulse.y>0&&impulse.y<.3f);
+    float walk=impulse.y;
+    impacts.sweep({0,6,0});assert(softHits==2&&impulse.y>walk&&carDents==dentsBefore);
+    impactTarget=33;impacts.sweep({0,55,0});assert(softHits==3&&impulse.y>20);
+    impactTarget=0;touchingTarget=false;input.y=0;
+    eyeColor=4;vision.tick(true,0,true);assert(eyeColor==28);
+    vision.stop();assert(eyeColor==4);
     int rates[]={30,60,90,120,144};for(int fps:rates){
         dt=1.f/fps;impacts.sweep({0,300,0});
         assert(fabs(probeDistance-(.36f+300*dt))<.001f);
+        touchingTarget=true;impactTarget=22;targetVelocity={};
+        float heading=0;
+        for(int i=0;i<fps;i++){
+            heading+=steeringStep(90-heading,190,7);
+            int before=softHits;
+            impacts.sweep({0,1.45f,0});
+            if(softHits!=before)targetVelocity.y+=impulse.y;
+        }
+        assert(fabs(heading-89.75f)<.15f);
+        assert(targetVelocity.y>1.36f&&targetVelocity.y<=1.45f);
+        targetVelocity={};impactTarget=0;touchingTarget=false;
     }
     assert(explosions==blasts&&(commandedVelocity-heroSpeed).length()==0);
     puts("PASS contact sweep, sprint, relative speed, glancing hit, local dent, cooldown, wall, no hero braking");

@@ -113,6 +113,7 @@ struct Vision {
     Timer shot;bool rightShot;
     Timer pulse,flash,ignition,blast,visual,parts,arc,discharge,douse,smoke,scorch,sparks;
     Mesh mesh[3];
+    Fx::RedEyes eyes;
     Contact impact;
     bool active;
     float seconds;
@@ -123,6 +124,7 @@ struct Vision {
     }
     void clearFires(){while(used)call(REMOVE_SCRIPT_FIRE,fires[--used]);}
     void stop(){
+        eyes.restore();
         if(active){
             for(auto& m:mesh)m.reset();
             post(cfg.laser[index].PostFx,false);audio(2);animations.clearUpper(Layer::Eyes);
@@ -375,6 +377,7 @@ struct Vision {
             if(!bolt)audio(2,sounds[index],cfg.Sound.BeamVolume);
             active=true;started=now;
         }
+        eyes.render();
         for(int control=24;control<=25;control++)call(DISABLE_CONTROL_ACTION,0,control,1);
         call(DISABLE_CONTROL_ACTION,0,45,1);
         if(inFlight)animations.clearUpper(Layer::Eyes);
@@ -390,13 +393,6 @@ struct Vision {
             }
         }else if(!flash.busy()){
             for(auto& m:mesh)if(m.entity)m.reset();
-            V axis=(impact.point-head(frame.hero)).normal();
-            V origin=head(frame.hero)+axis*l.EyeForward+up*.03f;
-            V step=eyeAxis(axis)*(.5f*l.EyeSeparation);
-            for(int i=0;i<2;++i){
-                V a=origin+step*(i?1.f:-1.f);
-                for(int pass=0;pass<2;++pass)line(a,a+axis*.6f,l.ColorR,l.ColorG,l.ColorB,160);
-            }
             return;
         }
         V eye=head(frame.hero),dir=(impact.point-eye).normal();
@@ -418,12 +414,10 @@ struct Vision {
                 b=a+(focus-a).normal()*length;
             }
             Fx::drawBeam(mesh[i],impact.hit,a,b,l,opacity);
-            halo(a,.05f*gain,l.ColorR,l.ColorG,l.ColorB,opacity*170/255);
         }
         if(!bolt&&l.CameraShake>0&&!call(IS_GAMEPLAY_CAM_SHAKING))shake(l.CameraShake);
         if(impact.hit)halo(impact.point,l.Spread,l.ColorR,l.ColorG,l.ColorB,opacity*120/255);
         if(impact.hit)call(DRAW_LIGHT_WITH_RANGE,impact.point+up*.15f,l.ColorR,l.ColorG,l.ColorB,7.f,gain*3);
-        call(DRAW_LIGHT_WITH_RANGE,center-offset,l.ColorR,l.ColorG,l.ColorB,2.f,gain*1.2f);
         if(impact.hit){
             mesh[2].place(l.BlastModel,impact.point,dir,1,1);
             if(fire)contact(l,center-offset,center+offset);

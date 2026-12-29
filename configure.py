@@ -26,7 +26,7 @@ for section in p.sections():
             section=='Flight' and key in ('SpeedMultiplier','BrakeDrag','ImpactSpeed','ImpactCooldownMs','TakeoffGraceMs')) or (
             section=='Landing' and key in ('SoftMaxSpeed','SoftContactSpeed','SoftBrakeHeight','DiveMinSpeed','DiveTolerance','ContactHeight','PrepareHeight','ProbeDepth','PredictionSeconds','MinGroundNormal','ApproachSpeed','ApproachTimeoutMs','MinimumDescent'))
         if extra:
-            value=v+('f' if t=='float' else '')
+            value='0.f' if key=='SpeedKmh' else v+('f' if t=='float' else '')
             ops.append(f'        optional(s,"{key}",{key},{value});')
         else:
             ops.append(f'        {prefix}read(s,"{key}",{key});')

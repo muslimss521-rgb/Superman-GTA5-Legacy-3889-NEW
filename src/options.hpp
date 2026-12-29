@@ -878,18 +878,22 @@ struct FlightRotationOptions {
     }
 };
 struct BoostOptions {
+    float SpeedKmh;
     float Speed;
     float Acceleration;
     void load(const char* s){
+        optional(s,"SpeedKmh",SpeedKmh,0.f);
         optional(s,"Speed",Speed,105.0f);
         optional(s,"Acceleration",Acceleration,0.055f);
     }
 };
 struct SuperBoostOptions {
+    float SpeedKmh;
     float SpeedScale;
     int HoldMs;
     float Acceleration;
     void load(const char* s){
+        optional(s,"SpeedKmh",SpeedKmh,0.f);
         optional(s,"SpeedScale",SpeedScale,1.5f);
         optional(s,"HoldMs",HoldMs,850);
         optional(s,"Acceleration",Acceleration,0.045f);

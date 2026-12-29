@@ -72,15 +72,16 @@
         if(angle)assert(flight.rotation.pitch*angle>0);
     }
     cameraYaw=-170;check("Levitate_Turn_Right",16);
-    assert(commandedVelocity.dot(frame.dir)>65);
+    assert(flight.rotation.yaw<0&&flight.rotation.yaw> -10);
+    assert(commandedVelocity.normal().dot(course(flight.rotation.yaw))>.999f);
     cameraYaw=0;check("Levitate_Turn_Left",120);check("Levitate_Forward",240);
     auto steer=[&](Text left,Text right,Text base){
         cameraYaw=25;check(left,16);step(110);
         cameraYaw=0;check(right,16);check(base,230);
     };
     steer("Levitate_Turn_Left","Levitate_Turn_Right","Levitate_Forward");
-    held['A']=true;check("Levitate_Turn_Left");assert(commandedVelocity.x< -40);held['A']=false;
-    held['D']=true;check("Levitate_Turn_Right");assert(commandedVelocity.x>40);held['D']=false;
+    held['A']=true;check("Levitate_Turn_Left");for(int i=0;i<18;i++)step();assert(commandedVelocity.x< -40);held['A']=false;
+    held['D']=true;check("Levitate_Turn_Right");for(int i=0;i<25;i++)step();assert(commandedVelocity.x>40);held['D']=false;
     held[32]=true;step(100);check("Flying_Forward",150);held[32]=false;check("Levitate_Forward",300);
     auto fastV4=[&](){
         held['W']=held[160]=true;check("Flying_Accelerate");
@@ -101,7 +102,7 @@
     for(int i=0;i<300;i++)step();
     held['X']=true;step();held['X']=false;step();
     assert(!flight.fast&&flight.current==S::Boost&&plays==boostPlays);
-    assert(fabs(commandedVelocity.length()-157.5f)<.1f);
+    assert(fabs(commandedVelocity.length()*3.6f-800.f)<.1f);
     turns("Flying_Turn_Back","Flying_Turn_Forward","Flying_Accelerate");
     held[160]=false;step(40);held[160]=true;check("Flying_Accelerate",70);
     held['W']=false;check("Flying_Backward",30);assert(!powered(flight.current));
@@ -124,7 +125,7 @@
     int beforeHit=plays;
     surfaceNormal=0;collided=true;
     for(int i=0;i<90;i++)step();
-    assert(flight.fast&&plays==beforeHit&&commandedVelocity.y>381);
+    assert(flight.fast&&plays==beforeHit&&fabs(commandedVelocity.y*3.6f-1800)<.1f);
     surfaceNormal=1;collided=false;
     held['W']=false;held['S']=true;check("Flying_Backward_Super");held['S']=held[160]=false;
     step(1000);check("Levitate_Idle");fastV4();
@@ -150,10 +151,19 @@
     assert(gravity&&!flight.air);
     v4Ready=false;altitude=1;cameraPitch=75;cameraYaw=90;
     held['W']=held[160]=true;step();
+    assert(commandedVelocity.normal().dot(course(runHeading))>.999f);
+    assert(fabs(runHeading-90)>10);
+    for(int i=0;i<42;i++)step();
     assert(fabs(runHeading-90)<.01f&&commandedVelocity.x< -33);
     held['A']=true;step();
+    assert(commandedVelocity.normal().dot(course(runHeading))>.999f);
+    assert(fabs(runHeading-135)>10);
+    for(int i=0;i<42;i++)step();
     assert(fabs(runHeading-135)<.01f&&commandedVelocity.y< -23);
     held['A']=false;held['D']=true;step();
+    assert(commandedVelocity.normal().dot(course(runHeading))>.999f);
+    assert(fabs(runHeading-45)>10);
+    for(int i=0;i<42;i++)step();
     assert(fabs(runHeading-45)<.01f&&commandedVelocity.y>23);
     held['W']=held['D']=held[160]=false;cameraPitch=cameraYaw=0;step();
     puts("PASS rapid W turns, directional sprint, Ctrl trajectory, soft and hard knee landings");

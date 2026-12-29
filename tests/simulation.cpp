@@ -13,6 +13,8 @@ unsigned mciSendStringA(Text,char*,unsigned,void*){return 0;}
 namespace BW {
 Word code,args[40],response[4];
 int argc,current=12,bullets,explosions,frozen,lights,damaged,lines,shotsByMode[5],invincible,gravity=1;
+int eyeColor=4,softHits;
+bool touchingTarget;
 int impactTarget,impulses,ragdolls;
 V impulse,lever,dent,pedVelocity,targetVelocity;
 float dentPower,probeDistance;
@@ -106,7 +108,13 @@ Word* finish(){
     case GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS:
         if(impactTarget){assert(value(args[1])==7&&value(args[2])==8);fp(-.92f);fp(1.3f,1);fp(.24f,2);}
         break;
+    case Fx::RedEyes::getColor:response[0]=eyeColor;break;
+    case Fx::RedEyes::setColor:eyeColor=int(args[1]);break;
+    case BodyImpacts::touching:response[0]=touchingTarget;break;
     case BodyImpacts::applyForce:
+        if(args[11]){
+            ++softHits;impulse={value(args[2]),value(args[3]),value(args[4])};break;
+        }
         assert(argc==14&&args[0]==22&&args[1]==1&&!args[9]&&args[10]&&!args[11]);
         impulse={value(args[2]),value(args[3]),value(args[4])};
         lever={value(args[5]),value(args[6]),value(args[7])};++impulses;break;
@@ -218,7 +226,7 @@ int main(){
     assert(configure("BlackWhite-Reference.ini")&&!settings.hidden);
     assert(cfg.Effects.Hover&&cfg.Effects.CrackMs==4500);
     assert(!configure("README.md")&&!settings.hidden);
-    save(path,"BlackWhite.ini");assert(configure(path));assert(count==607);
+    save(path,"BlackWhite.ini");assert(configure(path));assert(count==609);
     assert(settings.hidden&&settings.unlimited&&settings.interval==100);
     assert(is(cfg.Reticle.Style,"shield")&&cfg.Overheat.LaserMaxMs==5000&&cfg.Overheat.LaserCooldownMs==4000);
     press(121);assert(enabled&&invincible);
@@ -313,7 +321,7 @@ int main(){
     assert(vision.active);step(10);assert(!vision.active);
     step(3999);assert(!vision.active);step(1);assert(vision.active);
     held['R']=false;step();
-    puts("PASS 607 options, heat carryover, 5 s limit, 4 s cooldown");
+    puts("PASS 609 options, heat carryover, 5 s limit, 4 s cooldown");
     held[32]=true;step();assert(is(lastAnim,"charge"));held[32]=false;step(249);
     assert(!flight.air&&is(lastAnim,"launch"));step(700);
     #include "flight.inc"

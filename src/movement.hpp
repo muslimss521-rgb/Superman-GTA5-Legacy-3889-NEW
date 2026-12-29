@@ -26,6 +26,8 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
     FlightRotation rotation;
     FlightCamera camera;
     LandingController ground;
+    float sprintYaw;
+    bool sprinting;
     bool air,charging,fast,landed,advancing;
     Time pressed,forwardStart;
     Timer grace,landing,secondShift;
@@ -60,6 +62,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
             call(SET_ENTITY_ROTATION,frame.hero,0.f,0.f,rotation.yaw,2,1);
             audio(1);
         }
+        sprinting=false;
         air=charging=advancing=holding=false;
         velocity={};camera={};ground={};secondShift={};fall=0;
     }
@@ -68,7 +71,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         request(S::Disabled);
     }
     void start(){
-        Fx::events.launch=true;
+        sprinting=false;Fx::events.launch=true;
         air=true;charging=landed=false;rotation.start();
         call(SET_RUN_SPRINT_MULTIPLIER_FOR_PLAYER,frame.player,1.f);
         call(SET_ENTITY_HAS_GRAVITY,frame.hero,0);
@@ -118,12 +121,17 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         bool run=input.down[Supersonic]&&input.y>0;
         call(SET_RUN_SPRINT_MULTIPLIER_FOR_PLAYER,frame.player,run?clamp(cfg.SuperSpeed.SprintMultiplier,1,1.49f):1.f);
         if(run&&frame.height<1.3f&&!charging){
-            float heading=wrap(frame.rotation.z-45.f*input.x);
-            V along={-sine(heading*rad),cosine(heading*rad),0};
+            float target=wrap(frame.rotation.z-45.f*input.x);
+            if(!sprinting)sprintYaw=real(GET_ENTITY_HEADING,h);
+            sprinting=true;
+            auto& r=cfg.FlightRotation;
+            sprintYaw=wrap(sprintYaw+steeringStep(wrap(target-sprintYaw),r.YawRate*2.6f,r.YawResponse*2.6f));
+            float heading=sprintYaw;
+            V along=course(heading);
             call(SET_ENTITY_HEADING,h,heading);
             Fx::events.running=true;Fx::events.along=along;
             move(h,along*(cfg.SuperSpeed.SpeedBoost*rate())+up*vz);
-        }
+        }else sprinting=false;
     }
     bool turnAround(S target){
         if(!v4Active()||!call(HAS_ANIM_DICT_LOADED,v4Dict))return false;
@@ -328,6 +336,13 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         if(travel.length()>1)travel=travel.normal();
         float speedLimit=slowMode?cfg.Hover.Speed:fast?f.SupersonicSpeed*clamp(cfg.SuperBoost.SpeedScale,.1f,5.f):
             current==S::BoostStart||current==S::Boost?cfg.Boost.Speed:f.CruiseSpeed;
+        float kmh=fast?cfg.SuperBoost.SpeedKmh:powered(current)?cfg.Boost.SpeedKmh:0.f;
+        if(kmh>0&&!slowMode)speedLimit=clamp(kmh,1,3600)/(3.6f*speedScale());
+        rotation.update(current,x,camera.pitch,y>.15f?-45.f*x:0);
+        if(y>.15f&&!stopping){
+            float flat=V{travel.x,travel.y,0}.length();
+            travel=course(rotation.yaw)*flat+up*travel.z;
+        }
         V desired=travel*speedLimit;
         if(slowMode)desired.z=z*f.VerticalSpeed;
         if(stopping)desired={};
@@ -344,7 +359,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
                 velocity.z=stepVelocity.z/rate();
             }
         }
-        move(h,stepVelocity);rotation.update(current,x,camera.pitch,y>.15f?-45.f*x:0);
+        move(h,stepVelocity);
     }
 } flight;
 void attach(int e,V offset){

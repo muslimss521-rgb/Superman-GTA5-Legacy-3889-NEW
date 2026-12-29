@@ -6,6 +6,15 @@ float wrap(float a){
     while(a< -180)a+=360;
     return a;
 }
+float steeringStep(float delta,float rate,float response){
+    // Integrate the capped turn and the final easing within the same frame.
+    rate=clamp(rate,30,1080);response=clamp(response,.1f,100);
+    float error=float(fabs(delta)),boundary=rate/response;
+    float linear=clamp((error-boundary)/rate,0,dt);
+    float remaining=(error-rate*linear)*float(exp(-double(response*(dt-linear))));
+    return (delta<0?-1.f:1.f)*(error-remaining);
+}
+V course(float yaw){return {-sine(yaw*rad),cosine(yaw*rad),0};}
 struct FlightCamera {
     float pitch,lastYaw,side;
     bool sampled;
@@ -82,9 +91,8 @@ struct FlightRotation {
         auto& r=cfg.FlightRotation;
         bool hover=hovering(s),level=(landingState(s)&&s!=State::LandingPrepare)||s==State::TakeOff||GetPriority(s)==95||s==State::Brake||s==State::AirStop;
         float turn=level?0:wrap(frame.rotation.z+headingOffset-yaw);
-        float limit=dt*r.YawRate*4.f;
-        if(reversing())limit=clamp(limit,0,dt*130.f);
-        yaw=wrap(yaw+clamp(turn*filterGain(r.YawResponse*4.f),-limit,limit));
+        float rate=reversing()?130.f:r.YawRate*(supersonic(s)?1.65f:powered(s)?2.f:2.4f);
+        yaw=wrap(yaw+steeringStep(turn,rate,r.YawResponse*2.35f));
         float cap=hover?r.HoverMaxRoll:supersonic(s)?r.SuperBoostMaxRoll:powered(s)?r.BoostMaxRoll:r.FlightMaxRoll;
         cap=clamp(cap,0,65);
         // The YCD has already rotated the root. Apply only the residual tilt.
@@ -112,7 +120,9 @@ struct FlightRotation {
         }
         float gain=filterGain(r.TiltResponse);
         pitch+=(target-pitch)*gain;roll+=((level?0:clamp(bank,-cap,cap))-roll)*gain;
-        q=q.slerp(Quaternion::angles(yaw,pitch,roll),filterGain(r.YawResponse*6.f));
+        // Pitch, bank and course are already filtered. A second yaw filter
+        // would leave the body facing away from the actual travel direction.
+        q=Quaternion::angles(yaw,pitch,roll);
         // Subtract authored root yaw after smoothing the world orientation.
         float half=-turnOffset()*rad*.5f,c=cosine(half),k=sine(half);
         call(SET_ENTITY_QUATERNION,frame.hero,c*q.x-k*q.y,c*q.y+k*q.x,c*q.z+k*q.w,c*q.w-k*q.z);
