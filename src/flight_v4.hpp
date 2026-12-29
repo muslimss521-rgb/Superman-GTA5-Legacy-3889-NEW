@@ -15,15 +15,19 @@ Text v4Pose(State s,Text original){
     case S::HoverRight:return "Levitate_Turn_Right";
     case S::FlightTurnLeft:return "Flying_Turn_Left";
     case S::FlightTurnRight:return "Flying_Turn_Right";
-    case S::FlightNormal:case S::FlightAscend:case S::FlightDescend:return "Flying_Forward";
+    case S::FlightNormal:return "Levitate_Forward";
+    case S::FlightAscend:case S::FlightDescend:return "Flying_Forward";
     case S::BoostStart:return "Flying_Accelerate";
     case S::SuperBoostStart:return "Flying_Accelerate_Super";
     case S::Boost:case S::SuperBoost:{
         bool super=s==S::SuperBoost;
         if(strstr(original,"left"))return super?"Flying_Turn_Left_Super":"Flying_Turn_Left";
         if(strstr(original,"right"))return super?"Flying_Turn_Right_Super":"Flying_Turn_Right";
-        return super?"Flying_Forward_Super":"Flying_Forward";
+        if(strstr(original,"climb")||strstr(original,"dive"))
+            return super?"Flying_Forward_Super":"Flying_Forward";
+        return super?"Flying_Accelerate_Super":"Flying_Accelerate";
     }
+    case S::BoostExit:return "Flying_Backward";
     case S::Brake:return is(original,"superboost_brake")?"Flying_Backward_Super":"Flying_Backward";
     case S::LandingHard:case S::LandingSuperBoost:return "Kneeling_Tired";
     case S::LandingRecovery:return "custom_anim";

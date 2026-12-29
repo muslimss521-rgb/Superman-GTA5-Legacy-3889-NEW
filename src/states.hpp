@@ -54,7 +54,8 @@ struct AnimationStateMachine {
         if(skipped)return true;
         if(v4Active()){
             // Use the entry of long manoeuvres without extending control lock.
-            if(current==S::BoostStart||current==S::SuperBoostStart)return age()>=600;
+            if(current==S::BoostStart||current==S::SuperBoostStart)return age()>=blend;
+            if(current==S::BoostExit)return age()>=cfg.AnimationBlending.FlightHover;
             if(current==S::Brake)return age()>=967;
             if(current==S::LandingRecovery)return age()>=cfg.AnimationBlending.LandingGround;
             if(current==S::LandingHard||current==S::LandingSuperBoost)return age()>=animations.main.length;

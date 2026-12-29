@@ -7,7 +7,22 @@ float wrap(float a){
     return a;
 }
 struct FlightCamera {
-    float pitch;
+    float pitch,lastYaw,side;
+    bool sampled;
+    Timer sideHold;
+    float steering(float strafe){
+        // GTA positive yaw turns to the left. Never feed pose selection into velocity.
+        float delta=sampled?wrap(frame.rotation.z-lastYaw):0;
+        lastYaw=frame.rotation.z;sampled=true;
+        if(fabs(delta)>=150||reversing()||fabs(strafe)>cfg.Animation.DirectionThreshold){
+            side=0;sideHold={};return strafe;
+        }
+        if(fabs(delta)>dt*18.f){
+            side=delta>0?-1.f:1.f;
+            sideHold.set(cfg.Animation.DirectionHoldMs+90);
+        }
+        return sideHold.busy()?side:strafe;
+    }
     V forward(float vertical,bool hover){
         auto& c=cfg.Camera;
         float cap=clamp(c.MaxPitch,1,90);
@@ -81,7 +96,8 @@ struct FlightRotation {
         float maxPitch=clamp(r.MaxPitch,1,65);
         float target=level||hover?0:clamp(angle*cfg.Flight.PitchScale-offset,-maxPitch,maxPitch);
         if(v4Active()){
-            // V4 supplies its own roll and a horizontal flight pose.
+            // Levitate poses already lean forward and must stay upright during cruise.
+            if(strstr(pose,"Levitate_"))target=0;
             if(strstr(pose,"_Turn_"))bank=0;
             if(!level&&!hover&&strstr(pose,"Flying_")){
                 float vertical=clamp((fabs(angle)-55.f)/34.9f,0,1);
@@ -119,7 +135,7 @@ struct FlightPhysics {
 };
 struct LandingController {
     float distance,approach;
-    bool valid,obstacle,preparing;
+    bool valid,preparing;
     Time approachStart;
     Timer probe;
     bool surface(V end,float& gap){
@@ -133,7 +149,6 @@ struct LandingController {
         auto& l=cfg.Landing;
         float horizon=clamp(l.PredictionSeconds,dt,.6f);
         float descent=clamp(-v.z,0,1000);
-        obstacle=false;
         if(!lower&&!preparing&&descent<l.MinimumDescent&&v.length()<20&&!probe.every(100))return;
         float depth=clamp(l.ProbeDepth+descent*horizon,5,500);
         distance=frame.height;
@@ -141,7 +156,6 @@ struct LandingController {
         if(v.length()>20){
             float ahead=-1;
             bool floor=surface(frame.pos+v*horizon,ahead);
-            obstacle=!floor&&ahead>=0;
             if(floor&&descent>0&&(!valid||ahead<distance)){valid=true;distance=ahead;}
         }
         if(!valid)distance=frame.height;

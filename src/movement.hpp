@@ -28,7 +28,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
     LandingController ground;
     bool air,charging,fast,landed,accelerating,advancing,colliding;
     Time pressed,forwardStart,boostStart;
-    Timer grace,landing,crash,knock;
+    Timer grace,landing,crash,knock,secondShift;
     float fall;
     float speedScale()const{return clamp(cfg.Flight.SpeedMultiplier,.1f,5.f);}
     bool ownsBody()const{return air||landingState(current)||current==S::TakeOff;}
@@ -61,7 +61,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
             audio(1);
         }
         air=charging=accelerating=advancing=colliding=holding=false;
-        velocity={};camera={};ground={};fall=0;
+        velocity={};camera={};ground={};secondShift={};fall=0;
     }
     void stop(){
         restore();
@@ -136,7 +136,9 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
     }
     void fly(int mode,float x,float angle){
         float t=cfg.Animation.DirectionThreshold;
-        int direction=x< -t?1:x>t?2:angle>15?3:angle< -15?4:0;
+        bool verticalKey=input.down[Fly]||input.down[Descend]||input.down[Land];
+        float steep=call(HAS_ANIM_DICT_LOADED,v4Dict)?(verticalKey?60.f:91.f):15.f;
+        int direction=x< -t?1:x>t?2:angle>steep?3:angle< -steep?4:0;
         Text poses[][5]={{cfg.Flight.FlyAnim,"flight_left","flight_right","flight_climb","flight_dive"},
                         {"boost","boost_left","boost_right","boost_climb","boost_dive"},
                         {cfg.Flight.SupersonicAnim,"superboost_left","superboost_right","superboost_climb","superboost_dive"}};
@@ -146,10 +148,37 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         Text dict=mode==2?cfg.Flight.SupersonicDict:cfg.Flight.FlyDict;
         request(mode==2?S::SuperBoost:mode==1?S::Boost:statesByDirection[direction],poses[mode][direction],true,dict);
     }
+    void v4Motion(bool shift,bool cruise,bool brake,float side,float y,float z){
+        if(brake){
+            if(current!=S::Brake)request(S::Brake,supersonic(current)?"superboost_brake":"flight_brake");
+            return;
+        }
+        if(shift){
+            bool doubleTap=input.tap[Supersonic]&&secondShift.busy();
+            secondShift={};
+            if(doubleTap||(!supersonic(current)&&now-boostStart>=Time(cfg.SuperBoost.HoldMs))){
+                request(S::SuperBoostStart,"superboost_in",true);return;
+            }
+            if(!powered(current)){request(S::BoostStart,"boost_in",true);return;}
+            if((current==S::BoostStart||current==S::SuperBoostStart)&&!complete())return;
+            fly(supersonic(current)?2:1,side,camera.pitch);return;
+        }
+        if(powered(current)){
+            secondShift.set(cfg.Keys.TapHoldMs);
+            request(S::BoostExit,"boost_out");return;
+        }
+        if(current==S::BoostExit&&!complete())return;
+        if(cruise)fly(0,side,camera.pitch);
+        else hover(side,y,z);
+    }
     void locomotion(bool shift,bool cruise,bool brake,float x,float y,float z){
         if(current==S::TakeOff){
             if(complete())hover(0,0,0);
             return;
+        }
+        if(call(HAS_ANIM_DICT_LOADED,v4Dict)&&is(cfg.Flight.HoverDict,originalDict)&&
+           is(cfg.Flight.FlyDict,originalDict)&&is(cfg.Flight.SupersonicDict,originalDict)){
+            v4Motion(shift,cruise,brake,x,y,z);return;
         }
         if(current==S::Brake){
             if(complete())request(S::AirStop);
@@ -233,19 +262,12 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         if(current==S::LandingPrepare){ground.preparing=false;hover(0,0,0);}
         bool contact=call(HAS_ENTITY_COLLIDED_WITH_ANYTHING,h);
         float speed=velocity.length();
+        // Preserve the flight task and its speed even when GTA blocks displacement.
         if(contact&&!colliding&&!grace.busy()&&speed>f.ImpactSpeed&&
            vector(GET_ENTITY_VELOCITY,h).length()<speed*.45f&&crash.every(f.ImpactCooldownMs)){
             if(f.FlyThroughDamage)wave(frame.pos,3.f,12.f,2.f);
-            request(S::Interrupted,"impact");velocity={};sonic(false);accelerating=advancing=false;
         }
         colliding=contact;
-        if(current==S::Interrupted||current==S::Recovery){
-            if(complete()){
-                if(current==S::Interrupted)request(S::Recovery,"recover");
-                else hover(0,0,0);
-            }
-            move(h,{});rotation.update(current,0,0);return;
-        }
         float x=input.x,y=input.y,z=float(input.down[Fly]-lower);
         bool brake=y<-.15f&&(powered(current)||cruising(current)||input.down[Supersonic]);
         bool shift=input.down[Supersonic]&&!brake;
@@ -255,7 +277,8 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         bool cruise=advancing&&now-forwardStart>=Time(cfg.Hover.ForwardHoldMs);
         bool slowMode=!shift&&!cruise;
         V aim=camera.forward(z,slowMode);
-        locomotion(shift,cruise,brake,x,y,z);
+        float side=camera.steering(x);
+        locomotion(shift,cruise,brake,side,y,z);
         sonic(supersonic(current));
         bool stopping=brake||current==S::Brake||current==S::AirStop;
         V travel=aim*(shift?1.f:y)+frame.right*x;
@@ -268,7 +291,6 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         float gain=stopping?f.BrakeDrag:desired.length()<.01f?f.HoverDrag:
                    fast?cfg.SuperBoost.Acceleration:shift?cfg.Boost.Acceleration:f.Acceleration;
         integrate(desired*speedScale(),gain,slowMode&&!z&&!stopping&&current!=S::TakeOff);
-        if(ground.obstacle&&speed>f.ImpactSpeed)velocity=velocity*(1-smoothGain(f.BrakeDrag,dt));
         V stepVelocity=velocity*rate();
         if(ground.valid&&stepVelocity.z<0&&!grace.busy()){
             float gap=clamp(ground.distance-cfg.Landing.ContactHeight,0,10000);

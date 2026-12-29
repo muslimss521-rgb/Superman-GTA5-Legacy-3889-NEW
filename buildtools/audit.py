@@ -8,22 +8,22 @@ Jump_air — Исключён по выбору автора
 Kneeling_Tired LandingHard/LandingSuperBoost Удар и поза на колене
 Levitate_Entrance TakeOff Удержание пробела
 Levitate_Idle HoverIdle/HoverUp/HoverDown Зависание и вертикальное движение
-Levitate_Forward HoverForward W
+Levitate_Forward HoverForward/FlightNormal W
 Levitate_Backward HoverBackward S
 Levitate_Turn_Left HoverLeft A
 Levitate_Turn_Right HoverRight D
 Levitate_Turn_Back Hover Разворот камеры в отрицательном направлении
 Levitate_Turn_Forward Hover Разворот камеры в положительном направлении
-Flying_Forward FlightNormal/Boost Полёт, набор высоты, пикирование
-Flying_Accelerate BoostStart Первые 600 мс при ускорении
-Flying_Backward Brake Первые 967 мс при торможении
+Flying_Forward FlightAscend/FlightDescend/Boost Крутой подъём и пикирование с клавишей высоты
+Flying_Accelerate BoostStart/Boost Весь разгон и полёт с Shift
+Flying_Backward BoostExit/Brake Отпускание Shift и торможение
 Flying_Turn_Left FlightTurnLeft/Boost Левый манёвр
 Flying_Turn_Right FlightTurnRight/Boost Правый манёвр
 Flying_Turn_Back Flight/Boost Отрицательный разворот
 Flying_Turn_Forward Flight/Boost Положительный разворот
-Flying_Forward_Super SuperBoost Сверхзвук, набор высоты, пикирование
-Flying_Accelerate_Super SuperBoostStart Первые 600 мс при ускорении
-Flying_Backward_Super Brake Первые 967 мс торможения со сверхзвука
+Flying_Forward_Super SuperBoost Крутой подъём и пикирование с клавишей высоты
+Flying_Accelerate_Super SuperBoostStart/SuperBoost Сверхзвук до отпускания Shift
+Flying_Backward_Super Brake Ручное торможение со сверхзвука по S
 Flying_Turn_Left_Super SuperBoost Левый манёвр
 Flying_Turn_Right_Super SuperBoost Правый манёвр
 Flying_Turn_Back_Super SuperBoost Отрицательный разворот
@@ -63,7 +63,7 @@ superboost_in SuperBoostStart Вход в сверхзвук
 superboost_out BoostExit Снижение до ускорения
 land LandingSoft/LandingHard Контакт с поверхностью
 superboost_to_land LandingSuperBoost Контакт после сверхзвукового снижения
-impact Interrupted Резкая потеря скорости при ударе
+impact — Отключён для сохранения скорости
 recover LandingRecovery/Recovery Подъём из низкой позы или восстановление после удара
 hover_anim HoverIdle Резервный отдельный словарь
 boost_anim Boost Резервный отдельный словарь
@@ -140,10 +140,11 @@ for f in sorted(glob.glob('anims/*')):
   timing.append('{"%s",%d},'%(name,round(1000*(end-start)/rate)))
   state,role=mapping[name]
   mode='цикл' if seam(0)<.001 and seam(1)<.05 else 'один раз'
+  if name=='impact':mode='выключен'
   if Path(f).stem=='gtaxdev@flight_v4':
    mode='цикл'
    if name.startswith('Jump'):mode='выключен'
-   elif state in ('Brake','TakeOff','BoostStart','SuperBoostStart','LandingRecovery','LandingHard/LandingSuperBoost') or '_Turn_Back' in name or '_Turn_Forward' in name:mode='один раз'
+   elif state in ('Brake','BoostExit/Brake','TakeOff','LandingRecovery','LandingHard/LandingSuperBoost') or '_Turn_Back' in name or '_Turn_Forward' in name:mode='один раз'
   first,last=poses[0],poses[-1]
   rows.append(f'|{name}|{state}|{role}|{duration:.3f} / {frames}|{mode}|{tilt(first)} → {tilt(last)}|'
               f'{first[0,0][2]:.3f} → {last[0,0][2]:.3f}|'

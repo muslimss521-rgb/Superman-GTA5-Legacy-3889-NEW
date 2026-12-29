@@ -31,7 +31,7 @@ movement=Path('src/movement.hpp').read_text(encoding='utf-8')
 used=set(re.findall(r'"([a-z_]+)"',movement))
 used.update(config['Flight'][key+'Anim'] for key in ('Hover','Fly','Supersonic'))
 used.update(config['Animations'][key].split('|')[1] for key in ('Takeoff','Landing','SuperJump'))
-require(not clips-used,'Unmapped flight clips: '+str(sorted(clips-used)))
+require(clips-used=={'impact'},'Unexpected legacy mapping: '+str(sorted(clips-used)))
 v4=Path('anims/gtaxdev@flight_v4.ycd').read_bytes()
 names={x.decode() for x in re.findall(rb'pack:/([A-Za-z_]+)\.clip\x00',zlib.decompress(v4[16:],-15))}
 mapped=set(re.findall(r'"([A-Za-z_]+)"',Path('src/flight_v4.hpp').read_text(encoding='utf-8')))

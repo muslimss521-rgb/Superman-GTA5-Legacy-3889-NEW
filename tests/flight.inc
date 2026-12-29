@@ -52,8 +52,8 @@
     assert(flight.air&&!flight.fast&&flight.current==S::FlightNormal);
     held['W']=false;step();step(1000);check("hover");
     superFlight();int waves=explosions;
-    collided=true;check("impact");check("recover",1000);check("hover",1500);
-    assert(explosions==waves);collided=false;superFlight();
+    collided=true;check("superboost");step(1000);
+    assert(explosions==waves&&flight.fast&&flight.velocity.length()>200);collided=false;
     altitude=1;flight.velocity={0,230,-26};step();
     assert(flight.fast&&flight.velocity.y>225&&!landingState(flight.current));
     flight.velocity={0,0,-130};step();
@@ -71,7 +71,7 @@
     assert(explosions==waves&&flight.landing.busy()&&flight.air&&!gravity);
     held['W']=true;check("recover",1400);held['W']=false;step(1200);
     assert(gravity&&!flight.air&&flight.current==S::Grounded);
-    puts("PASS all 37 clips, named transitions, delayed load and super landing");
+    puts("PASS legacy flight, named transitions, delayed load and super landing");
     takeoff();stopAir();altitude=1;
     // Simulated floor normals must reject walls. Prepare before contact and
     // retain exclusive control through both hard and soft landing clips.
