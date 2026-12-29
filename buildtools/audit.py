@@ -5,22 +5,22 @@ roles="""
 custom_anim LandingRecovery Выпрямление после посадки на колено
 Jump_Start — Исключён по выбору автора
 Jump_air — Исключён по выбору автора
-Kneeling_Tired LandingHard/LandingSuperBoost Удар и поза на колене
+Kneeling_Tired LandingSoft/LandingHard/LandingSuperBoost Удар и поза на колене
 Levitate_Entrance TakeOff Удержание пробела
 Levitate_Idle HoverIdle/HoverUp/HoverDown Зависание и вертикальное движение
 Levitate_Forward HoverForward/FlightNormal W
 Levitate_Backward HoverBackward S
-Levitate_Turn_Left HoverLeft A
-Levitate_Turn_Right HoverRight D
+Levitate_Turn_Left HoverLeft/FlightTurnLeft A
+Levitate_Turn_Right HoverRight/FlightTurnRight D
 Levitate_Turn_Back Hover Разворот камеры в отрицательном направлении
 Levitate_Turn_Forward Hover Разворот камеры в положительном направлении
 Flying_Forward FlightAscend/FlightDescend/Boost Крутой подъём и пикирование с клавишей высоты
 Flying_Accelerate BoostStart/Boost Разгон и полёт с W + Shift
 Flying_Backward BoostExit/Brake Отпускание Shift и торможение
-Flying_Turn_Left FlightTurnLeft/Boost Левый манёвр
-Flying_Turn_Right FlightTurnRight/Boost Правый манёвр
-Flying_Turn_Back Flight/Boost Отрицательный разворот
-Flying_Turn_Forward Flight/Boost Положительный разворот
+Flying_Turn_Left Boost Левый манёвр
+Flying_Turn_Right Boost Правый манёвр
+Flying_Turn_Back Boost Отрицательный разворот
+Flying_Turn_Forward Boost Положительный разворот
 Flying_Forward_Super SuperBoost Крутой подъём и пикирование с клавишей высоты
 Flying_Accelerate_Super SuperBoostStart/SuperBoost W + двойной Shift
 Flying_Backward_Super Brake Ручное торможение со сверхзвука по S
@@ -73,7 +73,7 @@ mapping={x[0]:x[1:] for x in (line.split(' ',2) for line in roles.strip().splitl
 rows=['# Измерения YCD','',
  'Время в секундах из интервала клипа и скорости. Режим выбран по назначению и совпадению поз, а не по флагу движка. Движение персонажа задаёт скорость сущности. Во всех последовательностях число ссылок Root Motion равно нулю. Локальные движения корня сохранены.',
  '', 'Углы X/Y в градусах для начального и конечного кватернионов корня в порядке Y·X. Z в метрах. Размах — максимальное отклонение от первого кадра по позиции и вращению. Шов — наибольшее отличие первого и последнего кадров среди всех локальных дорожек. Кости 0 и 11816 проверены на каждом кадре. Проверка не учитывает пропорции игровой модели.',
- '', 'AirStop удерживает конец торможения, LandingPrepare сохраняет текущую позу до контакта. Grounded и Disabled освобождают слой. Для обычной посадки LandingRecovery завершает land. V4 имеет приоритет при загрузке. Таблица старого словаря также показывает резервные назначения.']
+ '', 'AirStop удерживает конец торможения, LandingPrepare задаёт заход по Ctrl до контакта. Grounded и Disabled освобождают слой. В V4 после Kneeling_Tired используется custom_anim. V4 имеет приоритет при загрузке. Таблица старого словаря также показывает резервные назначения.']
 seen=set()
 timing=["// Generated from RSC7 clip intervals by buildtools/audit.py"]
 for f in sorted(glob.glob('anims/*')):
@@ -144,7 +144,7 @@ for f in sorted(glob.glob('anims/*')):
   if Path(f).stem=='gtaxdev@flight_v4':
    mode='цикл'
    if name.startswith('Jump'):mode='выключен'
-   elif state in ('Brake','BoostExit/Brake','TakeOff','LandingRecovery','LandingHard/LandingSuperBoost') or '_Turn_Back' in name or '_Turn_Forward' in name:mode='один раз'
+   elif state in ('Brake','BoostExit/Brake','TakeOff','LandingRecovery','LandingSoft/LandingHard/LandingSuperBoost') or '_Turn_Back' in name or '_Turn_Forward' in name:mode='один раз'
   first,last=poses[0],poses[-1]
   rows.append(f'|{name}|{state}|{role}|{duration:.3f} / {frames}|{mode}|{tilt(first)} → {tilt(last)}|'
               f'{first[0,0][2]:.3f} → {last[0,0][2]:.3f}|'

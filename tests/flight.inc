@@ -60,16 +60,19 @@
     assert(flight.fast&&!landingState(flight.current));
     flight.velocity={0,30,-220};step();
     assert(flight.fast&&!landingState(flight.current));
-    altitude=500;held[162]=true;
+    altitude=500;cameraPitch=-90;
+    for(int i=0;i<130;++i)step();
+    assert(flight.fast&&flight.current==S::SuperBoost);
+    held[162]=true;
     for(int i=0;i<180;i++)step();
-    assert(flight.velocity.z< -254&&flight.rotation.pitch< -63);
+    assert(flight.velocity.z< -380&&flight.rotation.pitch< -25);
     altitude=30;step();
-    assert(flight.current==S::SuperBoost&&flight.velocity.z< -254);
+    assert(flight.current==S::LandingPrepare&&flight.velocity.z< -380);
     altitude=3;step();
-    assert(flight.current==S::SuperBoost&&flight.velocity.z< -254);
+    assert(flight.current==S::LandingPrepare&&flight.ground.approach>380&&fabs(commandedVelocity.z*dt+3-cfg.Landing.ContactHeight)<.001f);
     altitude=1.08f;check("superboost_to_land");held['W']=held[160]=held[162]=false;
     assert(explosions==waves&&flight.landing.busy()&&flight.air&&!gravity);
-    held['W']=true;check("recover",1400);held['W']=false;step(1200);
+    cameraPitch=0;held['W']=true;check("recover",1400);held['W']=false;step(1200);
     assert(gravity&&!flight.air&&flight.current==S::Grounded);
     puts("PASS legacy flight, named transitions, delayed load and super landing");
     takeoff();stopAir();altitude=1;
@@ -77,10 +80,11 @@
     // retain exclusive control through both hard and soft landing clips.
     for(int hard=0;hard<2;hard++){
         takeoff();held[162]=true;
-        surfaceNormal=0;altitude=1;step(100);
-        assert(!landingState(flight.current));
-        surfaceNormal=1;altitude=hard?7:2;flight.velocity.z=hard?-32.f:-5.f;step();
-        assert(flight.current==S::LandingPrepare&&flight.velocity.z>-(hard?32.f:5.f));
+        surfaceNormal=0;altitude=1;cameraPitch=-90;
+        flight.velocity={0,0,hard?-32.f:-5.f};step(100);
+        assert(flight.current==S::LandingPrepare);
+        surfaceNormal=1;altitude=hard?7:2;step();
+        assert(flight.current==S::LandingPrepare&&fabs(flight.velocity.length()-(hard?32.f:5.f))<.01f);
         altitude=1;check("land");held[162]=false;
         assert(flight.current==(hard?S::LandingHard:S::LandingSoft));
         held[160]=true;held[32]=true;step(100);
@@ -88,7 +92,7 @@
         held[32]=held[160]=false;step(1020);step();
         assert(gravity&&!flight.air&&explosions==waves);
     }
-    takeoff();
+    cameraPitch=0;takeoff();
     int steady=plays;
     for(int mode=0;mode<5;mode++){
         press(97+mode);held['R']=true;
@@ -111,7 +115,7 @@
     cameraYaw=-179;step();
     assert(fabs(wrap(flight.rotation.yaw-yaw))<4);
     cameraYaw=0;step();
-    assert(fabs(wrap(flight.rotation.yaw-yaw))<5);
+    assert(fabs(wrap(flight.rotation.yaw-yaw))<14);
     for(int i=0;i<80;i++){held['A']=i%2;held['D']=!held['A'];step(8);}
     assert(plays-steady<14);
     held['W']=held['A']=held['D']=false;stopAir();
@@ -166,38 +170,35 @@
     missingClip=false;held['D']=false;step();takeoff();
     held[162]=true;altitude=2;step();
     assert(flight.current==S::LandingPrepare);
-    step(cfg.Landing.ApproachTimeoutMs+1);held[162]=false;
-    assert(!flight.air&&gravity);
-    LandingController gate{};gate.valid=true;
-    assert(!gate.dive({0,0,-139})&&gate.dive({0,0,-140}));
-    assert(gate.dive({0,6,-200})&&!gate.dive({0,8,-200}));
-    assert(!gate.dive({0,0,220})&&!gate.dive({0,255,0}));
-    gate.valid=false;assert(!gate.dive({0,0,-255}));
+    step(cfg.Landing.ApproachTimeoutMs+1);assert(flight.air&&!gravity);
+    held[162]=false;step();assert(!landingState(flight.current));stopAir();
     takeoff();altitude=1;held['W']=true;
     for(int i=0;i<200;++i)step();
     assert(flight.current==S::FlightNormal&&flight.velocity.y>67);
-    held[162]=true;
+    cameraPitch=-80;
     for(int i=0;i<60;++i)step();
     assert(flight.air&&!landingState(flight.current));
-    held[162]=held['W']=false;stopAir();
-    puts("PASS low pass, shallow descent, speed and vertical angle gates, full-speed dive to contact");
+    held['W']=false;stopAir();cameraPitch=0;
+    puts("PASS low pass, manual landing cancellation and no automatic dive landing");
     int rates[]={30,60,90,120,144};
     for(int fps:rates){
-        takeoff();superFlight();held[162]=true;altitude=500;
+        takeoff();superFlight();altitude=500;
+        for(int i=0;i<100;i++)step();
+        held[162]=true;cameraPitch=-90;
         int ms=(1000+fps/2)/fps;
         for(int i=0;i<fps*3;i++)step(ms);
         assert(commandedVelocity.z< -254);
         altitude=44;
-        for(int i=0;i<fps&&flight.current==S::SuperBoost;i++){
+        for(int i=0;i<fps&&flight.current==S::LandingPrepare;i++){
             float gap=altitude-cfg.Landing.ContactHeight;
             step(ms);
-            if(gap>255*dt+.03f)assert(commandedVelocity.z< -254);
+            if(gap>382.5f*dt+.03f)assert(commandedVelocity.z< -380);
             altitude+=commandedVelocity.z*dt;
             assert(altitude>=cfg.Landing.ContactHeight-.001f);
         }
         assert(flight.current==S::LandingSuperBoost&&commandedVelocity.z==0);
         held['W']=held[162]=held[160]=false;stopAir();
-        takeoff();steady=plays;
+        cameraPitch=0;takeoff();steady=plays;
         cfg.Debug.Enabled=true;
         int previous=0;
         for(int i=1;i<=fps*60;i++){

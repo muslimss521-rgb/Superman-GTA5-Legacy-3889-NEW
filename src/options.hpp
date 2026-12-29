@@ -878,9 +878,11 @@ struct BoostOptions {
     }
 };
 struct SuperBoostOptions {
+    float SpeedScale;
     int HoldMs;
     float Acceleration;
     void load(const char* s){
+        optional(s,"SpeedScale",SpeedScale,1.5f);
         optional(s,"HoldMs",HoldMs,850);
         optional(s,"Acceleration",Acceleration,0.045f);
     }

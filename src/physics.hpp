@@ -14,7 +14,7 @@ struct FlightCamera {
         // GTA positive yaw turns to the left. Never feed pose selection into velocity.
         float delta=sampled?wrap(frame.rotation.z-lastYaw):0;
         lastYaw=frame.rotation.z;sampled=true;
-        if(fabs(delta)>=150||reversing()||fabs(strafe)>cfg.Animation.DirectionThreshold){
+        if(reversing()||fabs(strafe)>cfg.Animation.DirectionThreshold){
             side=0;sideHold={};return strafe;
         }
         if(fabs(delta)>dt*18.f){
@@ -27,7 +27,7 @@ struct FlightCamera {
         auto& c=cfg.Camera;
         float cap=clamp(c.MaxPitch,1,90);
         float target=clamp(frame.rotation.x,-cap,cap);
-        if(fabs(target)<c.PitchDeadZone||hover)target=0;
+        if(fabs(target)<c.PitchDeadZone)target=0;
         if(vertical&&!hover)target=vertical*cap;
         pitch+=(target-pitch)*filterGain(c.PitchResponse);
         float a=hover?0:pitch*rad;
@@ -78,13 +78,13 @@ struct FlightRotation {
     }
     Quaternion q;
     void start(){turning=false;rootYaw=releaseYaw=0;yaw=real(GET_ENTITY_HEADING,frame.hero);pitch=roll=0;q=Quaternion::angles(yaw,0,0);}
-    void update(State s,float x,float angle){
+    void update(State s,float x,float angle,float headingOffset=0){
         auto& r=cfg.FlightRotation;
-        bool hover=hovering(s),level=landingState(s)||s==State::TakeOff||GetPriority(s)==95||s==State::Brake||s==State::AirStop;
-        float turn=level?0:wrap(frame.rotation.z-yaw);
-        float limit=dt*r.YawRate;
+        bool hover=hovering(s),level=(landingState(s)&&s!=State::LandingPrepare)||s==State::TakeOff||GetPriority(s)==95||s==State::Brake||s==State::AirStop;
+        float turn=level?0:wrap(frame.rotation.z+headingOffset-yaw);
+        float limit=dt*r.YawRate*4.f;
         if(reversing())limit=clamp(limit,0,dt*130.f);
-        yaw=wrap(yaw+clamp(turn*filterGain(r.YawResponse),-limit,limit));
+        yaw=wrap(yaw+clamp(turn*filterGain(r.YawResponse*4.f),-limit,limit));
         float cap=hover?r.HoverMaxRoll:supersonic(s)?r.SuperBoostMaxRoll:powered(s)?r.BoostMaxRoll:r.FlightMaxRoll;
         cap=clamp(cap,0,65);
         // The YCD has already rotated the root. Apply only the residual tilt.
@@ -94,10 +94,10 @@ struct FlightRotation {
         float offset=custom?(strstr(pose,"climb")?24.f:strstr(pose,"dive")?-28.f:0.f):0.f;
         float bank=clamp(x*cap-turn*r.TurnBank,-cap,cap)-baked*(hover?19.f:38.f);
         float maxPitch=clamp(r.MaxPitch,1,65);
-        float target=level||hover?0:clamp(angle*cfg.Flight.PitchScale-offset,-maxPitch,maxPitch);
+        float target=level?0:clamp(angle*cfg.Flight.PitchScale-offset,-maxPitch,maxPitch);
         if(v4Active()){
-            // Levitate poses already lean forward and must stay upright during cruise.
-            if(strstr(pose,"Levitate_"))target=0;
+            // Keep the tilt relative to the pose already supplied by the clip.
+            if(strstr(pose,"Levitate_"))target=clamp(target,-35,35);
             if(strstr(pose,"_Turn_"))bank=0;
             if(!level&&!hover&&strstr(pose,"Flying_")){
                 float vertical=clamp((fabs(angle)-55.f)/34.9f,0,1);
@@ -112,7 +112,7 @@ struct FlightRotation {
         }
         float gain=filterGain(r.TiltResponse);
         pitch+=(target-pitch)*gain;roll+=((level?0:clamp(bank,-cap,cap))-roll)*gain;
-        q=q.slerp(Quaternion::angles(yaw,pitch,roll),gain);
+        q=q.slerp(Quaternion::angles(yaw,pitch,roll),filterGain(r.YawResponse*6.f));
         // Subtract authored root yaw after smoothing the world orientation.
         float half=-turnOffset()*rad*.5f,c=cosine(half),k=sine(half);
         call(SET_ENTITY_QUATERNION,frame.hero,c*q.x-k*q.y,c*q.y+k*q.x,c*q.z+k*q.w,c*q.w-k*q.z);
@@ -129,14 +129,22 @@ struct FlightPhysics {
             desired.z=clamp((anchor-frame.pos.z)*h.HeightGain,-h.MaxCorrection,h.MaxCorrection);
         }
         holding=hold;
-        velocity=velocity+(desired-velocity)*smoothGain(gain,dt);
+        // Filter speed separately so a course change cannot carry lateral momentum.
+        float targetSpeed=desired.length(),speed=velocity.length();
+        if(targetSpeed>.001f&&!hold){
+            float next=speed+(targetSpeed-speed)*smoothGain(gain,dt);
+            velocity=desired*(next/targetSpeed);
+        }else if(hold&&(desired.x||desired.y)){
+            float vz=velocity.z+(desired.z-velocity.z)*smoothGain(gain,dt);
+            V flat={desired.x,desired.y,0},old={velocity.x,velocity.y,0};
+            velocity=flat.normal()*(old.length()+(flat.length()-old.length())*smoothGain(gain,dt))+up*vz;
+        }else velocity=velocity+(desired-velocity)*smoothGain(gain,dt);
         if(velocity.length()<h.StopEpsilon&&desired.length()<h.StopEpsilon)velocity={};
     }
 };
 struct LandingController {
     float distance,approach;
-    bool valid,preparing;
-    Time approachStart;
+    bool valid;
     Timer probe;
     bool surface(V end,float& gap){
         int hit=0,entity=0;Slots p{},n{};
@@ -149,33 +157,33 @@ struct LandingController {
         auto& l=cfg.Landing;
         float horizon=clamp(l.PredictionSeconds,dt,.6f);
         float descent=clamp(-v.z,0,1000);
-        if(!lower&&!preparing&&descent<l.MinimumDescent&&v.length()<20&&!probe.every(100))return;
+        if(!lower&&descent<l.MinimumDescent&&v.length()<20&&!probe.every(100))return;
         float depth=clamp(l.ProbeDepth+descent*horizon,5,500);
         distance=frame.height;
         valid=surface(frame.pos-up*depth,distance);
-        if(v.length()>20){
-            float ahead=-1;
-            bool floor=surface(frame.pos+v*horizon,ahead);
-            if(floor&&descent>0&&(!valid||ahead<distance)){valid=true;distance=ahead;}
-        }
+        // Only a floor directly below the ped can confirm touchdown.
         if(!valid)distance=frame.height;
     }
-    bool dive(V v)const{
-        auto& l=cfg.Landing;
-        float speed=v.length();
-        return valid&&speed>=clamp(l.DiveMinSpeed,1,1000)&&
-            -v.z>=speed*cosine(clamp(l.DiveTolerance,0,10)*rad);
-    }
-    bool prepareManual(V v,bool manual){
-        auto& l=cfg.Landing;
-        float down=-v.z;
-        if(!valid||!manual||
-            distance>l.PrepareHeight+clamp(down*l.PredictionSeconds,0,300)){
-            preparing=false;return false;
+    V landingStep(V command)const{
+        float gap=distance-cfg.Landing.ContactHeight;
+        float drop=-command.z*dt;
+        float fraction=valid&&drop>gap?clamp(gap/drop,0,1):1;
+        // A ray along the feet's next step can shorten this frame on a slope.
+        // Confirm contact with the downward probe on the following tick.
+        if(drop>.001f){
+            int hit=0,entity=0;Slots p{},n{};
+            V feet=frame.pos-up*cfg.Landing.ContactHeight;
+            int ticket=call(PROBE,feet,feet+command*dt,19,frame.hero,7);
+            if(call(_GET_RAYCAST_RESULT,ticket,&hit,&p,&n,&entity)==2&&hit&&
+               n.z>=cfg.Landing.MinGroundNormal&&feet.z>p.z)
+                fraction=clamp((feet.z-p.z)/drop,0,fraction);
         }
-        if(!preparing){approach=down;approachStart=now;}
-        preparing=true;
-        return true;
+        return command*fraction;
+    }
+    V approachVelocity(float& pitch)const{
+        pitch=frame.rotation.x< -1.f?clamp(frame.rotation.x,-89.9f,-1.f):-20.f;
+        float a=pitch*rad;
+        return (V{-frame.right.y,frame.right.x,0}*cosine(a)+up*sine(a))*approach;
     }
 };
 }

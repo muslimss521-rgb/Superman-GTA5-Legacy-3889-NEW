@@ -116,7 +116,10 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         bool run=input.down[Supersonic]&&input.y>0;
         call(SET_RUN_SPRINT_MULTIPLIER_FOR_PLAYER,frame.player,run?clamp(cfg.SuperSpeed.SprintMultiplier,1,1.49f):1.f);
         if(run&&frame.height<1.3f&&!charging){
-            V along=frame.dir;along.z=0;move(h,along.normal()*(cfg.SuperSpeed.SpeedBoost*rate())+up*vz);
+            float heading=wrap(frame.rotation.z-45.f*input.x);
+            V along={-sine(heading*rad),cosine(heading*rad),0};
+            call(SET_ENTITY_HEADING,h,heading);
+            move(h,along*(cfg.SuperSpeed.SpeedBoost*rate())+up*vz);
         }
     }
     bool turnAround(S target){
@@ -128,9 +131,9 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         return real(GET_ANIM_DURATION,v4Dict,turn)>0&&request(target,turn,false,v4Dict);
     }
     void hover(float x,float y,float z){
-        if(hovering(current)&&turnAround(current))return;
+        if(y<=.15f&&hovering(current)&&turnAround(current))return;
         if(z)request(z>0?S::HoverUp:S::HoverDown,z>0?"hover_up":"hover_down",true);
-        else if(fabs(x)>fabs(y))request(x>0?S::HoverRight:S::HoverLeft,x>0?"hover_right":"hover_left",true);
+        else if(x&&(fabs(x)>=fabs(y)))request(x>0?S::HoverRight:S::HoverLeft,x>0?"hover_right":"hover_left",true);
         else if(y)request(y>0?S::HoverForward:S::HoverBackward,y>0?"hover_forward":"hover_back",true);
         else request(S::HoverIdle,cfg.Flight.HoverAnim,true);
     }
@@ -143,7 +146,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
                         {"boost","boost_left","boost_right","boost_climb","boost_dive"},
                         {cfg.Flight.SupersonicAnim,"superboost_left","superboost_right","superboost_climb","superboost_dive"}};
         S statesByDirection[]={S::FlightNormal,S::FlightTurnLeft,S::FlightTurnRight,S::FlightAscend,S::FlightDescend};
-        if((cruising(current)||current==S::Boost||current==S::SuperBoost)&&
+        if(mode!=0&&(cruising(current)||current==S::Boost||current==S::SuperBoost)&&
            mode==(supersonic(current)?2:powered(current)?1:0)&&turnAround(current))return;
         Text dict=mode==2?cfg.Flight.SupersonicDict:cfg.Flight.FlyDict;
         request(mode==2?S::SuperBoost:mode==1?S::Boost:statesByDirection[direction],poses[mode][direction],true,dict);
@@ -238,30 +241,40 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         bool lower=input.down[Descend]||input.down[Land];
         bool canLand=!input.down[Fly]&&!grace.busy()&&current!=S::TakeOff&&
                      current!=S::Interrupted&&current!=S::Recovery;
-        bool manual=canLand&&input.down[Land]&&!input.down[Supersonic]&&!input.x&&!input.y&&
-                    (hovering(current)||current==S::LandingPrepare);
-        V travelSpeed=velocity*rate();
-        ground.scan(travelSpeed,lower);
-        // Do not enter the slow hover approach during a dive. Keep the flight
-        // clip and velocity until contact, including the last partial step.
-        bool dive=canLand&&(powered(current)||cruising(current))&&ground.dive(travelSpeed);
-        if(dive&&ground.distance<=cfg.Landing.ContactHeight+.03f){
-            touch(-travelSpeed.z,fast);return;
-        }
-        if(ground.prepareManual(travelSpeed,manual)){
-            request(S::LandingPrepare);
-            auto& l=cfg.Landing;
-            if(ground.distance<=l.ContactHeight){touch(ground.approach);return;}
-            if(now-ground.approachStart>Time(cfg.Landing.ApproachTimeoutMs)){
-                logLine("Landing timeout","releasing flight physics");stop();return;
+        bool manual=canLand&&input.down[Land];
+        ground.scan(velocity*rate(),lower);
+        if(manual){
+            if(current!=S::LandingPrepare){
+                float speed=velocity.length();
+                ground.approach=speed>.5f?speed:clamp(cfg.Landing.ApproachSpeed,1,100);
+                if(ground.valid&&ground.distance<=cfg.Landing.ContactHeight+.03f){
+                    float angle=0;
+                    touch(-ground.approachVelocity(angle).z*rate(),fast);return;
+                }
+                Text pose=fast?"superboost_dive":powered(current)?"boost_dive":
+                          hovering(current)?"hover_down":"flight_dive";
+                if(!request(S::LandingPrepare,pose,true))return;
+                holding=false;
             }
-            float gap=ground.distance-l.ContactHeight;
-            float approach=clamp(gap/clamp(l.PredictionSeconds,dt,1),1,l.ApproachSpeed);
-            integrate(up*(-approach),f.BrakeDrag,false);
-            velocity.z=clamp(velocity.z,-gap/(dt*rate()),0);
-            rotation.update(current,0,0);move(h,velocity*rate());return;
+            float angle=0;
+            velocity=ground.approachVelocity(angle);
+            float gap=ground.distance-cfg.Landing.ContactHeight;
+            if(ground.valid&&gap<=.03f){
+                touch(-velocity.z*rate(),fast);return;
+            }
+            velocity=ground.landingStep(velocity*rate())*(1.f/rate());
+            move(h,velocity*rate());
+            rotation.update(current,0,angle);
+            return;
         }
-        if(current==S::LandingPrepare){ground.preparing=false;hover(0,0,0);}
+        if(current==S::LandingPrepare){
+            // Resume the selected mode without retriggering an entry animation.
+            S resume=previous;
+            if(resume==S::SuperBoostStart)resume=S::SuperBoost;
+            if(resume==S::BoostStart)resume=S::Boost;
+            request(resume);
+            camera.pitch=frame.rotation.x;
+        }
         bool contact=call(HAS_ENTITY_COLLIDED_WITH_ANYTHING,h);
         float speed=velocity.length();
         // Preserve the flight task and its speed even when GTA blocks displacement.
@@ -284,13 +297,13 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         bool stopping=brake||current==S::Brake||current==S::AirStop;
         V travel=aim*(shift?1.f:y)+frame.right*x;
         if(travel.length()>1)travel=travel.normal();
-        float speedLimit=slowMode?cfg.Hover.Speed:fast?f.SupersonicSpeed:
+        float speedLimit=slowMode?cfg.Hover.Speed:fast?f.SupersonicSpeed*clamp(cfg.SuperBoost.SpeedScale,.1f,5.f):
             current==S::BoostStart||current==S::Boost?cfg.Boost.Speed:f.CruiseSpeed;
         V desired=travel*speedLimit;
         if(slowMode)desired.z=z*f.VerticalSpeed;
         if(stopping)desired={};
         float gain=stopping?f.BrakeDrag:desired.length()<.01f?f.HoverDrag:
-                   fast?cfg.SuperBoost.Acceleration:shift?cfg.Boost.Acceleration:f.Acceleration;
+                   fast?clamp(cfg.SuperBoost.Acceleration*1.6f,.001f,.99f):shift?cfg.Boost.Acceleration:f.Acceleration;
         integrate(desired*speedScale(),gain,slowMode&&!z&&!stopping&&current!=S::TakeOff);
         V stepVelocity=velocity*rate();
         if(ground.valid&&stepVelocity.z<0&&!grace.busy()){
@@ -299,10 +312,10 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
                 // Constrain the last frame only. Preserve the incoming velocity
                 // for impact classification and never brake horizontal motion.
                 stepVelocity.z=-gap/dt;
-                if(!ground.dive(velocity*rate()))velocity.z=stepVelocity.z/rate();
+                velocity.z=stepVelocity.z/rate();
             }
         }
-        move(h,stepVelocity);rotation.update(current,x,camera.pitch);
+        move(h,stepVelocity);rotation.update(current,x,camera.pitch,y>.15f?-45.f*x:0);
         if(f.KnockPedsInFlight&&speed>f.FlightKnockMinSpeed&&knock.every(85))
             around(frame.pos,f.FlightKnockRadius,1,[&](int e,V d,int){shove(e,velocity*.6f+d.normal()*10);});
     }

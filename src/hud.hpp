@@ -51,7 +51,7 @@ void diagnostics(){
     sprintf(line,"Clip %.56s   %.2f   %s",t.name,t.progress,t.playing?"playing":"waiting");row();
     sprintf(line,"Blend %d ms   speed %.2f",t.blend,AnimationBlending::speed(t.blend));row();
     V v=vector(GET_ENTITY_VELOCITY,frame.hero);
-    sprintf(line,"Speed %.1f   Vz %.1f   Ground %.2f m",v.length(),v.z,flight.air?flight.ground.distance:frame.height);row();
+    sprintf(line,"Actual %.1f  Command %.1f  Vz %.1f  Ground %.2f m",v.length(),flight.velocity.length()*rate(),v.z,flight.air?flight.ground.distance:frame.height);row();
     sprintf(line,"Pitch %.1f   Roll %.1f   Yaw %.1f",flight.rotation.pitch,flight.rotation.roll,flight.rotation.yaw);row();
     sprintf(line,"Recoveries %d   Restarts %d   %.0f FPS",animations.watch.count,animations.watch.restarts,1.f/dt);row();
 }

@@ -58,16 +58,18 @@ struct AnimationStateMachine {
             if(current==S::BoostExit)return age()>=cfg.AnimationBlending.FlightHover;
             if(current==S::Brake)return age()>=967;
             if(current==S::LandingRecovery)return age()>=cfg.AnimationBlending.LandingGround;
-            if(current==S::LandingHard||current==S::LandingSuperBoost)return age()>=animations.main.length;
+            if(current==S::LandingSoft||current==S::LandingHard||current==S::LandingSuperBoost)return age()>=animations.main.length;
         }
         return animations.done();
     }
     bool CanTransition(S to)const{
         if(to==S::Disabled||current==S::Disabled)return true;
-        if(current==S::LandingPrepare)return landingState(to)||to==S::HoverIdle||to==S::Interrupted;
+        if(current==S::LandingPrepare)return landingState(to)||to==previous||to==S::Boost||to==S::SuperBoost||to==S::HoverIdle||to==S::Interrupted;
         if(landingState(current))return complete()&&(to==S::LandingRecovery||to==S::Grounded);
         if(to==S::Interrupted||landingState(to))return true;
         if(current==S::TakeOff||current==S::Interrupted||current==S::Recovery)return complete();
+        if((previous==S::LandingPrepare&&entered==now)||
+           (current==S::FlightNormal&&(to==S::FlightTurnLeft||to==S::FlightTurnRight)))return true;
         if((hovering(to)&&hovering(current))||(cruising(to)&&cruising(current)))
             return age()>=cfg.Animation.DirectionHoldMs;
         return true;
@@ -95,7 +97,7 @@ struct AnimationStateMachine {
             }
             if(current==s&&loop&&!animations.main.same(dict,name)&&int(now-changed)<cfg.Animation.DirectionHoldMs)return false;
             bool different=!animations.main.same(dict,name);
-            const bool flightClip=(s>=S::TakeOff&&s<=S::AirStop)||s==S::Interrupted||s==S::Recovery;
+            const bool flightClip=(s>=S::TakeOff&&s<=S::LandingPrepare)||s==S::Interrupted||s==S::Recovery;
             if(!animations.request(dict,name,loop,flightClip,current==s?cfg.AnimationBlending.DefaultMs:blendTime(current,s))){
                 if(!animations.missing)return false;
                 if(loop){
