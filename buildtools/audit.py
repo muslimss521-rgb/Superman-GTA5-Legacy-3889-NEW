@@ -15,14 +15,14 @@ Levitate_Turn_Right HoverRight D
 Levitate_Turn_Back Hover Разворот камеры в отрицательном направлении
 Levitate_Turn_Forward Hover Разворот камеры в положительном направлении
 Flying_Forward FlightAscend/FlightDescend/Boost Крутой подъём и пикирование с клавишей высоты
-Flying_Accelerate BoostStart/Boost Весь разгон и полёт с Shift
+Flying_Accelerate BoostStart/Boost Разгон и полёт с W + Shift
 Flying_Backward BoostExit/Brake Отпускание Shift и торможение
 Flying_Turn_Left FlightTurnLeft/Boost Левый манёвр
 Flying_Turn_Right FlightTurnRight/Boost Правый манёвр
 Flying_Turn_Back Flight/Boost Отрицательный разворот
 Flying_Turn_Forward Flight/Boost Положительный разворот
 Flying_Forward_Super SuperBoost Крутой подъём и пикирование с клавишей высоты
-Flying_Accelerate_Super SuperBoostStart/SuperBoost Сверхзвук до отпускания Shift
+Flying_Accelerate_Super SuperBoostStart/SuperBoost W + двойной Shift
 Flying_Backward_Super Brake Ручное торможение со сверхзвука по S
 Flying_Turn_Left_Super SuperBoost Левый манёвр
 Flying_Turn_Right_Super SuperBoost Правый манёвр
@@ -45,13 +45,13 @@ flight_right FlightTurnRight Поворот вправо
 flight_climb FlightAscend Подъём
 flight_dive FlightDescend Пикирование
 flight_brake Brake Торможение из полёта
-boost Boost Удержание Shift
+boost Boost W + Shift
 boost_left Boost Левый манёвр на ускорении
 boost_right Boost Правый манёвр на ускорении
 boost_climb Boost Подъём на ускорении
 boost_dive Boost Пикирование на ускорении
 boost_brake Brake Торможение из ускорения
-superboost SuperBoost Длительное удержание Shift
+superboost SuperBoost W + двойной Shift
 superboost_left SuperBoost Левый манёвр на сверхзвуке
 superboost_right SuperBoost Правый манёвр на сверхзвуке
 superboost_climb SuperBoost Подъём на сверхзвуке

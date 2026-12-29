@@ -26,26 +26,26 @@
     held[32]=true;check("flight_climb");held[32]=false;
     held[162]=true;check("flight_dive");held[162]=false;
     held['W']=false;check("flight_brake");step(1000);check("hover");
-    held[160]=true;check("hover_to_flight");check("boost_in",850);check("boost",1000);
-    cfg.SuperBoost.HoldMs=3000;
+    held[160]=true;check("hover",1200);held[160]=false;step();
+    held['W']=held[160]=true;check("hover_to_flight");check("boost_in",850);check("boost",1000);
+    check("boost",4000);assert(!flight.fast);
     held['A']=true;check("boost_left");held['A']=false;
     held['D']=true;check("boost_right");held['D']=false;
     held[32]=true;check("boost_climb");held[32]=false;
     held[162]=true;check("boost_dive");held[162]=false;
-    held['S']=true;check("boost_brake");held['S']=false;
-    step(1000);check("hover_to_flight");check("boost_in",850);held[160]=false;check("boost_out");
+    held['W']=false;held['S']=true;check("boost_brake");held['S']=false;held['W']=true;
+    step(1000);check("hover_to_flight");check("boost_in",850);held[160]=held['W']=false;check("boost_out");
     check("flight_brake",1000);step(1000);check("hover");
-    cfg.SuperBoost.HoldMs=850;
     auto superFlight=[&](){
-        held[160]=true;check("hover_to_flight");check("boost_in",850);check("boost",1000);
-        check("superboost_in");check("superboost",1000);assert(flight.fast);
+        held['W']=held[160]=true;check("hover_to_flight");held[160]=false;step(40);
+        held[160]=true;check("superboost_in",80);check("superboost",1000);assert(flight.fast);for(int i=0;i<60;++i)step();
     };
     superFlight();
     held['A']=true;check("superboost_left");held['A']=false;
     held['D']=true;check("superboost_right");held['D']=false;
     held[32]=true;check("superboost_climb");held[32]=false;
     held[162]=true;check("superboost_dive");held[162]=false;
-    held['S']=true;check("superboost_brake");held['S']=false;held[160]=false;
+    held['W']=false;held['S']=true;check("superboost_brake");held['S']=false;held[160]=false;
     step(1000);check("hover");superFlight();
     held['W']=true;step();held[160]=false;check("superboost_out");
     check("boost_out",1000);check("flight",1000);
@@ -67,7 +67,7 @@
     assert(flight.current==S::SuperBoost&&flight.velocity.z< -254);
     altitude=3;step();
     assert(flight.current==S::SuperBoost&&flight.velocity.z< -254);
-    altitude=1.08f;check("superboost_to_land");held[160]=held[162]=false;
+    altitude=1.08f;check("superboost_to_land");held['W']=held[160]=held[162]=false;
     assert(explosions==waves&&flight.landing.busy()&&flight.air&&!gravity);
     held['W']=true;check("recover",1400);held['W']=false;step(1200);
     assert(gravity&&!flight.air&&flight.current==S::Grounded);
@@ -196,7 +196,7 @@
             assert(altitude>=cfg.Landing.ContactHeight-.001f);
         }
         assert(flight.current==S::LandingSuperBoost&&commandedVelocity.z==0);
-        held[162]=held[160]=false;stopAir();
+        held['W']=held[162]=held[160]=false;stopAir();
         takeoff();steady=plays;
         cfg.Debug.Enabled=true;
         int previous=0;

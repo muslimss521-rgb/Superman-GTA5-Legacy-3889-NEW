@@ -26,8 +26,8 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
     FlightRotation rotation;
     FlightCamera camera;
     LandingController ground;
-    bool air,charging,fast,landed,accelerating,advancing,colliding;
-    Time pressed,forwardStart,boostStart;
+    bool air,charging,fast,landed,advancing,colliding;
+    Time pressed,forwardStart;
     Timer grace,landing,crash,knock,secondShift;
     float fall;
     float speedScale()const{return clamp(cfg.Flight.SpeedMultiplier,.1f,5.f);}
@@ -60,7 +60,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
             call(SET_ENTITY_ROTATION,frame.hero,0.f,0.f,rotation.yaw,2,1);
             audio(1);
         }
-        air=charging=accelerating=advancing=colliding=holding=false;
+        air=charging=advancing=colliding=holding=false;
         velocity={};camera={};ground={};secondShift={};fall=0;
     }
     void stop(){
@@ -154,17 +154,11 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
             return;
         }
         if(shift){
-            bool doubleTap=input.tap[Supersonic]&&secondShift.busy();
-            secondShift={};
-            if(doubleTap||(!supersonic(current)&&now-boostStart>=Time(cfg.SuperBoost.HoldMs))){
-                request(S::SuperBoostStart,"superboost_in",true);return;
-            }
             if(!powered(current)){request(S::BoostStart,"boost_in",true);return;}
             if((current==S::BoostStart||current==S::SuperBoostStart)&&!complete())return;
             fly(supersonic(current)?2:1,side,camera.pitch);return;
         }
         if(powered(current)){
-            secondShift.set(cfg.Keys.TapHoldMs);
             request(S::BoostExit,"boost_out");return;
         }
         if(current==S::BoostExit&&!complete())return;
@@ -176,8 +170,18 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
             if(complete())hover(0,0,0);
             return;
         }
-        if(call(HAS_ANIM_DICT_LOADED,v4Dict)&&is(cfg.Flight.HoverDict,originalDict)&&
-           is(cfg.Flight.FlyDict,originalDict)&&is(cfg.Flight.SupersonicDict,originalDict)){
+        bool useV4=call(HAS_ANIM_DICT_LOADED,v4Dict)&&is(cfg.Flight.HoverDict,originalDict)&&
+                   is(cfg.Flight.FlyDict,originalDict)&&is(cfg.Flight.SupersonicDict,originalDict);
+        // Both presses must occur during one continuous forward input.
+        if(shift&&input.tap[Supersonic]){
+            if(secondShift.busy()){
+                secondShift={};
+                request(S::SuperBoostStart,"superboost_in",useV4);
+                return;
+            }
+            secondShift.set(cfg.Keys.TapHoldMs);
+        }
+        if(useV4){
             v4Motion(shift,cruise,brake,x,y,z);return;
         }
         if(current==S::Brake){
@@ -206,9 +210,6 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
             if(current==S::FlightStart&&!complete())return;
             if(!powered(current)){request(S::BoostStart,"boost_in");return;}
             if((current==S::BoostStart||current==S::SuperBoostStart)&&!complete())return;
-            if(current==S::Boost&&now-boostStart>=Time(cfg.SuperBoost.HoldMs)){
-                request(S::SuperBoostStart,"superboost_in");return;
-            }
             fly(supersonic(current)?2:1,x,camera.pitch);
         }else if(cruise){
             if(!cruising(current)){request(S::FlightStart,"hover_to_flight");return;}
@@ -217,6 +218,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
     }
     void tick(){
         int h=frame.hero;auto& f=cfg.Flight;
+        if(input.y<=.15f||!air||landingState(current))secondShift={};
         if(call(IS_PED_IN_ANY_VEHICLE,h,0)){
             if(current!=S::Disabled)stop();
             return;
@@ -269,11 +271,10 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         }
         colliding=contact;
         float x=input.x,y=input.y,z=float(input.down[Fly]-lower);
-        bool brake=y<-.15f&&(powered(current)||cruising(current)||input.down[Supersonic]);
-        bool shift=input.down[Supersonic]&&!brake;
-        if(shift&&(!accelerating||current==S::FlightStart))boostStart=now;
+        bool brake=y<-.15f&&(powered(current)||cruising(current));
+        bool shift=y>.15f&&input.down[Supersonic];
         if(y>.15f&&!advancing)forwardStart=now;
-        accelerating=shift;advancing=y>.15f;
+        advancing=y>.15f;
         bool cruise=advancing&&now-forwardStart>=Time(cfg.Hover.ForwardHoldMs);
         bool slowMode=!shift&&!cruise;
         V aim=camera.forward(z,slowMode);
