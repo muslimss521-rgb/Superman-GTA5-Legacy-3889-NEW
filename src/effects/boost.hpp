@@ -122,7 +122,9 @@ void boost(V axis,float speed,bool super){
             foot.id=call(loopBone,name,frame.hero,V{0,0,-.055f},V{},bone,scale,0,0,0);
             if(!foot.id)logLine("Foot particle failed to start",name);
         }
-        if(!fx.custom||!foot.id)plume(path,axis,fx.tail,strength,super?.26f:.21f);
+        // A moving ribbon may be edge-on or disappear between physics samples.
+        float core=fx.custom&&foot.id?.68f:1.f;
+        plume(path,axis,fx.tail,strength*core,super?.29f:.22f);
         if(foot.id){
             call(loopAlpha,foot.id,clamp(strength,0,1));
             call(loopScale,foot.id,scale);

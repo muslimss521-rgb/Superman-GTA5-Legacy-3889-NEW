@@ -119,6 +119,10 @@ struct Runtime {
     V axis,side,lastPos,waveRight;
     Time sample;
     Path outside;
+    Pulse entry,release;
+    V coneAxis,coneRight,drift;
+    float condensation;
+    bool inSuper;
     bool sampled,wasSuper,wasPowered,braking;
     unsigned fronts,stops,landings[4];
 } fx;

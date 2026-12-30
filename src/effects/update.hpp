@@ -27,7 +27,7 @@ void tick(){
         fx.axis={};fx.side={};fx.bend=fx.speed=fx.compression=0;
         fx.outside={};fx.brake={};fx.wasPowered=false;
         stopFeet();
-        if(jump){fx.sonic={};fx.pass.set(100);}
+        if(jump){fx.entry={};fx.release={};fx.drift={};fx.sonic={};fx.pass.set(100);}
     }
     fx.budget.begin();
     if(fx.preload.every(1000)){
@@ -60,6 +60,7 @@ void tick(){
         if(fast&&trails)boost(axis,speed,sonic);
         fx.side=side;
     }else{fx.bend=0;fx.outside={};}
+    condensation(air,sonic,axis,speed);
     superboost(e.SuperBoost&&sonic&&cfg.Flight.SonicBoom,axis,speed);
     wind(sonic&&e.SuperBoost?2:fast&&e.Boost?1:0);
     fx.wasPowered=fast;fx.axis=axis;fx.speed=speed;

@@ -43,6 +43,73 @@ void pressureBand(V center,V axis,float radius,float fade,float phase){
         prev=next;
     }
 }
+// The white shell follows the shoulders. Its wake drifts out of a turn.
+// Transport the basis to avoid flipping the seam during vertical manoeuvres.
+void condensation(bool air,bool active,V axis,float speed){
+    auto& e=cfg.Effects;
+    if(!air||!e.SuperBoost){
+        fx.condensation=0;fx.release={};fx.entry={};fx.inSuper=false;return;
+    }
+    if(active&&speed>1){
+        if(!fx.inSuper){
+            fx.coneRight=frontRight(axis,frame.right);
+            fx.drift={};
+            if(cfg.Flight.SonicBoom&&e.SuperBoostConeMs>0)
+                fx.entry.set(frame.pos,axis,2.4f,300);
+        }else{
+            V change=fx.coneAxis-axis;
+            V lateral=change-axis*change.dot(axis);
+            V lag=lateral*(.16f/clamp(dt,.001f,.1f));
+            if(lag.length()>.55f)lag=lag.normal()*.55f;
+            fx.drift=fx.drift+(lag-fx.drift)*filterGain(12);
+        }
+        fx.coneAxis=axis;
+        fx.coneRight=frontRight(axis,fx.coneRight);
+        fx.inSuper=true;fx.release={};
+        float target=.38f+.62f*clamp(speed/modeSpeed(true),0,1);
+        fx.condensation+=(target-fx.condensation)*filterGain(14);
+        if(fx.entry.live()){
+            float t=fx.entry.phase();
+            pressureBand(frame.pos+axis*(.48f-.8f*t),axis,.48f+fx.entry.size*t,
+                         .86f*(1-t*t),t*3);
+        }
+    }else{
+        if(fx.inSuper){
+            fx.release.set(frame.pos,fx.coneAxis,fx.condensation,
+                           e.Brake?Time(clamp(e.BrakeFadeMs,0,500)):0);
+            fx.inSuper=false;fx.entry={};
+        }
+        if(!fx.release.live()){fx.condensation=0;return;}
+        float t=fx.release.phase();
+        fx.condensation=fx.release.size*(1-t*t);
+    }
+    if(e.ConeDensity<=0)return;
+    float spread=fx.release.live()?fx.release.phase():0;
+    float density=clamp(e.ConeDensity,0,2)*fx.condensation;
+    V forward=fx.coneAxis,right=fx.coneRight,vertical=cross(forward,right);
+    float phase=float(now%4000)*.0015707963f*4;
+    constexpr int segments=16;
+    constexpr float radius[]={.29f,.49f,.69f,.92f,1.21f,1.55f};
+    constexpr float opacity[]={14,46,34,17,6};
+    V previous[6]{};
+    for(int i=0;i<=segments;i++){
+        float a=i*(360.f/segments)*rad;
+        V outward=right*cosine(a)+vertical*sine(a);
+        float curl=sine(5*a+phase)+.45f*cosine(3*a-phase);
+        V edge[6];
+        for(int j=0;j<6;j++){
+            float t=j*.2f;
+            float size=radius[j]*(.86f+.2f*fx.condensation+.08f*curl+spread*.8f);
+            float depth=.57f-t*(1.55f+.52f*fx.condensation+.22f*curl)-spread*.45f;
+            edge[j]=frame.pos+forward*depth+outward*size+fx.drift*(t*t*1.6f);
+            if(!i||!j)continue;
+            float nearFade=clamp((edge[j]-frame.cam).dot(frame.dir)-.8f,0,1);
+            mistQuad(previous[j-1],edge[j-1],edge[j],previous[j],
+                     int(opacity[j-1]*density*(.83f+.16f*curl)*nearFade));
+        }
+        for(int j=0;j<6;j++)previous[j]=edge[j];
+    }
+}
 void wave(Loop& loop,bool& attempted,Time age,float gain){
     float t=float(age)/fx.sonic.duration;
     float radius=.78f+fx.sonic.size*(.26f*t+.74f*t*t);
@@ -50,12 +117,13 @@ void wave(Loop& loop,bool& attempted,Time age,float gain){
     V axis=fx.sonic.normal;
     bool echo=&loop==&fx.echo;
     V center=fx.sonic.origin-axis*(echo?.38f:0.f);
+    // Always draw both fronts, even when a live PTFX handle emits nothing.
+    pressureBand(center,axis,radius,fade,t*4.5f+(echo?2.3f:0.f));
     if(fx.customFront){
-        // sonic_boom already contains both shock emitters. The delay
-        // controls refraction, never a second copy of the shock.
+        // Keep native particles small and align their local Z with velocity.
         if(echo&&!cfg.Effects.AirDistortion)return;
-        float scale=clamp(cfg.Effects.SonicBoomFXSize,.05f,4);
-        V rotation={float(asin(clamp(axis.z,-1,1)))/rad,0,
+        float scale=(echo?.14f:.25f)*clamp(cfg.Effects.SonicBoomFXSize,.05f,4);
+        V rotation={float(asin(clamp(axis.z,-1,1)))/rad-90.f,0,
                     float(atan2(-axis.x,axis.y))/rad};
         if(!attempted&&fx.custom){
             attempted=true;
@@ -66,13 +134,12 @@ void wave(Loop& loop,bool& attempted,Time age,float gain){
         }
         if(loop.id&&call(loopAlive,loop.id)){
             call(loopOffsets,loop.id,center,rotation);
-            call(loopAlpha,loop.id,fade);
+            call(loopAlpha,loop.id,fade*(echo?.18f:.38f));
             return;
         }
         loop.id=0;
-        if(echo)return;
+        return;
     }
-    pressureBand(center,axis,radius,fade,t*4.5f+(echo?2.3f:0.f));
     // The optional sprite supplies fine turbulence only when seen along the axis.
     float facing=clamp((fabs(axis.dot(frame.dir))-.68f)/.32f,0,1);
     if(!fx.customFront&&fx.loaded&&!attempted){
@@ -90,9 +157,12 @@ void wave(Loop& loop,bool& attempted,Time age,float gain){
     }
 }
 void superboost(bool active,V axis,float speed){
+    // Rearm below Mach 1 with hysteresis so noise cannot retrigger the pair.
+    if(speed<320.f)fx.wasSuper=false;
     if(active&&!fx.wasSuper&&speed>=343.f){
+        fx.ring.stop();fx.echo.stop();
         fx.customFront=fx.custom;
-        fx.sonic.set(frame.pos,axis,5+2*clamp(speed/modeSpeed(true),0,1),
+        fx.sonic.set(frame.pos,axis,(3.2f+clamp(speed/modeSpeed(true),0,1))*clamp(cfg.Effects.SonicBoomFXSize,.1f,2),
                      Time(clamp(cfg.Effects.SuperBoostConeMs,0,1000)));
         fx.waveRight=frontRight(axis,frame.right);
         fx.wasSuper=true;fx.attemptedRing=fx.attemptedEcho=false;++fx.fronts;

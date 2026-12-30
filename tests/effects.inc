@@ -29,16 +29,16 @@
     assets=true;now+=1001;Fx::tick();assert(Fx::fx.feet[0].id&&Fx::fx.feet[1].id);
     Fx::reset();assert(footStarts==footStops);
     puts("PASS missing vapor fallback, delayed loading and sole emitter cleanup");
-    // A late dictionary replaces both legacy loops, without layering strips on the trail.
+    // A late dictionary replaces both legacy loops, keeping a visible core on both trails.
     assert(is(Fx::pack,"blackwhitefx")&&is(Fx::vapor,"blackwhite_fx"));
     assert(Fx::trailScale(0)==1&&Fx::trailScale(250)==3.5f&&Fx::trailScale(600)==6);
     Fx::tick();assert(Fx::fx.loaded&&!Fx::fx.custom);
     int priorStops=footStops;
     packReady=true;now+=1001;triangles=0;Fx::tick();
-    assert(Fx::fx.custom&&packFeet==2&&footStops==priorStops+2&&!triangles);
+    assert(Fx::fx.custom&&packFeet==2&&footStops==priorStops+2&&triangles>0);
     flight.current=State::SuperBoost;frame.actual={0,400,0};
-    now+=16;Fx::tick();assert(packStarts[0]==1&&!packStarts[1]&&!triangles);
-    now+=80;Fx::tick();assert(packStarts[1]==1&&!triangles);
+    triangles=0;now+=16;Fx::tick();assert(packStarts[0]==1&&!packStarts[1]&&triangles>0);
+    triangles=0;now+=80;Fx::tick();assert(packStarts[1]==1&&triangles>1024);
     for(int i=0;i<55;i++){now+=16;Fx::tick();}
     assert(packStarts[0]==1&&packStops[0]==1&&packStops[1]==1&&packFeet==2);
     fxWater=true;waterLevel=-1;altitude=10;
@@ -59,6 +59,27 @@
     now+=16;Fx::tick();assert(is(lastParticle,"ground_break")&&is(selectedAsset,Fx::pack));
     Fx::reset();flight.air=true;packReady=false;
     puts("PASS blackwhitefx handover, dynamic trails, single sonic effect, distortion, water and fallback");
+    // Check the shell independently of PTFX, ground spray and foot trails.
+    dt=.016f;
+    Fx::condensation(true,true,{0,1,0},200);
+    assert(Fx::fx.entry.live());
+    now+=900;triangles=0;
+    Fx::condensation(true,true,{0,1,0},490);
+    assert(!Fx::fx.entry.live()&&triangles>0);
+    Fx::condensation(true,true,{1,0,0},490);
+    assert(Fx::fx.drift.y>0&&fabs(Fx::fx.coneRight.x)<.001f);
+    Fx::condensation(true,false,{},0);
+    assert(Fx::fx.release.live());
+    now+=180;triangles=0;Fx::condensation(true,false,{},0);
+    assert(triangles>0&&Fx::fx.condensation<Fx::fx.release.size);
+    now+=181;triangles=0;Fx::condensation(true,false,{},0);
+    assert(!triangles&&!Fx::fx.condensation);
+    Fx::superboost(true,up,350);
+    Fx::superboost(true,up,340);Fx::superboost(true,up,350);
+    assert(Fx::fx.fronts==1);
+    Fx::superboost(true,up,310);Fx::superboost(true,up,350);
+    assert(Fx::fx.fronts==2);
+    puts("PASS persistent cone, turn drift, brake fade and Mach rearm");
     int ratesFx[]={30,60,90,120,144};
     for(int fps:ratesFx){
         Fx::reset();dt=1.f/fps;

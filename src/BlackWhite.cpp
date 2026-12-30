@@ -41,7 +41,7 @@ void enable(){
     if(cfg.General.NoRagdoll)call(SET_PED_CAN_RAGDOLL,frame.hero,0);
     for(auto& list:pool)list.loaded=false;
     logLine(call(DOES_ANIM_DICT_EXIST,v4Dict)?"Flight V4 registered":"Flight V4 missing, using legacy",v4Dict);
-    enabled=true;notify("BlackWhite BW39 ON");
+    enabled=true;notify("BlackWhite BW40 ON");
 }
 void updateMod(bool startup){
     int hero=call(PLAYER_PED_ID);
@@ -98,7 +98,8 @@ void updateMod(bool startup){
     if(!focus){
         flight.motion={};flight.resetRun();
         Fx::reset();
-        Fx::fx.wasSuper=flight.air&&supersonic(flight.current);
+        Fx::fx.inSuper=flight.air&&supersonic(flight.current);
+        Fx::fx.wasSuper=Fx::fx.inSuper&&frame.actual.length()>=343.f;
         vision.stop();powers.change(0);senses.close();senses.timeMode(false);
         if(flight.charging){flight.charging=false;flight.request(State::Grounded);}
         combat.cancel();
@@ -141,7 +142,7 @@ void script(){
         logLine("Missing or incomplete profile:",path);
         do{scriptWait(1500);}while(!configure(path));
     }
-    logLine("BlackWhite BW39 ready. Flight dictionary:",cfg.Flight.HoverDict);
+    logLine("BlackWhite BW40 ready. Flight dictionary:",cfg.Flight.HoverDict);
     logLine("Optional beam pack:",cfg.Lasers.BeamDlcName);
     bool first=true;Time last=GetTickCount();
     for(;;){
