@@ -84,7 +84,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
             sprintf(detail,"%s command=%.1f measured=%.1f km/h",title(mode),speed*3.6f,frame.speedKmh);
             logLine("Flight speed",detail);
             if(speed>155&&frame.speedKmh<speed*3.f)
-                logLine("BW37 speed below command", "Check steady flight, collisions and other speed limits");
+                logLine("BW38 speed below command", "Check steady flight, collisions and other speed limits");
             reported=true;
         }
     }

@@ -14,9 +14,11 @@ def opacity(x, y, ring):
     w = sin(17*x + 3*sin(7*y)) * cos(13*y + sin(9*x))
     f = sin(31*x + 4*w) * sin(39*y + 2*cos(23*x))
     if ring:
-        d = r - .745 - .009*w - .006*sin(11*a) - .003*f
-        density = .61*exp(-(d/.026)**2) + .36*exp(-((d+.022)/.064)**2)
-        density *= .84 + .1*sin(19*a + 3*w) + .06*f
+        # Irregular compression and dispersed curls instead of a painted outline.
+        d = r - .715 - .033*w - .022*sin(7*a + w) - .012*f
+        lobe = .65 + .22*sin(9*a + 3*w) + .13*cos(17*a - 2*f)
+        density = lobe*(.67*exp(-(d/.062)**2) + .33*exp(-((d+.041)/.134)**2))
+        density *= .82 + .18*f
     else:
         d = max(0, r + .09*w + .045*f)
         density = exp(-3*d*d) * (.79 + .18*w + .12*f)

@@ -35,24 +35,39 @@ void plume(const Path& path,V axis,float length,float strength,float width){
     if(!path.count||length<.01f||strength<.005f)return;
     V a=path.p[0];
     float depth=(a-frame.cam).dot(frame.dir);
-    if(depth<=.7f)return;
-    V edge{};
+    if(depth<=.95f)return;
+    V edge{},drift{};
+    float phase=float(now%4000)*.0015707963f*3+(a-frame.pos).dot(frame.right)*5;
     for(int j=1;j<=7;j++){
         float t=j/7.f;
         V b=behind(path,axis,length*t);
         float next=(b-frame.cam).dot(frame.dir);
-        bool clip=next<.7f;
-        if(clip)b=a+(b-a)*((depth-.7f)/(depth-next));
+        bool clip=next<.95f;
+        if(clip){
+            if(depth<=.95f)break;
+            float fraction=(depth-.95f)/(depth-next);
+            b=a+(b-a)*fraction;
+            t=(j-1+fraction)/7.f;
+            next=.95f;
+        }
         V across=cross(frame.dir,b-a);
         if(across.length()<.001f)across=frame.right;
         across=across.normal();
         if(j==1)edge=across*.065f;
         if(across.dot(edge)<0)across=across*(-1);
-        V end=across*(.065f+width*t*(1+.07f*sine(13*t+float(now%1000)*6.283185f/1000)));
-        float fade=strength*(1-t+.07f)*clamp((depth-.7f)/1.4f,0,1);
-        mistQuad(a-edge,b-end,b+end,a+edge,int(50*fade));
-        mistQuad(a-edge*.66f,b-end*.66f,b+end*.66f,a+edge*.66f,int(64*fade));
-        mistQuad(a-edge*.32f,b-end*.32f,b+end*.32f,a+edge*.32f,int(67*fade));
+        float swirl=sine(10*t-phase)+.45f*cosine(19*t-2*phase);
+        V end=across*(.065f+width*t*(1+.14f*swirl));
+        V shift=end*(.22f*t*sine(13*t-phase));
+        float distanceFade=clamp(((depth+next)*.5f-.95f)/2.5f,0,1);
+        float fade=strength*(1-t*t)*distanceFade*(.9f+.1f*swirl);
+        // Low-opacity outer layers break up the hard edges of the old beams.
+        constexpr float weight[]={9,17,26,32,28};
+        for(int k=0;k<5;k++){
+            float r=1.17f-.225f*k;
+            V start=a+drift*(1.3f-r),finish=b+shift*(1.3f-r);
+            mistQuad(start-edge*r,finish-end*r,finish+end*r,start+edge*r,int(weight[k]*fade));
+        }
+        drift=shift;
         if(clip)break;
         a=b;edge=end;depth=next;
     }
@@ -79,7 +94,7 @@ void boost(V axis,float speed,bool super){
         if(bone<0){foot.stop();path={};continue;}
         V p=vector(GET_PED_BONE_COORDS,frame.hero,soles[i],0.f,0.f,-.055f);
         path.add(p);
-        plume(path,axis,fx.tail,strength,super?.34f:.26f);
+        plume(path,axis,fx.tail,strength,super?.26f:.21f);
         if(!fx.loaded)foot.stop();
         if(foot.id&&!call(loopAlive,foot.id))foot.id=0;
         if(!foot.id&&fx.loaded&&fx.retry[i].every(750)){

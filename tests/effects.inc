@@ -75,10 +75,22 @@
     puts("PASS water wake on W, speed scaling, bridge and altitude cutoff");
     Fx::reset();triangles=peakOpacity=0;
     Fx::superboost(true,up,400);
-    assert(!Fx::fx.ring.id&&triangles==160&&peakOpacity<=114);
-    now+=80;triangles=0;Fx::superboost(true,up,400);assert(triangles==320);
-    frame.cam=oldCam;frame.dir=oldDir;
+    assert(!Fx::fx.ring.id&&triangles==512&&peakOpacity>20&&peakOpacity<=66);
+    now+=80;triangles=0;Fx::superboost(true,up,400);assert(triangles==1024);
+    // Geometry must keep longitudinal depth and rotate with the flight axis.
+    for(V axis:{up,V{0,1,0},V{.001f,0,-1}.normal()}){
+        V side=Fx::frontRight(axis,axis);
+        assert(fabs(side.dot(axis))<.001f&&side.length()>.99f);
+        auto lip=Fx::frontSlice({},axis,side,2,.5f,.2f);
+        auto later=Fx::frontSlice({},axis,side,2,1.2f,.2f);
+        assert((lip.p[0]-lip.p[4]).dot(axis)>.6f);
+        assert((lip.p[4]-later.p[4]).length()>.01f);
+    }
+    frame.cam={0,7,0};triangles=0;
+    Fx::pressureBand({},up,1,1,0);assert(!triangles);
+    frame.cam={0,-7,0};triangles=0;
     Fx::reset();Fx::loadVapor();Fx::superboost(true,up,400);
+    assert(triangles==512);frame.cam=oldCam;frame.dir=oldDir;
     now+=79;Fx::superboost(true,up,400);assert(!Fx::fx.echo.id);
     ++now;Fx::superboost(true,up,400);assert(Fx::fx.echo.id);
     assert(Fx::fx.ring.id);Fx::superboost(false,up,100);
@@ -150,5 +162,5 @@
     assert(lines==base&&particles==before&&!Fx::fx.prints[0].live());
     assert(shots==bullets&&expl==explosions&&anim==plays);
     cfg.Effects=options;
-    puts("PASS surface selection, bridge, wake, single pressure front, brake, expiry, reset, no extra shots or explosions");
+    puts("PASS surface selection, bridge, wake, paired pressure shells, brake, expiry, reset, no extra shots or explosions");
 }

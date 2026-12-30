@@ -113,7 +113,7 @@ struct Runtime {
     Timer wash,step,pass,volumeTick;
     int foot,wind,volume;
     float gain,compression,azimuth,speed,bend,tail;
-    V axis,side,lastPos;
+    V axis,side,lastPos,waveRight;
     Time sample;
     Path outside;
     bool sampled,wasSuper,wasPowered,braking;
