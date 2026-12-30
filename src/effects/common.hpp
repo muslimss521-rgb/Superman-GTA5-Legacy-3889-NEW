@@ -97,6 +97,9 @@ struct Path {
 struct Segment {V a,b;};
 struct WakePoint {V pos,side;float power;Time time;};
 struct Runtime {
+    bool custom,requestedPack,customFront;
+    Loop spray;
+    Timer sprayRetry;
     Loop feet[2],ring,echo; Timer retry[2];
     Path soles[2];
     bool attemptedEcho;
@@ -152,6 +155,9 @@ void reset(){
         mciSendStringA("setaudio bw1 volume to 0",nullptr,0,nullptr);
     }
     for(auto& foot:fx.feet)foot.stop();
-    fx.ring.stop();fx.echo.stop();fx={};events={};
+    fx.ring.stop();fx.echo.stop();fx.spray.stop();
+    if(fx.requestedPack)call(unloadPack,pack);
+    if(fx.requests)call(unloadPack,vapor);
+    fx={};events={};
 }
 }

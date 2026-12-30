@@ -50,10 +50,32 @@ void wave(Loop& loop,bool& attempted,Time age,float gain){
     V axis=fx.sonic.normal;
     bool echo=&loop==&fx.echo;
     V center=fx.sonic.origin-axis*(echo?.38f:0.f);
+    if(fx.customFront){
+        // sonic_boom already contains both shock emitters. The delay
+        // controls refraction, never a second copy of the shock.
+        if(echo&&!cfg.Effects.AirDistortion)return;
+        float scale=clamp(cfg.Effects.SonicBoomFXSize,.05f,4);
+        V rotation={float(asin(clamp(axis.z,-1,1)))/rad,0,
+                    float(atan2(-axis.x,axis.y))/rad};
+        if(!attempted&&fx.custom){
+            attempted=true;
+            Text name=echo?"air_distortion":"sonic_boom";
+            call(SELECT_PARTICLE,pack);
+            loop.id=call(loopAt,name,center,rotation,scale,0,0,0,0);
+            if(!loop.id)logLine("Flight particle failed to start",name);
+        }
+        if(loop.id&&call(loopAlive,loop.id)){
+            call(loopOffsets,loop.id,center,rotation);
+            call(loopAlpha,loop.id,fade);
+            return;
+        }
+        loop.id=0;
+        if(echo)return;
+    }
     pressureBand(center,axis,radius,fade,t*4.5f+(echo?2.3f:0.f));
     // The optional sprite supplies fine turbulence only when seen along the axis.
     float facing=clamp((fabs(axis.dot(frame.dir))-.68f)/.32f,0,1);
-    if(fx.loaded&&!attempted){
+    if(!fx.customFront&&fx.loaded&&!attempted){
         attempted=true;
         call(SELECT_PARTICLE,vapor);
         loop.id=call(loopAt,"bw_pressure",center,V{},radius,0,0,0,0);
@@ -69,6 +91,7 @@ void wave(Loop& loop,bool& attempted,Time age,float gain){
 }
 void superboost(bool active,V axis,float speed){
     if(active&&!fx.wasSuper&&speed>=343.f){
+        fx.customFront=fx.custom;
         fx.sonic.set(frame.pos,axis,5+2*clamp(speed/modeSpeed(true),0,1),
                      Time(clamp(cfg.Effects.SuperBoostConeMs,0,1000)));
         fx.waveRight=frontRight(axis,frame.right);

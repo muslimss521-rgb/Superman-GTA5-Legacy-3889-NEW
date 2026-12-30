@@ -953,6 +953,12 @@ struct EffectsOptions {
     int SuperBoostConeMs;
     int SecondRingDelayMs;
     float TrailDensity;
+    float AirTrailSize;
+    float AirTrailDynamicSizeMaxSpeed;
+    float AirTrailDynamicSizeMultiplier;
+    float SonicBoomFXSize;
+    bool AirDistortion;
+    float WaterSprayScale;
     float BoostTrailMax;
     float SuperBoostTrailMax;
     int BrakeFadeMs;
@@ -985,6 +991,12 @@ struct EffectsOptions {
         optional(s,"SuperBoostConeMs",SuperBoostConeMs,650);
         optional(s,"SecondRingDelayMs",SecondRingDelayMs,80);
         optional(s,"TrailDensity",TrailDensity,1.0f);
+        optional(s,"AirTrailSize",AirTrailSize,1.0f);
+        optional(s,"AirTrailDynamicSizeMaxSpeed",AirTrailDynamicSizeMaxSpeed,500.0f);
+        optional(s,"AirTrailDynamicSizeMultiplier",AirTrailDynamicSizeMultiplier,6.0f);
+        optional(s,"SonicBoomFXSize",SonicBoomFXSize,1.0f);
+        optional(s,"AirDistortion",AirDistortion,true);
+        optional(s,"WaterSprayScale",WaterSprayScale,1.0f);
         optional(s,"BoostTrailMax",BoostTrailMax,5.0f);
         optional(s,"SuperBoostTrailMax",SuperBoostTrailMax,10.0f);
         optional(s,"BrakeFadeMs",BrakeFadeMs,220);

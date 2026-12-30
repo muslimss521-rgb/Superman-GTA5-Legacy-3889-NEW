@@ -110,6 +110,8 @@ void hardLanding(const Surface& s,const ContactEvent& contact){
         a.pulse.set(s.at,s.normal,radius,Time(clamp(e.LandingDustTailMs,0,5000)));
         if(s.water)fx.ripple.set(s.at,up,radius,580);
     }
+    if(fx.custom&&!s.object&&(a.type==Kind::Road||a.type==Kind::Soil)&&a.power>0)
+        fx.budget.emit("ground_break",s.at,scale,true,pack);
     crackGround(s,a.power);
 }
 void aftermath(){

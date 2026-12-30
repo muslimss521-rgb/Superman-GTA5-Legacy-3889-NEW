@@ -30,6 +30,8 @@ int heatSparks,heatFlames,hitMarkers;
 int particles,triangles,peakOpacity;
 int starts[3],stops[3],footStarts,footStops,soilHits,offsetCalls;
 char selectedAsset[90];
+bool packReady=false,packAccept=true;
+int packStarts[3],packStops[3],packFeet;
 bool fxWater,fxGrass,assets=true,particleOK=true;
 int surfaceStatus=2,supportObject=0;unsigned surfaceMaterial=1001;
 V rayStart;float waterLevel=-.5f;
@@ -83,6 +85,13 @@ Word* finish(){
         response[0]=surfaceStatus;break;
     case SELECT_PARTICLE:save(selectedAsset,Text(args[0]));break;
     case Fx::loopAt:{
+        if(is(selectedAsset,Fx::pack)){
+            Text name=Text(args[0]);
+            int index=is(name,"sonic_boom")?0:is(name,"air_distortion")?1:2;
+            assert(argc==12&&value(args[7])>0&&(index!=2||is(name,"water_turbulance")));
+            if(packAccept){++packStarts[index];response[0]=15+index;}
+            break;
+        }
         if(is(selectedAsset,Fx::vapor)){
             assert(argc==12&&is(Text(args[0]),"bw_pressure"));
             ++starts[1];response[0]=11;break;
@@ -94,11 +103,17 @@ Word* finish(){
     case Fx::loopOffsets:assert(argc==7);++offsetCalls;break;
     case GET_PED_BONE_INDEX:response[0]=args[1];break;
     case Fx::loopBone:
-        assert(argc==13&&is(selectedAsset,Fx::vapor)&&is(Text(args[0]),"bw_condensation"));
+        assert(argc==13);
+        if(is(selectedAsset,Fx::pack)){
+            assert(is(Text(args[0]),"air_trail"));
+            if(!packAccept)break;
+            ++packFeet;
+        }else assert(is(selectedAsset,Fx::vapor)&&is(Text(args[0]),"bw_condensation"));
         assert(args[8]==14201||args[8]==52301);
         ++footStarts;response[0]=args[8]==14201?13:14;break;
     case Fx::loopScale:assert(argc==2&&value(args[1])>0);break;
     case Fx::loopStop:
+        if(args[0]>=15&&args[0]<=17){++packStops[args[0]-15];break;}
         if(args[0]==13||args[0]==14){++footStops;break;}
         assert(args[0]>=10&&args[0]<=12);++stops[args[0]-10];break;
     case Fx::loopAlive:response[0]=1;break;
@@ -220,7 +235,7 @@ Word* finish(){
     case PLAYER_PED_ID:response[0]=player;break;
     case KEYBOARD:
     case DOES_ENTITY_EXIST:case HAS_ENTITY_CLEAR_LOS_TO_ENTITY:case CAN_PED_RAGDOLL:response[0]=1;break;
-    case HAS_NAMED_PTFX_ASSET_LOADED:response[0]=assets;break;
+    case HAS_NAMED_PTFX_ASSET_LOADED:response[0]=is(Text(args[0]),Fx::pack)?packReady:assets;break;
     case GET_ANIM_DURATION:
         fp((is(Text(args[0]),originalDict)||is(Text(args[0]),v4Dict))?(missingClip?0.f:clipMs(Text(args[1]))*.001f):1.f);break;
     case DOES_ANIM_DICT_EXIST:response[0]=v4Ready;break;
@@ -301,7 +316,7 @@ int main(){
     assert(configure("BlackWhite-Reference.ini")&&!settings.hidden);
     assert(cfg.Speedometer.Enabled&&cfg.Effects.Hover&&cfg.Effects.CrackMs==4500);
     assert(!configure("README.md")&&!settings.hidden);
-    save(path,"BlackWhite.ini");assert(configure(path));assert(count==634);
+    save(path,"BlackWhite.ini");assert(configure(path));assert(count==640);
     assert(settings.hidden&&settings.unlimited&&settings.interval==100);
     assert(is(cfg.Reticle.Style,"shield")&&cfg.Overheat.LaserMaxMs==5000&&cfg.Overheat.LaserCooldownMs==4000);
     press(121);assert(enabled&&invincible);
@@ -415,7 +430,7 @@ int main(){
     assert(vision.active);step(10);assert(!vision.active);
     step(3999);assert(!vision.active);step(1);assert(vision.active);
     held['R']=false;step();
-    puts("PASS 634 options, heat carryover, 5 s limit, 4 s cooldown");
+    puts("PASS 640 options, heat carryover, 5 s limit, 4 s cooldown");
     held[32]=true;step();assert(is(lastAnim,"charge"));held[32]=false;step(249);
     assert(!flight.air&&is(lastAnim,"launch"));step(700);
     #include "flight.inc"

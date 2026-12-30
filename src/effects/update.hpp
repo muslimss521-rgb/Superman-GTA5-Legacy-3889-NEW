@@ -31,7 +31,7 @@ void tick(){
     }
     fx.budget.begin();
     if(fx.preload.every(1000)){
-        if(e.Boost||e.SuperBoost)loadVapor();
+        if(e.Boost||e.SuperBoost||e.LowPass||e.HardLanding)loadVapor();
         if((e.HardLanding||e.SoftLanding)&&!call(HAS_NAMED_PTFX_ASSET_LOADED,burial))call(REQUEST_NAMED_PTFX_ASSET,burial);
     }
     touchdown();drawCloud();
@@ -48,6 +48,7 @@ void tick(){
         if(e.LowPass&&V{frame.actual.x,frame.actual.y,0}.length()>=12)lowPass(frame.actual,!plainForward);
         else{fx.foamCount=0;if(!plainForward&&e.Hover&&hovering(state))hover();}
     }
+    if(!fx.foamCount){fx.spray.stop();fx.sprayRetry={};}
     fx.compression+=((fast?1.f:0.f)-fx.compression)*filterGain(17);
     if(e.Brake)brake(air&&!plainForward&&(moving||stopping),fast,stopping,speed);
     bool trails=sonic?e.SuperBoost:e.Boost;
@@ -59,7 +60,7 @@ void tick(){
         if(fast&&trails)boost(axis,speed,sonic);
         fx.side=side;
     }else{fx.bend=0;fx.outside={};}
-    superboost(e.SuperBoost&&sonic,axis,speed);
+    superboost(e.SuperBoost&&sonic&&cfg.Flight.SonicBoom,axis,speed);
     wind(sonic&&e.SuperBoost?2:fast&&e.Boost?1:0);
     fx.wasPowered=fast;fx.axis=axis;fx.speed=speed;
     fx.lastPos=frame.pos;fx.sample=now;fx.sampled=true;

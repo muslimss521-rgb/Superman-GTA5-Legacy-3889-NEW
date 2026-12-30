@@ -51,6 +51,22 @@ void waterWake(V p,V side,float speed,float proximity){
         }
         previous=sample.pos;distance=next;
     }
+    // Keep a single emitter on the confirmed water surface.
+    float scale=clamp(cfg.Effects.WaterSprayScale,0,3)*power;
+    if(fx.custom&&scale>.025f){
+        V rotation={0,0,float(atan2(side.y,side.x))/rad};
+        auto& spray=fx.spray;
+        if(spray.id&&!call(loopAlive,spray.id))spray.id=0;
+        if(!spray.id&&fx.sprayRetry.every(600)){
+            call(SELECT_PARTICLE,pack);
+            spray.id=call(loopAt,"water_turbulance",p,rotation,scale,0,0,0,0);
+        }
+        if(spray.id){
+            call(loopOffsets,spray.id,p,rotation);
+            call(loopScale,spray.id,scale);
+            return;
+        }
+    }else fx.spray.stop();
     if(fx.pass.every(int(115-53*u))){
         for(int sign=-1;sign<=1;sign+=2)
             dust(Kind::Water,p+side*(sign*(.32f+.6f*power)),power*1.65f);
