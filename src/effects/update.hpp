@@ -60,7 +60,7 @@ void tick(){
         if(fast&&trails)boost(speed,sonic);
         fx.side=side;
     }else{fx.bend=0;}
-    fx.chase.update(fast,speed);
+    if(!air)fx.chase.close();
     condensation(air,sonic,axis,speed);
     superboost(e.SuperBoost&&sonic&&cfg.Flight.SonicBoom,axis,speed);
     wind(sonic&&e.SuperBoost?2:fast&&e.Boost?1:0);

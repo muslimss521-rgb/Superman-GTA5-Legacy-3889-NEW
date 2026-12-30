@@ -22,7 +22,7 @@ void disable(){
     for(auto& s:effects)if(s.id)s.release(true);
     for(int i=0;i<4;i++)audio(i);
     if(exists(frame.hero)){
-        if(cfg.General.Invincible)call(SET_PLAYER_INVINCIBLE,frame.player,wasInvincible);
+        if(shield!=wasInvincible)call(SET_PLAYER_INVINCIBLE,frame.player,wasInvincible);
         if(cfg.General.NoRagdoll)call(SET_PED_CAN_RAGDOLL,frame.hero,wasRagdoll);
         call(SET_RUN_SPRINT_MULTIPLIER_FOR_PLAYER,frame.player,1.f);
     }
@@ -37,11 +37,12 @@ void enable(){
     powers={};powers.queued=Actions;vision={};flight={};
     vision.index=int(clamp(cfg.Lasers.Default,1,5))-1;
     frame.rx=frame.ry=.5f;
-    if(cfg.General.Invincible)call(SET_PLAYER_INVINCIBLE,frame.player,1);
+    shield=cfg.General.Invincible||wasInvincible;
+    if(shield!=wasInvincible)call(SET_PLAYER_INVINCIBLE,frame.player,shield);
     if(cfg.General.NoRagdoll)call(SET_PED_CAN_RAGDOLL,frame.hero,0);
     for(auto& list:pool)list.loaded=false;
     logLine(call(DOES_ANIM_DICT_EXIST,v4Dict)?"Flight V4 registered":"Flight V4 missing, using legacy",v4Dict);
-    enabled=true;notify("BlackWhite BW41 ON");
+    enabled=true;notify("BlackWhite BW42 ON");
 }
 void updateMod(bool startup){
     int hero=call(PLAYER_PED_ID);
@@ -109,9 +110,16 @@ void updateMod(bool startup){
     for(auto& s:effects)if(s.id)s.release(false);
     if(cfg.General.InfiniteStamina)call(RESTORE_PLAYER_STAMINA,frame.player,1.f);
     if(cfg.General.NoWantedLevel)call(CLEAR_PLAYER_WANTED_LEVEL,frame.player);
+    if(input.tap[ToggleShield]){
+        shield=!shield;
+        call(SET_PLAYER_INVINCIBLE,frame.player,shield);
+        notify(shield?"Invincible ON":"Invincible OFF");
+    }
     frame.update();
     if(input.down[Telescope])Fx::fx.chase.close();
-    senses.sight();senses.bullets();
+    senses.sight();
+    Fx::fx.chase.update(powered(flight.current),supersonic(flight.current));
+    senses.bullets();
     loaded(cfg.Flight.HoverDict);
     if(call(DOES_ANIM_DICT_EXIST,v4Dict))loaded(v4Dict);
     if(combat.enabled||input.down[HeatVision])call(DISABLE_PLAYER_FIRING,frame.player,1);
@@ -143,7 +151,7 @@ void script(){
         logLine("Missing or incomplete profile:",path);
         do{scriptWait(1500);}while(!configure(path));
     }
-    logLine("BlackWhite BW41 ready. Flight dictionary:",cfg.Flight.HoverDict);
+    logLine("BlackWhite BW42 ready. Flight dictionary:",cfg.Flight.HoverDict);
     logLine("Optional beam pack:",cfg.Lasers.BeamDlcName);
     bool first=true;Time last=GetTickCount();
     for(;;){

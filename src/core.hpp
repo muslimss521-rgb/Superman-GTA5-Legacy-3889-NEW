@@ -1,6 +1,7 @@
 #pragma once
 namespace BW {
 Time now;
+bool shield;
 float dt;
 struct Timer {
     Time end;

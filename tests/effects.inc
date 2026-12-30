@@ -55,12 +55,27 @@
     puts("PASS blackwhitefx handover, dynamic trails, single sonic effect, distortion, water and fallback");
     assert(mistStarts==mistStops);
     Fx::fx.budget.begin();triangles=0;
-    Fx::fx.chase.update(true,480);
-    assert(Fx::fx.chase.id&&chaseFov>55&&chaseBlur>0);
-    float blend=Fx::fx.chase.blend;
-    Fx::fx.chase.update(false,0);assert(Fx::fx.chase.blend<blend);
-    input.down[HeatVision]=true;Fx::fx.chase.update(true,480);assert(!Fx::fx.chase.id);
-    input.down[HeatVision]=false;
+    {
+        auto saved=frame;
+        hitWorld=false;dt=.016f;
+        frame.vertical=up;frame.eye={0,0,.8f};
+        auto settle=[&](bool fast,bool super,float distance){
+            for(int i=0;i<100;i++){
+                frame.cam={-.4f,-distance,.4f};
+                Fx::fx.chase.update(fast,super);
+            }
+        };
+        settle(false,false,4);
+        assert(Fx::fx.chase.id&&fabs(frame.cam.z-(.8f-.16f*float(tan(55*rad*.5f))))<.002f);
+        settle(true,false,10);
+        assert(fabs(chaseFov-57)<.01f&&fabs(frame.cam.y+6.5f)<.01f&&chaseBlur>0);
+        input.down[HeatVision]=true;settle(true,true,23);
+        assert(Fx::fx.chase.id&&fabs(chaseFov-59)<.01f&&fabs(frame.cam.y+7.3f)<.01f);
+        input.down[HeatVision]=false;
+        input.down[Telescope]=true;Fx::fx.chase.update(false,false);assert(!Fx::fx.chase.id);
+        input.down[Telescope]=false;hitWorld=true;frame=saved;
+        puts("PASS hover eye framing, fixed boost ranges, laser alignment and telescope handoff");
+    }
     int emitters=mistStarts;
     dt=.016f;
     Fx::condensation(true,true,{0,1,0},200);

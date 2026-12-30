@@ -22,7 +22,7 @@ for section in p.sections():
         out.append(f'    {t} {key}{size};')
         optional=group and key not in p['Laser2']
         prefix='if(is(s,"Laser1"))' if optional else ''
-        extra=(section=='SuperSpeed' and key=='SonicRunKmh') or (section=='Keys' and key=='SoftLand') or section in ('Speedometer','Effects','Animation','AnimationBlending','AnimationRecovery','Hover','FlightRotation','Boost','SuperBoost','Camera','Debug') or (
+        extra=(section=='SuperSpeed' and key=='SonicRunKmh') or (section=='Keys' and key in ('SoftLand','ToggleShield')) or section in ('Speedometer','Effects','Animation','AnimationBlending','AnimationRecovery','Hover','FlightRotation','Boost','SuperBoost','Camera','Debug') or (
             section=='Flight' and key in ('SpeedAssist','GroundMaxSpeedMps','SpeedMultiplier','BrakeDrag','ImpactSpeed','ImpactCooldownMs','TakeoffGraceMs')) or (
             section=='Landing' and key in ('SoftMaxSpeed','SoftContactSpeed','SoftBrakeHeight','DiveMinSpeed','DiveTolerance','ContactHeight','PrepareHeight','ProbeDepth','PredictionSeconds','MinGroundNormal','ApproachSpeed','ApproachTimeoutMs','MinimumDescent'))
         if extra:

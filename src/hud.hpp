@@ -70,7 +70,7 @@ void speedometer(){
     bool boost=powered(flight.current)||flight.sonicRun;
     int red=boost?255:74,green=flight.fast?81:boost?185:202,blue=boost?62:255;
     rect(x,y-.046f*scale,w,.028f*scale,9,16,26,210);
-    label(flight.sprinting?(flight.sonicRun?"BW41  SONIC RUN":"BW41  RUN"):boost?(flight.fast?"BW41  SUPERBOOST":"BW41  BOOST"):"BW41  FLIGHT",left,y-.062f*scale,.30f*scale);
+    label(flight.sprinting?(flight.sonicRun?"BW42  SONIC RUN":"BW42  RUN"):boost?(flight.fast?"BW42  SUPERBOOST":"BW42  BOOST"):"BW42  FLIGHT",left,y-.062f*scale,.30f*scale);
     rect(x,y,w,h,9,16,26,186);
     rect(x,barY,w*.86f,.004f*scale,70,83,98,220);
     if(fill>0)rect(left+w*.43f*fill,barY,w*.86f*fill,.004f*scale,red,green,blue);
@@ -98,6 +98,7 @@ void drawHud(){
     auto row=[&](Text s){label(s,x,y,g.HudScale);y+=.031f;};
     row("~b~BlackWhite");row(cfg.laser[vision.index].Name);
     if(combat.enabled)row("Combat");
+    if(shield)row("Invincible");
     if(flight.air)row(flight.fast?"SuperBoost":powered(flight.current)?"Boost":hovering(flight.current)?"Hover":"Flight");
     if(slow)row("Bullet time");
     auto meter=[&](float elapsed,Timer rest,int maxMs,int wait){

@@ -201,6 +201,7 @@ Word* finish(){
         if(args[1]==14201||args[1]==52301)fp(args[1]==14201?-.16f:.16f);
         if(args[0]!=1)fp(5,1);
         break;
+    case GET_PLAYER_INVINCIBLE:response[0]=invincible;break;
     case SET_PLAYER_INVINCIBLE:invincible=int(args[1]);break;
     case SET_ENTITY_HEADING:if(args[0]==Word(player))runHeading=value(args[1]);break;
     case SET_ENTITY_MAX_SPEED:
@@ -324,10 +325,16 @@ int main(){
     assert(configure("BlackWhite-Reference.ini")&&!settings.hidden);
     assert(cfg.Speedometer.Enabled&&cfg.Effects.Hover&&cfg.Effects.CrackMs==4500);
     assert(!configure("README.md")&&!settings.hidden);
-    save(path,"BlackWhite.ini");assert(configure(path));assert(count==644&&cfg.Effects.ConeDensity==1);
+    save(path,"BlackWhite.ini");assert(configure(path));assert(count==648&&cfg.Effects.ConeDensity==1);
     assert(settings.hidden&&settings.unlimited&&settings.interval==100);
     assert(is(cfg.Reticle.Style,"shield")&&cfg.Overheat.LaserMaxMs==5000&&cfg.Overheat.LaserCooldownMs==4000);
     press(121);assert(enabled&&invincible);
+    held[117]=true;step();step();assert(!shield&&!invincible);
+    held[117]=false;step();press(117);assert(shield&&invincible);
+    press(121);assert(!invincible);
+    invincible=1;press(121);press(117);assert(!invincible);
+    press(121);assert(invincible);invincible=0;press(121);
+    puts("PASS F6 edge toggle and restoration of external invincibility");
     cfg.Overheat.Enabled=false;
     for(int mode=0;mode<5;mode++){
         press(97+mode);
@@ -438,7 +445,7 @@ int main(){
     assert(vision.active);step(10);assert(!vision.active);
     step(3999);assert(!vision.active);step(1);assert(vision.active);
     held['R']=false;step();
-    puts("PASS 644 options, heat carryover, 5 s limit, 4 s cooldown");
+    puts("PASS 648 options, heat carryover, 5 s limit, 4 s cooldown");
     held[32]=true;step();assert(is(lastAnim,"charge"));held[32]=false;step(249);
     assert(!flight.air&&is(lastAnim,"launch"));step(700);
     #include "flight.inc"

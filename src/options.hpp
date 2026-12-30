@@ -29,6 +29,7 @@ struct KeysOptions {
     int Piledrive;
     int SolarFlare;
     int CombatMode;
+    int ToggleShield;
     int SoftLand;
     void load(const char* s){
         read(s,"Toggle",Toggle);
@@ -60,6 +61,7 @@ struct KeysOptions {
         read(s,"Piledrive",Piledrive);
         read(s,"SolarFlare",SolarFlare);
         read(s,"CombatMode",CombatMode);
+        optional(s,"ToggleShield",ToggleShield,117);
         optional(s,"SoftLand",SoftLand,88);
     }
 };
@@ -909,15 +911,21 @@ struct CameraOptions {
     float PitchDeadZone;
     float MaxPitch;
     float PitchResponse;
-    float BoostDistance;
-    float BoostFov;
+    bool FlightFraming;
+    float BoostRange;
+    float SuperBoostRange;
+    float BoostView;
+    float SuperBoostView;
     float BoostBlur;
     void load(const char* s){
         optional(s,"PitchDeadZone",PitchDeadZone,4.0f);
         optional(s,"MaxPitch",MaxPitch,89.9f);
         optional(s,"PitchResponse",PitchResponse,10.0f);
-        optional(s,"BoostDistance",BoostDistance,1.8f);
-        optional(s,"BoostFov",BoostFov,10.0f);
+        optional(s,"FlightFraming",FlightFraming,true);
+        optional(s,"BoostRange",BoostRange,6.5f);
+        optional(s,"SuperBoostRange",SuperBoostRange,7.3f);
+        optional(s,"BoostView",BoostView,57.0f);
+        optional(s,"SuperBoostView",SuperBoostView,59.0f);
         optional(s,"BoostBlur",BoostBlur,0.28f);
     }
 };
@@ -1110,7 +1118,7 @@ struct Profile {
     }
 };
 enum Action {
-    Toggle, Fly, Descend, Land, Supersonic, HeatVision, FreezeBreath, LiftThrow, GroundPound, XRayVision, ThunderClap, TornadoSpin, SuperBreath, BulletTime, UppercutLaunch, Takedown, LockTarget, Laser1, Laser2, Laser3, Laser4, Laser5, LaserCycle, Telescope, SuperHearing, Piledrive, SolarFlare, CombatMode, SoftLand, Actions
+    Toggle, Fly, Descend, Land, Supersonic, HeatVision, FreezeBreath, LiftThrow, GroundPound, XRayVision, ThunderClap, TornadoSpin, SuperBreath, BulletTime, UppercutLaunch, Takedown, LockTarget, Laser1, Laser2, Laser3, Laser4, Laser5, LaserCycle, Telescope, SuperHearing, Piledrive, SolarFlare, CombatMode, ToggleShield, SoftLand, Actions
 };
 void bindings(Profile& p,int* key,int* pad){
     key[Toggle]=p.Keys.Toggle; pad[Toggle]=-1;
@@ -1141,5 +1149,6 @@ void bindings(Profile& p,int* key,int* pad){
     key[Piledrive]=p.Keys.Piledrive; pad[Piledrive]=p.Controller.Piledrive;
     key[SolarFlare]=p.Keys.SolarFlare; pad[SolarFlare]=p.Controller.SolarFlare;
     key[CombatMode]=p.Keys.CombatMode; pad[CombatMode]=p.Controller.CombatMode;
+    key[ToggleShield]=p.Keys.ToggleShield; pad[ToggleShield]=-1;
     key[SoftLand]=p.Keys.SoftLand; pad[SoftLand]=-1;
 }

@@ -75,7 +75,7 @@ void report(Text effect,int id,Text slot){
 }
 struct Chase {
     int id;
-    float blend;
+    float blend,fastBlend,lift;
     void close(){
         if(id){
             if(!senses.camera)call(RENDER_SCRIPT_CAMS,0,0,0,1,0,0);
@@ -83,27 +83,47 @@ struct Chase {
         }
         *this={};
     }
-    void update(bool active,float speed){
+    void update(bool active,bool super){
         auto& c=cfg.Camera;
-        float back=clamp(c.BoostDistance,0,4),extra=clamp(c.BoostFov,0,20);
-        float blur=clamp(c.BoostBlur,0,1);
-        if(!flight.air||flight.landed||senses.camera||input.down[Telescope]||
-           input.down[HeatVision]||input.key(2)||cfg.Reticle.FollowMouse||
-           (!back&&!extra&&!blur)||(frame.cam-frame.pos).length()<1){
+        if(!c.FlightFraming||!flight.air||flight.landed||senses.camera||
+           input.down[Telescope]||cfg.Reticle.FollowMouse||(frame.cam-frame.pos).length()<1){
             close();return;
         }
-        float target=active?clamp((speed-35)/435,0,1):0;
-        blend+=(target-blend)*filterGain(target>blend?5:3.5f);
-        if(blend<.005f){if(!target)close();return;}
+        // Blend between fixed profiles. GTA's high-speed pullback must not add
+        // another speed-dependent distance on top of the selected profile.
+        blend+=((active?1.f:0.f)-blend)*filterGain(8);
+        fastBlend+=((super?1.f:0.f)-fastBlend)*filterGain(8);
+        float range=clamp(c.BoostRange+(c.SuperBoostRange-c.BoostRange)*fastBlend,3,12);
+        float view=clamp(c.BoostView+(c.SuperBoostView-c.BoostView)*fastBlend,40,85);
+        float base=clamp(real(GET_GAMEPLAY_CAM_FOV),20,100);
+        float fov=base+(view-base)*blend;
+        V anchor=frame.pos-frame.dir*range+frame.right*.48f;
+        V camera=frame.cam+(anchor-frame.cam)*blend;
+        // Match the ground screenshot: eyes about 2% of screen height above
+        // centre. Filter animation bob and leave the actual aiming axis alone.
+        V eye=frame.eye-camera;
+        float depth=eye.dot(frame.dir);
+        float desired=0;
+        if(depth>0&&(frame.eye-frame.pos).length()<1.6f)
+            desired=clamp(eye.dot(frame.vertical)-.04f*depth*float(tan(fov*rad*.5f)),-.85f,.85f);
+        lift+=(desired-lift)*filterGain(10);
+        camera=camera+frame.vertical*lift;
+        V ray=camera-frame.pos;
+        Contact wall=trace(frame.pos,camera);
+        if(wall.hit){
+            float available=clamp((wall.point-frame.pos).dot(ray.normal())-.25f,0,ray.length());
+            if(available<1){close();return;}
+            camera=frame.pos+ray.normal()*available;
+        }
         bool start=!id;
         if(start)id=call(CREATE_CAM,"DEFAULT_SCRIPTED_CAMERA",1);
         if(!id)return;
-        V offset=frame.dir*(-back*blend);
-        if(back&&trace(frame.cam,frame.cam+offset-frame.dir*.2f).hit)offset={};
-        call(SET_CAM_COORD,id,frame.cam+offset);
+        // Combat and eye beams must trace from the same camera as the HUD.
+        frame.cam=camera;
+        call(SET_CAM_COORD,id,camera);
         call(SET_CAM_ROT,id,frame.rotation,2);
-        call(SET_CAM_FOV,id,clamp(real(GET_GAMEPLAY_CAM_FOV)+extra*blend,20,100));
-        call(0x6F0F77FBA9A8F2E6ULL,id,blur*blend);
+        call(SET_CAM_FOV,id,fov);
+        call(0x6F0F77FBA9A8F2E6ULL,id,clamp(c.BoostBlur,0,1)*blend*(.45f+.55f*fastBlend));
         if(start)call(RENDER_SCRIPT_CAMS,1,0,0,1,0,0);
     }
 };
