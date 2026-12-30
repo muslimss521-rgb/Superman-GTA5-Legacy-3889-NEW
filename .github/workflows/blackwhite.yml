@@ -67,3 +67,29 @@ jobs:
             anims/gtaxdev@flight.ycd
             anims/gtaxdev@flight_v4.ycd
           if-no-files-found: error
+
+  particles:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: dexyfex/CodeWalker
+          ref: 485d56bec00262ed7fa472261cce7bbc6202b96e
+          path: cw
+          persist-credentials: false
+      - name: Build Legacy particle compiler
+        run: dotnet build cw/CodeWalker.Core/CodeWalker.Core.csproj -c Release -o compiler -p:CopyLocalLockFileAssemblies=true
+      - name: Generate vapor maps and flight rules
+        run: python particles/generate.py
+      - name: Compile and read back embedded textures and rules
+        shell: pwsh
+        run: ./particles/compile.ps1 -Xml dist/ptfx/blackwhite_fx.ypt.xml -CodeWalker compiler/CodeWalker.Core.dll
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BlackWhite-Particles-OpenIV
+          path: dist/ptfx/blackwhite_fx.ypt
+          if-no-files-found: error
