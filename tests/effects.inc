@@ -13,16 +13,22 @@
     input.x=1;Fx::tick();assert(!Fx::fx.bend);input.x=0;
     frame.actual={30,30,0};Fx::tick();assert(!Fx::fx.bend&&lines==base);
     input.y=0;flight.current=State::Boost;frame.actual={0,42,0};Fx::tick();assert(Fx::fx.bend>0);
-    flight.current=State::Boost;Fx::tick();assert(Fx::fx.wind==1&&Fx::fx.trails[0].count);
-    int ratesFx[]={30,60,120};
+    flight.current=State::Boost;Fx::tick();assert(Fx::fx.wind==1&&Fx::fx.feet[0].id==13&&Fx::fx.feet[1].id==14);
+    Fx::reset();assets=false;base=lines;
+    for(int i=0;i<6;i++){now+=1001;Fx::tick();}
+    assert(lines>base&&!Fx::fx.feet[0].id&&!Fx::fx.feet[1].id&&Fx::fx.requests==5);
+    assets=true;now+=1001;Fx::tick();assert(Fx::fx.feet[0].id&&Fx::fx.feet[1].id);
+    Fx::reset();assert(footStarts==footStops);
+    puts("PASS missing vapor fallback, delayed loading and sole emitter cleanup");
+    int ratesFx[]={30,60,90,120,144};
     for(int fps:ratesFx){
         Fx::reset();dt=1.f/fps;
         auto update=[&](){now+=Time(1000/fps);Fx::tick();};
         flight.current=State::SuperBoost;frame.actual=up*342;update();assert(!Fx::fx.fronts);
-        int burns=starts[1],tints=whiteTint,ends=stops[1];
+        int rings=starts[1],feet=footStarts,ends=stops[1];
         frame.actual=up*343;
         triangles=peakOpacity=0;update();
-        assert(triangles>=384&&Fx::fx.wind==2&&peakOpacity==166);
+        assert(!triangles&&Fx::fx.wind==2&&Fx::fx.ring.id==11);
         Time emitted=Fx::fx.sonic.start;
         for(int i=0;i<fps/6;i++){
             frame.pos=frame.pos+frame.actual*dt;update();
@@ -36,9 +42,9 @@
         }
         for(int i=0;i<fps*3;i++)update();
         assert(Fx::fx.fronts==1&&Fx::fx.sonic.start==emitted&&!Fx::fx.sonic.live());
-        assert(starts[1]==burns+1&&whiteTint==tints+1&&stops[1]==ends+1);
+        assert(starts[1]==rings+1&&footStarts==feet&&stops[1]==ends+1);
         frame.pos={};Fx::fx.lastPos={};
-        flight.current=State::BoostExit;update();assert(Fx::fx.brake.live());
+        flight.current=State::BoostExit;update();assert(Fx::fx.brake.live()&&footStarts==footStops);
         flight.current=State::Brake;update();flight.current=State::AirStop;
         for(int i=0;i<fps;i++)update();
         assert(flight.air&&Fx::fx.stops==1&&!Fx::fx.brake.live());
@@ -62,9 +68,12 @@
     altitude=12;waterLevel=-8;now+=16;Fx::tick();assert(!Fx::fx.foamCount);
     fxWater=false;input.y=0;frame.pos={};
     puts("PASS water wake on W, speed scaling, bridge and altitude cutoff");
-    Fx::reset();Fx::superboost(true,up,400);
-    assert(Fx::fx.burner.id);Fx::superboost(false,up,100);
-    assert(!Fx::fx.burner.id&&starts[1]==stops[1]);
+    Fx::reset();triangles=peakOpacity=0;
+    Fx::superboost(true,up,400);
+    assert(!Fx::fx.ring.id&&triangles==320&&peakOpacity<=71);
+    Fx::reset();Fx::loadVapor();Fx::superboost(true,up,400);
+    assert(Fx::fx.ring.id);Fx::superboost(false,up,100);
+    assert(!Fx::fx.ring.id&&starts[1]==stops[1]);
     Fx::superboost(true,up,400);Fx::reset();assert(starts[1]==stops[1]);
     flight={};altitude=1;frame.actual={};Fx::reset();
     auto floor=Fx::below(frame.pos,3);

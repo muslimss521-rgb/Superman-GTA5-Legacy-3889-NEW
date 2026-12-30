@@ -52,11 +52,20 @@ def rule(name, ring):
     size = 256 if ring else 128
     tex = name+'_map'
     mips = texture(tex, size, ring)
-    return ET.fromstring(build_xml(name, tex, (.90,.96,1.0),
+    xml = ET.fromstring(build_xml(name, tex, (.90,.96,1.0),
         lifetime=.048 if ring else .085, size=1 if ring else .34,
         rate=55 if ring else 185, speed=0 if ring else .24,
         radius=.001 if ring else .042, rise=0, alpha=.48 if ring else .32,
         spin=0 if ring else 32, tex_w=size, tex_h=size, tex_mips=mips))
+
+    if ring:
+        # The ASI drives expansion. Random sprite growth creates multiple ghost rings.
+        for node in xml.iter():
+            if node.findtext('Name') in ('ptxu_Size:m_whdMinKFP','ptxu_Size:m_whdMaxKFP'):
+                for frame in node.findall('Keyframes/Item'):
+                    for axis in ['RedChannelColour','GreenChannelColour']:
+                        frame.find(axis).set('value', '1')
+    return xml
 
 
 root = rule('bw_condensation', False)

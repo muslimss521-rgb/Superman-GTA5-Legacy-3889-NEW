@@ -97,8 +97,8 @@ struct Path {
 struct Segment {V a,b;};
 struct WakePoint {V pos,side;float power;Time time;};
 struct Runtime {
-    Loop burner;
-    bool attemptedBurner;
+    Loop feet[2],ring; Timer retry[2];
+    bool loaded,attemptedRing; int requests;
     Timer preload;
     WakePoint foam[28];
     int foamCount;
@@ -113,7 +113,7 @@ struct Runtime {
     float gain,compression,azimuth,speed,bend,tail;
     V axis,side,lastPos;
     Time sample;
-    Path trails[4],outside;
+    Path outside;
     bool sampled,wasSuper,wasPowered,braking;
     unsigned fronts,stops,landings[4];
 } fx;
@@ -149,6 +149,7 @@ void reset(){
     if(flight.air&&cfg.Sound.Enabled&&fx.volume){
         mciSendStringA("setaudio bw1 volume to 0",nullptr,0,nullptr);
     }
-    fx.burner.stop();fx={};events={};
+    for(auto& foot:fx.feet)foot.stop();
+    fx.ring.stop();fx={};events={};
 }
 }

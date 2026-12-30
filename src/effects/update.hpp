@@ -26,12 +26,12 @@ void tick(){
     if(jump||events.launch||!air){
         fx.axis={};fx.side={};fx.bend=fx.speed=fx.compression=0;
         fx.outside={};fx.brake={};fx.wasPowered=false;
-        for(auto& path:fx.trails)path={};
+        stopFeet();
         if(jump){fx.sonic={};fx.pass.set(100);}
     }
     fx.budget.begin();
     if(fx.preload.every(1000)){
-        if(e.SuperBoost&&!call(HAS_NAMED_PTFX_ASSET_LOADED,pyro))call(REQUEST_NAMED_PTFX_ASSET,pyro);
+        if(e.Boost||e.SuperBoost)loadVapor();
         if((e.HardLanding||e.SoftLanding)&&!call(HAS_NAMED_PTFX_ASSET_LOADED,burial))call(REQUEST_NAMED_PTFX_ASSET,burial);
     }
     touchdown();drawCloud();
@@ -50,7 +50,7 @@ void tick(){
     }
     fx.compression+=((fast?1.f:0.f)-fx.compression)*filterGain(17);
     if(e.Brake)brake(air&&!plainForward&&(moving||stopping),fast,stopping,speed);
-    else if(!fast)for(auto& path:fx.trails)path={};
+    if(!fast||!e.Boost||speed<=1)stopFeet();
     if(moving&&!plainForward&&speed>1){
         V side=lateral(axis);
         if(e.Flight&&!fast)flow(axis,side,speed);

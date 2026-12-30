@@ -1,10 +1,10 @@
 #pragma once
 namespace BW::Fx {
-constexpr Word loopAt=0xE184F4F0DC5910E7ULL,loopOn=0x1AE42C1660FD6517ULL,
-    loopOffsets=0xF7DDEBEC43483C43ULL,loopColour=0x7F8F65877F88783BULL,
+constexpr Word loopAt=0xE184F4F0DC5910E7ULL,loopBone=0xC6EB449E33977F0BULL,
+    loopOffsets=0xF7DDEBEC43483C43ULL,loopScale=0xB44250AAA456492DULL,
     loopStop=0x8F75998877616996ULL,loopAlive=0x74AFEF0D2E1E409BULL,
     loopAlpha=0x726845132380142EULL;
-constexpr Text pyro="veh_sm_pyro",burial="scr_reburials";
+constexpr Text vapor="blackwhite_fx",burial="scr_reburials";
 struct Loop {
     int id;
     void stop(){

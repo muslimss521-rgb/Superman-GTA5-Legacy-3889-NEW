@@ -28,7 +28,7 @@ V commandedVelocity;float runHeading,simLimit=150,fixedCap;bool applySimLimit;
 float altitude=15,carBody=1000,carEngine=1000;
 int heatSparks,heatFlames,hitMarkers;
 int particles,triangles,peakOpacity;
-int starts[3],stops[3],whiteTint,soilHits,offsetCalls;
+int starts[3],stops[3],footStarts,footStops,soilHits,offsetCalls;
 char selectedAsset[90];
 bool fxWater,fxGrass,assets=true,particleOK=true;
 int surfaceStatus=2,supportObject=0;unsigned surfaceMaterial=1001;
@@ -83,19 +83,25 @@ Word* finish(){
         response[0]=surfaceStatus;break;
     case SELECT_PARTICLE:save(selectedAsset,Text(args[0]));break;
     case Fx::loopAt:{
+        if(is(selectedAsset,Fx::vapor)){
+            assert(argc==12&&is(Text(args[0]),"bw_pressure"));
+            ++starts[1];response[0]=11;break;
+        }
         int mode=vision.index;assert((mode==0||mode==2)&&argc==12);
         assert(is(selectedAsset,"core")&&is(Text(args[0]),mode?"proj_flare_fuse":"proj_flare_trail"));
         ++starts[mode];response[0]=10+mode;break;
     }
     case Fx::loopOffsets:assert(argc==7);++offsetCalls;break;
-    case Fx::loopOn:
-        assert(argc==12&&is(selectedAsset,"veh_sm_pyro")&&is(Text(args[0]),"veh_exhaust_afterburner_molotok"));
-        ++starts[1];response[0]=11;break;
-    case Fx::loopColour:
-        assert(args[0]==11&&value(args[1])==1&&value(args[2])==1&&value(args[3])==1);
-        ++whiteTint;break;
+    case GET_PED_BONE_INDEX:response[0]=args[1];break;
+    case Fx::loopBone:
+        assert(argc==13&&is(selectedAsset,Fx::vapor)&&is(Text(args[0]),"bw_condensation"));
+        assert(args[8]==14201||args[8]==52301);
+        ++footStarts;response[0]=args[8]==14201?13:14;break;
+    case Fx::loopScale:assert(argc==2&&value(args[1])>0);break;
+    case Fx::loopStop:
+        if(args[0]==13||args[0]==14){++footStops;break;}
+        assert(args[0]>=10&&args[0]<=12);++stops[args[0]-10];break;
     case Fx::loopAlive:response[0]=1;break;
-    case Fx::loopStop:assert(args[0]>=10&&args[0]<=12);++stops[args[0]-10];break;
     case Fx::waveHeight:
     case Fx::waterHeight:
         if(fxWater){*reinterpret_cast<float*>(args[3])=waterLevel;response[0]=1;}

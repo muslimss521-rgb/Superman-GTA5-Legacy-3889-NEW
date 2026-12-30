@@ -84,7 +84,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
             sprintf(detail,"%s command=%.1f measured=%.1f km/h",title(mode),speed*3.6f,frame.speedKmh);
             logLine("Flight speed",detail);
             if(speed>155&&frame.speedKmh<speed*3.f)
-                logLine("BW35 speed below command", "Check steady flight, collisions and other speed limits");
+                logLine("BW36 speed below command", "Check steady flight, collisions and other speed limits");
             reported=true;
         }
     }
@@ -107,7 +107,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
     void sonic(bool active){
         if(fast==active)return;
         fast=active;
-        post(cfg.Flight.SupersonicPostFx,fast);
+        if(!is(cfg.Flight.SupersonicPostFx,"RaceTurbo"))post(cfg.Flight.SupersonicPostFx,fast);
         if(fast&&cfg.Flight.SonicBoom)sound("sonic_boom");
         if(fast&&cfg.Flight.SonicCameraShake)shake(.6f);
     }
