@@ -97,7 +97,9 @@ struct Path {
 struct Segment {V a,b;};
 struct WakePoint {V pos,side;float power;Time time;};
 struct Runtime {
-    Loop feet[2],ring; Timer retry[2];
+    Loop feet[2],ring,echo; Timer retry[2];
+    Path soles[2];
+    bool attemptedEcho;
     bool loaded,attemptedRing; int requests;
     Timer preload;
     WakePoint foam[28];
@@ -150,6 +152,6 @@ void reset(){
         mciSendStringA("setaudio bw1 volume to 0",nullptr,0,nullptr);
     }
     for(auto& foot:fx.feet)foot.stop();
-    fx.ring.stop();fx={};events={};
+    fx.ring.stop();fx.echo.stop();fx={};events={};
 }
 }

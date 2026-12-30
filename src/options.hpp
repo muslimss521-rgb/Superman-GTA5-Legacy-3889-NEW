@@ -951,6 +951,8 @@ struct EffectsOptions {
     float SoftDustScale;
     float HardDustScale;
     int SuperBoostConeMs;
+    int SecondRingDelayMs;
+    float TrailDensity;
     float BoostTrailMax;
     float SuperBoostTrailMax;
     int BrakeFadeMs;
@@ -980,7 +982,9 @@ struct EffectsOptions {
         optional(s,"LandingDustTailMs",LandingDustTailMs,1100);
         optional(s,"SoftDustScale",SoftDustScale,0.28f);
         optional(s,"HardDustScale",HardDustScale,1.5f);
-        optional(s,"SuperBoostConeMs",SuperBoostConeMs,320);
+        optional(s,"SuperBoostConeMs",SuperBoostConeMs,650);
+        optional(s,"SecondRingDelayMs",SecondRingDelayMs,80);
+        optional(s,"TrailDensity",TrailDensity,1.0f);
         optional(s,"BoostTrailMax",BoostTrailMax,5.0f);
         optional(s,"SuperBoostTrailMax",SuperBoostTrailMax,10.0f);
         optional(s,"BrakeFadeMs",BrakeFadeMs,220);

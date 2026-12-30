@@ -1,5 +1,7 @@
 {
-    Fx::reset();flight={};frame.pos={};frame.actual={};frame.right={1,0,0};altitude=1;
+    Fx::reset();flight={};frame.pos={};
+    V oldCam=frame.cam,oldDir=frame.dir;
+    frame.cam={0,-7,1};frame.dir={0,1,0};frame.actual={};frame.right={1,0,0};altitude=1;
     int before=particles,shots=bullets,expl=explosions,anim=plays;
     Fx::events.launch=true;Fx::tick();Fx::tick();
     assert(particles==before+1&&Fx::fx.launch.pulse.live());
@@ -9,14 +11,21 @@
     assert(Fx::fx.ripple.live()&&is(lastParticle,"water_splash_ped_wade"));
     fxWater=false;now+=500;Fx::tick();Fx::tick();assert(is(lastParticle,"ent_dst_dust"));
     frame.actual={0,42,0};flight.current=State::FlightNormal;altitude=20;
-    int base=lines;input.y=1;Fx::tick();assert(lines==base);
+    int base=lines;input.y=1;Fx::tick();assert(lines==base&&!Fx::fx.soles[0].count&&!Fx::fx.soles[1].count);
     input.x=1;Fx::tick();assert(!Fx::fx.bend);input.x=0;
     frame.actual={30,30,0};Fx::tick();assert(!Fx::fx.bend&&lines==base);
     input.y=0;flight.current=State::Boost;frame.actual={0,42,0};Fx::tick();assert(Fx::fx.bend>0);
     flight.current=State::Boost;Fx::tick();assert(Fx::fx.wind==1&&Fx::fx.feet[0].id==13&&Fx::fx.feet[1].id==14);
-    Fx::reset();assets=false;base=lines;
+    assert(Fx::fx.soles[0].p[0].x<0&&Fx::fx.soles[1].p[0].x>0);
+    Fx::Path path{};
+    path.add({0,0,0});path.add({0,4,0});path.add({3,4,0});
+    assert((Fx::behind(path,{1,0,0},5)-V{0,2,0}).length()<.001f);
+    triangles=0;Fx::plume(path,{1,0,0},5,1,.26f);assert(triangles>0);
+    frame.cam={0,6,0};triangles=0;Fx::plume(path,{1,0,0},5,1,.26f);assert(!triangles);
+    frame.cam={0,-7,1};
+    Fx::reset();assets=false;triangles=0;
     for(int i=0;i<6;i++){now+=1001;Fx::tick();}
-    assert(lines>base&&!Fx::fx.feet[0].id&&!Fx::fx.feet[1].id&&Fx::fx.requests==5);
+    assert(triangles>0&&!Fx::fx.feet[0].id&&!Fx::fx.feet[1].id&&Fx::fx.requests==5);
     assets=true;now+=1001;Fx::tick();assert(Fx::fx.feet[0].id&&Fx::fx.feet[1].id);
     Fx::reset();assert(footStarts==footStops);
     puts("PASS missing vapor fallback, delayed loading and sole emitter cleanup");
@@ -28,21 +37,17 @@
         int rings=starts[1],feet=footStarts,ends=stops[1];
         frame.actual=up*343;
         triangles=peakOpacity=0;update();
-        assert(!triangles&&Fx::fx.wind==2&&Fx::fx.ring.id==11);
+        assert(triangles>0&&!Fx::fx.echo.id&&Fx::fx.wind==2&&Fx::fx.ring.id==11);
         Time emitted=Fx::fx.sonic.start;
         for(int i=0;i<fps/6;i++){
             frame.pos=frame.pos+frame.actual*dt;update();
             assert((Fx::fx.sonic.origin-frame.pos).length()<1);
         }
-        V detached=Fx::fx.sonic.origin;
-        while(now-emitted<260){
-            frame.pos=frame.pos+frame.actual*dt;update();
-            if(now-emitted<180)detached=Fx::fx.sonic.origin;
-            else assert((Fx::fx.sonic.origin-detached).length()<.001f);
-        }
+        assert(Fx::fx.echo.id&&now-emitted>=80);
+        assert(Fx::fx.soles[0].count&&Fx::fx.soles[1].count);
         for(int i=0;i<fps*3;i++)update();
         assert(Fx::fx.fronts==1&&Fx::fx.sonic.start==emitted&&!Fx::fx.sonic.live());
-        assert(starts[1]==rings+1&&footStarts==feet&&stops[1]==ends+1);
+        assert(starts[1]==rings+2&&footStarts==feet&&stops[1]==ends+2);
         frame.pos={};Fx::fx.lastPos={};
         flight.current=State::BoostExit;update();assert(Fx::fx.brake.live()&&footStarts==footStops);
         flight.current=State::Brake;update();flight.current=State::AirStop;
@@ -70,8 +75,12 @@
     puts("PASS water wake on W, speed scaling, bridge and altitude cutoff");
     Fx::reset();triangles=peakOpacity=0;
     Fx::superboost(true,up,400);
-    assert(!Fx::fx.ring.id&&triangles==320&&peakOpacity<=71);
+    assert(!Fx::fx.ring.id&&triangles==160&&peakOpacity<=114);
+    now+=80;triangles=0;Fx::superboost(true,up,400);assert(triangles==320);
+    frame.cam=oldCam;frame.dir=oldDir;
     Fx::reset();Fx::loadVapor();Fx::superboost(true,up,400);
+    now+=79;Fx::superboost(true,up,400);assert(!Fx::fx.echo.id);
+    ++now;Fx::superboost(true,up,400);assert(Fx::fx.echo.id);
     assert(Fx::fx.ring.id);Fx::superboost(false,up,100);
     assert(!Fx::fx.ring.id&&starts[1]==stops[1]);
     Fx::superboost(true,up,400);Fx::reset();assert(starts[1]==stops[1]);

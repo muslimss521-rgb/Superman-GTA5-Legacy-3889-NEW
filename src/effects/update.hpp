@@ -50,12 +50,13 @@ void tick(){
     }
     fx.compression+=((fast?1.f:0.f)-fx.compression)*filterGain(17);
     if(e.Brake)brake(air&&!plainForward&&(moving||stopping),fast,stopping,speed);
-    if(!fast||!e.Boost||speed<=1)stopFeet();
+    bool trails=sonic?e.SuperBoost:e.Boost;
+    if(!fast||!trails||speed<=1)stopFeet();
     if(moving&&!plainForward&&speed>1){
         V side=lateral(axis);
         if(e.Flight&&!fast)flow(axis,side,speed);
         if(e.Turns)turns(axis,side,speed);
-        if(fast&&e.Boost)boost(axis,speed,sonic);
+        if(fast&&trails)boost(axis,speed,sonic);
         fx.side=side;
     }else{fx.bend=0;fx.outside={};}
     superboost(e.SuperBoost&&sonic,axis,speed);

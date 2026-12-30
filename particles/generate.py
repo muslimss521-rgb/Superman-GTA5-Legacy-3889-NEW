@@ -15,11 +15,11 @@ def opacity(x, y, ring):
     f = sin(31*x + 4*w) * sin(39*y + 2*cos(23*x))
     if ring:
         d = r - .745 - .009*w - .006*sin(11*a) - .003*f
-        density = .61*exp(-(d/.017)**2) + .36*exp(-((d+.022)/.064)**2)
+        density = .61*exp(-(d/.026)**2) + .36*exp(-((d+.022)/.064)**2)
         density *= .84 + .1*sin(19*a + 3*w) + .06*f
     else:
         d = max(0, r + .09*w + .045*f)
-        density = exp(-4*d*d) * (.79 + .18*w + .12*f)
+        density = exp(-3*d*d) * (.79 + .18*w + .12*f)
     return round(255 * min(1, density * max(0, min(1, (1-r)*7))))
 
 
@@ -53,9 +53,9 @@ def rule(name, ring):
     tex = name+'_map'
     mips = texture(tex, size, ring)
     xml = ET.fromstring(build_xml(name, tex, (.90,.96,1.0),
-        lifetime=.048 if ring else .085, size=1 if ring else .34,
-        rate=55 if ring else 185, speed=0 if ring else .24,
-        radius=.001 if ring else .042, rise=0, alpha=.48 if ring else .32,
+        lifetime=.048 if ring else .35, size=1 if ring else .65,
+        rate=55 if ring else 350, speed=0 if ring else .24,
+        radius=.001 if ring else .042, rise=0, alpha=.70 if ring else .75,
         spin=0 if ring else 32, tex_w=size, tex_h=size, tex_mips=mips))
 
     if ring:

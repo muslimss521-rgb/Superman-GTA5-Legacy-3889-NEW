@@ -174,7 +174,10 @@ Word* finish(){
     case SET_PED_TO_RAGDOLL:++ragdolls;break;
     case SET_VEHICLE_DAMAGE:
         dent={value(args[1]),value(args[2]),value(args[3])};dentPower=value(args[4]);++carDents;break;
-    case GET_PED_BONE_COORDS:if(args[0]!=1)fp(5,1);break;
+    case GET_PED_BONE_COORDS:
+        if(args[1]==14201||args[1]==52301)fp(args[1]==14201?-.16f:.16f);
+        if(args[0]!=1)fp(5,1);
+        break;
     case SET_PLAYER_INVINCIBLE:invincible=int(args[1]);break;
     case SET_ENTITY_HEADING:if(args[0]==Word(player))runHeading=value(args[1]);break;
     case SET_ENTITY_MAX_SPEED:
@@ -298,7 +301,7 @@ int main(){
     assert(configure("BlackWhite-Reference.ini")&&!settings.hidden);
     assert(cfg.Speedometer.Enabled&&cfg.Effects.Hover&&cfg.Effects.CrackMs==4500);
     assert(!configure("README.md")&&!settings.hidden);
-    save(path,"BlackWhite.ini");assert(configure(path));assert(count==632);
+    save(path,"BlackWhite.ini");assert(configure(path));assert(count==634);
     assert(settings.hidden&&settings.unlimited&&settings.interval==100);
     assert(is(cfg.Reticle.Style,"shield")&&cfg.Overheat.LaserMaxMs==5000&&cfg.Overheat.LaserCooldownMs==4000);
     press(121);assert(enabled&&invincible);
@@ -412,7 +415,7 @@ int main(){
     assert(vision.active);step(10);assert(!vision.active);
     step(3999);assert(!vision.active);step(1);assert(vision.active);
     held['R']=false;step();
-    puts("PASS 632 options, heat carryover, 5 s limit, 4 s cooldown");
+    puts("PASS 634 options, heat carryover, 5 s limit, 4 s cooldown");
     held[32]=true;step();assert(is(lastAnim,"charge"));held[32]=false;step(249);
     assert(!flight.air&&is(lastAnim,"launch"));step(700);
     #include "flight.inc"
