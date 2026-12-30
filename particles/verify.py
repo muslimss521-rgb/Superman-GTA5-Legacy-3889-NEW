@@ -29,7 +29,7 @@ rules = ptr(0x48)
 entries = ptr(rules + 0x30)
 count = unpack_from('<H', data, rules + 0x38)[0]
 names = {name(ptr(entries + i*8) + 0x20) for i in range(count)}
-required = {'air_trail', 'sonic_boom', 'air_distortion', 'water_turbulance', 'ground_break'}
+required = {'air_trail', 'sonic_boom', 'air_distortion', 'air_distortion_slower', 'water_turbulance', 'ground_break'}
 if required - names:
     raise ValueError(f'Missing BlackWhite effects: {sorted(required - names)}')
 print(asset.name, count, 'effects', hashlib.sha256(raw).hexdigest())

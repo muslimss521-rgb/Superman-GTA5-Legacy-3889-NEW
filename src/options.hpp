@@ -851,12 +851,18 @@ struct AnimationRecoveryOptions {
 };
 struct HoverOptions {
     float Speed;
+    float BackwardMps;
+    float SideMps;
+    float UpMps;
     float HeightGain;
     float MaxCorrection;
     float StopEpsilon;
     int ForwardHoldMs;
     void load(const char* s){
-        optional(s,"Speed",Speed,20.0f);
+        optional(s,"Speed",Speed,53.333333f);
+        optional(s,"BackwardMps",BackwardMps,50.0f);
+        optional(s,"SideMps",SideMps,100.0f);
+        optional(s,"UpMps",UpMps,200.0f);
         optional(s,"HeightGain",HeightGain,3.5f);
         optional(s,"MaxCorrection",MaxCorrection,3.0f);
         optional(s,"StopEpsilon",StopEpsilon,0.045f);
@@ -896,11 +902,15 @@ struct BoostOptions {
     }
 };
 struct SuperBoostOptions {
+    float StepKmh;
+    int StepIntervalMs;
     float SpeedKmh;
     float SpeedScale;
     int HoldMs;
     float Acceleration;
     void load(const char* s){
+        optional(s,"StepKmh",StepKmh,540.0f);
+        optional(s,"StepIntervalMs",StepIntervalMs,450);
         optional(s,"SpeedKmh",SpeedKmh,0.f);
         optional(s,"SpeedScale",SpeedScale,1.5f);
         optional(s,"HoldMs",HoldMs,850);
@@ -912,6 +922,14 @@ struct CameraOptions {
     float MaxPitch;
     float PitchResponse;
     bool FlightFraming;
+    float HoverRange;
+    float ForwardRange;
+    float HoverView;
+    float ForwardView;
+    float BoostSeconds;
+    float SuperSeconds;
+    float ReturnSeconds;
+    float Vibration;
     float BoostRange;
     float SuperBoostRange;
     float BoostView;
@@ -922,10 +940,18 @@ struct CameraOptions {
         optional(s,"MaxPitch",MaxPitch,89.9f);
         optional(s,"PitchResponse",PitchResponse,10.0f);
         optional(s,"FlightFraming",FlightFraming,true);
-        optional(s,"BoostRange",BoostRange,6.5f);
-        optional(s,"SuperBoostRange",SuperBoostRange,7.3f);
-        optional(s,"BoostView",BoostView,57.0f);
-        optional(s,"SuperBoostView",SuperBoostView,59.0f);
+        optional(s,"HoverRange",HoverRange,3.8f);
+        optional(s,"ForwardRange",ForwardRange,4.3f);
+        optional(s,"HoverView",HoverView,50.0f);
+        optional(s,"ForwardView",ForwardView,52.0f);
+        optional(s,"BoostSeconds",BoostSeconds,0.45f);
+        optional(s,"SuperSeconds",SuperSeconds,0.80f);
+        optional(s,"ReturnSeconds",ReturnSeconds,0.55f);
+        optional(s,"Vibration",Vibration,0.006f);
+        optional(s,"BoostRange",BoostRange,5.8f);
+        optional(s,"SuperBoostRange",SuperBoostRange,6.5f);
+        optional(s,"BoostView",BoostView,55.0f);
+        optional(s,"SuperBoostView",SuperBoostView,57.0f);
         optional(s,"BoostBlur",BoostBlur,0.28f);
     }
 };
@@ -964,10 +990,16 @@ struct EffectsOptions {
     int LandingDustTailMs;
     float SoftDustScale;
     float HardDustScale;
-    float ConeDensity;
     int SuperBoostConeMs;
+    int DistortionDelayMs;
+    int RingDelayMs;
     int SecondRingDelayMs;
+    float SonicBoomFXAlpha;
+    float PulseBlur;
+    int FlashAlpha;
     float TrailDensity;
+    float BoostTrailAlpha;
+    int TrailFadeMs;
     float AirTrailSize;
     float AirTrailDynamicSizeMaxSpeed;
     float AirTrailDynamicSizeMultiplier;
@@ -1003,13 +1035,19 @@ struct EffectsOptions {
         optional(s,"LandingDustTailMs",LandingDustTailMs,1100);
         optional(s,"SoftDustScale",SoftDustScale,0.28f);
         optional(s,"HardDustScale",HardDustScale,1.5f);
-        optional(s,"ConeDensity",ConeDensity,1.0f);
-        optional(s,"SuperBoostConeMs",SuperBoostConeMs,420);
-        optional(s,"SecondRingDelayMs",SecondRingDelayMs,80);
-        optional(s,"TrailDensity",TrailDensity,0.85f);
+        optional(s,"SuperBoostConeMs",SuperBoostConeMs,350);
+        optional(s,"DistortionDelayMs",DistortionDelayMs,30);
+        optional(s,"RingDelayMs",RingDelayMs,90);
+        optional(s,"SecondRingDelayMs",SecondRingDelayMs,150);
+        optional(s,"SonicBoomFXAlpha",SonicBoomFXAlpha,0.5f);
+        optional(s,"PulseBlur",PulseBlur,0.85f);
+        optional(s,"FlashAlpha",FlashAlpha,36);
+        optional(s,"TrailDensity",TrailDensity,1.0f);
+        optional(s,"BoostTrailAlpha",BoostTrailAlpha,0.32f);
+        optional(s,"TrailFadeMs",TrailFadeMs,240);
         optional(s,"AirTrailSize",AirTrailSize,1.0f);
         optional(s,"AirTrailDynamicSizeMaxSpeed",AirTrailDynamicSizeMaxSpeed,500.0f);
-        optional(s,"AirTrailDynamicSizeMultiplier",AirTrailDynamicSizeMultiplier,3.2f);
+        optional(s,"AirTrailDynamicSizeMultiplier",AirTrailDynamicSizeMultiplier,6.0f);
         optional(s,"SonicBoomFXSize",SonicBoomFXSize,1.0f);
         optional(s,"AirDistortion",AirDistortion,true);
         optional(s,"WaterSprayScale",WaterSprayScale,1.0f);

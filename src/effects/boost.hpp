@@ -2,7 +2,7 @@
 namespace BW::Fx {
 float modeSpeed(bool super){
     float kmh=super?cfg.SuperBoost.SpeedKmh:cfg.Boost.SpeedKmh;
-    if(kmh>0)return clamp(kmh,1,3600)/3.6f;
+    if(kmh>0)return clamp(kmh,1,7200)/3.6f;
     return clamp((super?cfg.Flight.SupersonicSpeed*clamp(cfg.SuperBoost.SpeedScale,.1f,5):
                   cfg.Boost.Speed)*flight.speedScale(),1,2000);
 }
@@ -41,13 +41,23 @@ float trailScale(float speed){
     float multiplier=clamp(e.AirTrailDynamicSizeMultiplier,1,10);
     return clamp(e.AirTrailSize*(1+(multiplier-1)*t),.05f,10);
 }
+void fadeFeet(){
+    if(!fx.feet[0].id&&!fx.feet[1].id)return;
+    if(!fx.fading){fx.fadeStart=now;fx.fading=true;}
+    float t=float(now-fx.fadeStart)/clamp(cfg.Effects.TrailFadeMs,1,1000);
+    if(t>=1){stopFeet();return;}
+    for(auto& foot:fx.feet)if(foot.id)call(loopAlpha,foot.id,clamp(fx.lastAlpha*(1-t),0,1));
+}
 void boost(float speed,bool super){
+    fx.fading=false;
     constexpr int soles[]={14201,52301};
     float fraction=clamp(speed/modeSpeed(super),0,1);
     float size=super?cfg.Effects.SuperBoostTrailMax/14.f:cfg.Effects.BoostTrailMax/6.f;
     float density=clamp(cfg.Effects.TrailDensity,0,2);
     if(size<=0||!density){stopFeet();return;}
-    float strength=density*fx.compression*(.38f+.5f*fraction);
+    float strength=density*fx.compression*(super?clamp(speed/500.f,0,1):
+        clamp(cfg.Effects.BoostTrailAlpha,0,1)*clamp((fraction-.45f)/.55f,0,1));
+    fx.lastAlpha=strength;
     float scale=clamp((fx.custom?trailScale(speed):1.f)*size,.05f,10);
     for(int i=0;i<2;i++){
         auto& foot=fx.feet[i];

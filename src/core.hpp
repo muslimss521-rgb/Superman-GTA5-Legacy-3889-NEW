@@ -137,15 +137,16 @@ bool spark(Text asset,Text name,V point,float size){
     return call(START_PARTICLE_FX_NON_LOOPED_AT_COORD,name,point,0.f,0.f,0.f,size,0,0,0)!=0;
 }
 char command[1600];
-void audio(int channel,Text file=nullptr,float level=1){
-    if(!cfg.Sound.Enabled)return;
+bool audio(int channel,Text file=nullptr,float level=1){
+    if(!cfg.Sound.Enabled)return false;
     sprintf(command,"close bw%d",channel);mciSendStringA(command,nullptr,0,nullptr);
-    if(!file||strchr(cfg.Sound.Folder,'"'))return;
+    if(!file||strchr(cfg.Sound.Folder,'"'))return false;
     sprintf(command,"open \"%s%s\\%s.wav\" type waveaudio alias bw%d",directory,cfg.Sound.Folder,file,channel);
-    if(mciSendStringA(command,nullptr,0,nullptr))return;
+    if(mciSendStringA(command,nullptr,0,nullptr))return false;
     sprintf(command,"setaudio bw%d volume to %d",channel,int(clamp(level*cfg.Sound.MasterVolume,0,1)*1000));
     mciSendStringA(command,nullptr,0,nullptr);
-    sprintf(command,"play bw%d%s",channel,channel?" repeat":"");mciSendStringA(command,nullptr,0,nullptr);
+    sprintf(command,"play bw%d%s",channel,channel?" repeat":"");
+    return !mciSendStringA(command,nullptr,0,nullptr);
 }
 void sound(Text file){audio(0,file,cfg.Sound.EffectVolume);}
 struct Clip {char dict[128],name[128];int impact;};

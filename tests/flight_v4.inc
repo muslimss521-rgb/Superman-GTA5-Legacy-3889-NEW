@@ -81,11 +81,11 @@
             cameraPitch=angle;
             for(int i=0;i<fps*2;i++)step(ms);
             assert(is(lastAnim,"Levitate_Backward")&&plays==backPlays);
-            assert(commandedVelocity.y<0&&fabs(commandedVelocity.length()-30)<.1f);
+            assert(commandedVelocity.y<0&&fabs(commandedVelocity.length()-50)<.1f);
             if(angle==2.f)assert(flight.holding&&fabs(commandedVelocity.z)<.01f);
             else{
                 assert(!flight.holding&&commandedVelocity.z*angle<0);
-                assert(fabs(commandedVelocity.z+30*sine(angle*rad))<.1f);
+                assert(fabs(commandedVelocity.z+50*sine(angle*rad))<.1f);
                 assert(fabs(flight.rotation.pitch-clamp(.95f*angle,-78,78))<.1f);
             }
         }
@@ -104,7 +104,7 @@
     puts("PASS reverse pitch, level hold, strafe, Space override and stable V4 clip at 30-144 FPS");
     held['W']=true;check("Levitate_Forward");int wPlays=plays;
     for(int i=0;i<220;++i)step();
-    assert(plays==wPlays&&flight.current==S::FlightNormal&&fabs(commandedVelocity.y-45)<.1f);
+    assert(plays==wPlays&&flight.current==S::FlightNormal&&fabs(commandedVelocity.y-80)<.1f);
     float angles[]={-85.f,85.f,0.f};
     for(float angle:angles){
         cameraPitch=angle;
@@ -143,8 +143,8 @@
     for(int i=0;i<300;i++)step();
     held['X']=true;step();held['X']=false;step();
     assert(!flight.fast&&flight.current==S::Boost&&plays==boostPlays);
-    assert(fabs(commandedVelocity.length()*3.6f-800.f)<.1f);
-    assert(simLimit>800/3.6f&&fabs(frame.speedKmh-800)<.1f);
+    assert(fabs(commandedVelocity.length()*3.6f-1080.f)<.1f);
+    assert(simLimit>1080/3.6f&&fabs(frame.speedKmh-1080)<.1f);
     fixedCap=524/3.6f;step();step();assert(fabs(frame.speedKmh-524)<.1f);fixedCap=0;
     auto cappedTravel=[&](float kmh){
         fixedCap=524/3.6f;movingSim=true;
@@ -179,7 +179,7 @@
         assert(corrections==before&&plays==anim);
         movingSim=false;simPos={};step();
     };
-    cappedTravel(800);
+    cappedTravel(1080);
     turns("Flying_Turn_Back","Flying_Turn_Forward","Flying_Accelerate");
     held[160]=false;step(40);held[160]=true;check("Flying_Accelerate",70);
     held['W']=false;check("Flying_Backward",30);assert(!powered(flight.current));
@@ -202,13 +202,28 @@
     int beforeHit=plays;
     surfaceNormal=0;collided=true;
     for(int i=0;i<90;i++)step();
-    assert(flight.fast&&plays==beforeHit&&fabs(commandedVelocity.y*3.6f-1800)<.1f);
-    assert(simLimit>500&&fabs(frame.speedKmh-1800)<.1f);
+    assert(flight.fast&&plays==beforeHit&&fabs(commandedVelocity.y*3.6f-2700)<.1f);
+    assert(simLimit>500&&fabs(frame.speedKmh-2700)<.1f);
     surfaceNormal=1;collided=false;
     fixedCap=524/3.6f;step();step();
     assert(flight.fast&&fabs(frame.speedKmh-524)<.1f&&commandedVelocity.length()>499);
     fixedCap=0;
-    cappedTravel(1800);
+    cappedTravel(2700);
+    {
+        Time saved=flight.superStart;
+        flight.superStart=now;
+        assert(flight.superTarget()==1620);
+        flight.superStart=now-449;assert(flight.superTarget()==1620);
+        flight.superStart=now-450;assert(flight.superTarget()==2160);
+        flight.superStart=now-900;assert(flight.superTarget()==2700);
+        cfg.SuperBoost.SpeedKmh=8000;
+        flight.superStart=now-6000;assert(flight.superTarget()==7200);
+        for(int i=0;i<180;i++)step();
+        cappedTravel(7200);
+        cfg.SuperBoost.SpeedKmh=2700;flight.superStart=saved;
+        for(int i=0;i<180;i++)step();
+    }
+    puts("PASS timed speed steps and 7200 km/h ceiling");
     puts("PASS capped physics: measured boost and superboost travel, stable clips, obstacle and assist off");
     held['W']=false;held['S']=true;check("Flying_Backward_Super");
     cameraPitch=55;held[160]=false;

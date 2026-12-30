@@ -25,16 +25,19 @@
     puts("PASS missing vapor fallback, delayed loading and sole emitter cleanup");
     // A late dictionary replaces both legacy loops, without drawing synthetic beams.
     assert(is(Fx::pack,"blackwhitefx")&&is(Fx::vapor,"blackwhite_fx"));
-    assert(Fx::trailScale(0)==1&&fabs(Fx::trailScale(250)-2.1f)<.001f&&Fx::trailScale(600)==3.2f);
+    assert(Fx::trailScale(0)==1&&fabs(Fx::trailScale(250)-3.5f)<.001f&&Fx::trailScale(600)==6.f);
     Fx::tick();assert(Fx::fx.loaded&&!Fx::fx.custom);
     int priorStops=footStops;
     packReady=true;now+=1001;triangles=0;Fx::tick();
     assert(Fx::fx.custom&&packFeet==2&&footStops==priorStops+2&&!triangles);
     flight.current=State::SuperBoost;frame.actual={0,400,0};
-    triangles=0;now+=16;Fx::tick();assert(packStarts[0]==1&&!packStarts[1]&&!triangles);
-    triangles=0;now+=80;Fx::tick();assert(packStarts[1]==1&&!triangles);
+    triangles=0;now+=16;Fx::tick();assert(!packStarts[0]&&!packStarts[1]&&!triangles);
+    now+=30;Fx::tick();assert(packStarts[1]==1&&!packStarts[0]);
+    now+=60;Fx::tick();assert(packStarts[0]==1&&!packStarts[3]);
+    now+=60;Fx::tick();assert(packStarts[3]==1&&!triangles);
     for(int i=0;i<55;i++){now+=16;Fx::tick();}
-    assert(packStarts[0]==1&&packStops[0]==1&&packStops[1]==1&&packFeet==2);
+    for(int i:{0,1,3})assert(packStarts[i]==1&&packStops[i]==1);
+    assert(packFeet==2&&!mistStarts);
     fxWater=true;waterLevel=-1;altitude=10;
     now+=16;Fx::tick();now+=16;Fx::tick();assert(packStarts[2]==1);
     altitude=.6f;now+=16;Fx::tick();assert(packStops[2]==1);
@@ -60,43 +63,29 @@
         hitWorld=false;dt=.016f;
         frame.vertical=up;frame.eye={0,0,.8f};
         auto settle=[&](bool fast,bool super,float distance){
-            for(int i=0;i<100;i++){
+            Fx::fx.chase.measured=super?750:fast?300:0;
+            for(int i=0;i<270;i++){
                 frame.cam={-.4f,-distance,.4f};
                 Fx::fx.chase.update(fast,super);
             }
         };
         settle(false,false,4);
-        assert(Fx::fx.chase.id&&fabs(frame.cam.z-(.8f-.16f*float(tan(55*rad*.5f))))<.002f);
+        assert(Fx::fx.chase.id&&fabs(frame.cam.z-(.8f-.152f*float(tan(50*rad*.5f))))<.002f);
         settle(true,false,10);
-        assert(fabs(chaseFov-57)<.01f&&fabs(frame.cam.y+6.5f)<.01f&&chaseBlur>0);
+        assert(fabs(chaseFov-55)<.01f&&fabs(frame.cam.y+5.8f)<.01f&&chaseBlur>0);
         input.down[HeatVision]=true;settle(true,true,23);
-        assert(Fx::fx.chase.id&&fabs(chaseFov-59)<.01f&&fabs(frame.cam.y+7.3f)<.01f);
+        assert(Fx::fx.chase.id&&fabs(chaseFov-57)<.01f&&fabs(frame.cam.y+6.5f)<.01f);
         input.down[HeatVision]=false;
         input.down[Telescope]=true;Fx::fx.chase.update(false,false);assert(!Fx::fx.chase.id);
         input.down[Telescope]=false;hitWorld=true;frame=saved;
-        puts("PASS hover eye framing, fixed boost ranges, laser alignment and telescope handoff");
+        puts("PASS hover eye framing, speed-dependent ranges, laser alignment and telescope handoff");
     }
-    int emitters=mistStarts;
-    dt=.016f;
-    Fx::condensation(true,true,{0,1,0},200);
-    assert(mistStarts==emitters+4&&!triangles);
-    now+=900;triangles=0;
-    Fx::condensation(true,true,{0,1,0},490);
-    assert(mistStarts==emitters+4&&!triangles);
-    Fx::condensation(true,true,{1,0,0},490);
-    assert(Fx::fx.drift.y>0&&fabs(Fx::fx.coneRight.x)<.001f);
-    Fx::condensation(true,false,{},0);
-    assert(Fx::fx.release.live());
-    now+=180;triangles=0;Fx::condensation(true,false,{},0);
-    assert(!triangles&&Fx::fx.condensation<Fx::fx.release.size);
-    now+=181;triangles=0;Fx::condensation(true,false,{},0);
-    assert(mistStarts==mistStops&&!triangles&&!Fx::fx.condensation);
     Fx::superboost(true,up,350);
     Fx::superboost(true,up,340);Fx::superboost(true,up,350);
     assert(Fx::fx.fronts==1);
     Fx::superboost(true,up,310);Fx::superboost(true,up,350);
     assert(Fx::fx.fronts==2);
-    puts("PASS four steam emitters, camera handoff, turn drift, brake fade and Mach rearm");
+    puts("PASS no persistent steam, camera handoff and Mach rearm");
     int ratesFx[]={30,60,90,120,144};
     for(int fps:ratesFx){
         Fx::reset();dt=1.f/fps;
@@ -117,10 +106,10 @@
         assert(Fx::fx.fronts==1&&Fx::fx.sonic.start==emitted&&!Fx::fx.sonic.live());
         assert(starts[1]==rings+2&&footStarts==feet&&stops[1]==ends+2);
         frame.pos={};Fx::fx.lastPos={};
-        flight.current=State::BoostExit;update();assert(Fx::fx.brake.live()&&footStarts==footStops);
+        flight.current=State::BoostExit;update();assert(Fx::fx.brake.live()&&footStarts>footStops);
         flight.current=State::Brake;update();flight.current=State::AirStop;
         for(int i=0;i<fps;i++)update();
-        assert(flight.air&&Fx::fx.stops==1&&!Fx::fx.brake.live());
+        assert(footStarts==footStops&&flight.air&&Fx::fx.stops==1&&!Fx::fx.brake.live());
         flight.current=State::FlightNormal;frame.actual={0,50,0};input.y=1;
         altitude=1.5f;before=particles;update();assert(particles==before);
         input.y=0;flight.current=State::Boost;frame.actual={0,165,0};
@@ -145,10 +134,6 @@
     Fx::superboost(true,up,400);
     assert(!Fx::fx.ring.id&&!triangles);
     now+=80;Fx::superboost(true,up,400);assert(!triangles);
-    for(V axis:{up,V{0,1,0},V{.001f,0,-1}.normal()}){
-        V side=Fx::frontRight(axis,axis);
-        assert(fabs(side.dot(axis))<.001f&&side.length()>.99f);
-    }
     Fx::reset();Fx::loadVapor();Fx::superboost(true,up,400);
     assert(!triangles);frame.cam=oldCam;frame.dir=oldDir;
     now+=79;Fx::superboost(true,up,400);assert(!Fx::fx.echo.id);

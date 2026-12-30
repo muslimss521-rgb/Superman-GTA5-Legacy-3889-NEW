@@ -75,7 +75,7 @@ void report(Text effect,int id,Text slot){
 }
 struct Chase {
     int id;
-    float blend,fastBlend,lift;
+    float range,view,lift,measured,blur;
     void close(){
         if(id){
             if(!senses.camera)call(RENDER_SCRIPT_CAMS,0,0,0,1,0,0);
@@ -89,16 +89,25 @@ struct Chase {
            input.down[Telescope]||cfg.Reticle.FollowMouse||(frame.cam-frame.pos).length()<1){
             close();return;
         }
-        // Blend between fixed profiles. GTA's high-speed pullback must not add
-        // another speed-dependent distance on top of the selected profile.
-        blend+=((active?1.f:0.f)-blend)*filterGain(8);
-        fastBlend+=((super?1.f:0.f)-fastBlend)*filterGain(8);
-        float range=clamp(c.BoostRange+(c.SuperBoostRange-c.BoostRange)*fastBlend,3,12);
-        float view=clamp(c.BoostView+(c.SuperBoostView-c.BoostView)*fastBlend,40,85);
-        float base=clamp(real(GET_GAMEPLAY_CAM_FOV),20,100);
-        float fov=base+(view-base)*blend;
-        V anchor=frame.pos-frame.dir*range+frame.right*.48f;
-        V camera=frame.cam+(anchor-frame.cam)*blend;
+        // Previous FX sample includes the distance covered by SpeedAssist.
+        float speed=measured;
+        float boost=clamp(cfg.Boost.SpeedKmh/3.6f,81,2000);
+        float top=clamp(cfg.SuperBoost.SpeedKmh/3.6f,boost+1,2001);
+        float forward=clamp(speed/80.f,0,1);
+        float b=active?clamp((speed-80)/(boost-80),0,1):0;
+        float high=super?clamp((speed-boost)/(top-boost),0,1):0;
+        auto profile=[&](float idle,float cruise,float fast,float peak){
+            return idle+(cruise-idle)*forward+(fast-cruise)*b+(peak-fast)*high;
+        };
+        float target=clamp(profile(c.HoverRange,c.ForwardRange,c.BoostRange,c.SuperBoostRange),2,12);
+        float angle=clamp(profile(c.HoverView,c.ForwardView,c.BoostView,c.SuperBoostView),40,85);
+        if(!id){range=clamp((frame.cam-frame.pos).length(),2,12);view=real(GET_GAMEPLAY_CAM_FOV);}
+        float seconds=target<range?c.ReturnSeconds:super?c.SuperSeconds:c.BoostSeconds;
+        float gain=filterGain(2.302585f/clamp(seconds,.03f,3));
+        range+=(target-range)*gain;
+        view+=(angle-view)*gain;
+        float fov=view;
+        V camera=frame.pos-frame.dir*range+frame.right*.48f;
         // Match the ground screenshot: eyes about 2% of screen height above
         // centre. Filter animation bob and leave the actual aiming axis alone.
         V eye=frame.eye-camera;
@@ -107,7 +116,7 @@ struct Chase {
         if(depth>0&&(frame.eye-frame.pos).length()<1.6f)
             desired=clamp(eye.dot(frame.vertical)-.04f*depth*float(tan(fov*rad*.5f)),-.85f,.85f);
         lift+=(desired-lift)*filterGain(10);
-        camera=camera+frame.vertical*lift;
+        camera=camera+frame.vertical*(lift+high*clamp(c.Vibration,0,.03f)*sine(float(now%1000)*.024f*3.141593f));
         V ray=camera-frame.pos;
         Contact wall=trace(frame.pos,camera);
         if(wall.hit){
@@ -123,7 +132,8 @@ struct Chase {
         call(SET_CAM_COORD,id,camera);
         call(SET_CAM_ROT,id,frame.rotation,2);
         call(SET_CAM_FOV,id,fov);
-        call(0x6F0F77FBA9A8F2E6ULL,id,clamp(c.BoostBlur,0,1)*blend*(.45f+.55f*fastBlend));
+        blur=clamp(c.BoostBlur,0,1)*b*(.45f+.55f*high);
+        call(0x6F0F77FBA9A8F2E6ULL,id,blur);
         if(start)call(RENDER_SCRIPT_CAMS,1,0,0,1,0,0);
     }
 };
@@ -135,7 +145,10 @@ struct Runtime {
     Timer sprayRetry;
     Loop feet[2],ring,echo; Timer retry[2];
     Chase chase;
-    Loop mist[4]; Timer mistRetry[4];
+    Loop slowWave;
+    bool attemptedSlow,fading;
+    Time fadeStart;
+    float lastAlpha;
     bool attemptedEcho;
     bool loaded,attemptedRing; int requests;
     Timer preload;
@@ -152,10 +165,6 @@ struct Runtime {
     float gain,compression,azimuth,speed,bend;
     V axis,side,lastPos;
     Time sample;
-    Pulse release;
-    V coneAxis,coneRight,drift;
-    float condensation;
-    bool inSuper;
     bool sampled,wasSuper,wasPowered,braking;
     unsigned fronts,stops,landings[4];
 } fx;
@@ -176,6 +185,11 @@ bool dust(Kind k,V p,float scale,bool priority=false){
     return fx.budget.emit(name,p,scale,priority);
 }
 void wind(int mode){
+    if(flight.air&&cfg.Sound.Enabled&&fx.wind!=mode){
+        Text file=mode==2?"fasterFlight_loop":"fastFlight_loop";
+        if(!mode||!audio(1,file,0))audio(1,"flight_loop",0);
+        fx.volume=-1;fx.volumeTick={};
+    }
     fx.wind=mode;
     if(!flight.air){fx.gain=0;fx.volume=0;fx.volumeTick={};return;}
     if(!cfg.Sound.Enabled)return;
@@ -192,7 +206,7 @@ void reset(){
         mciSendStringA("setaudio bw1 volume to 0",nullptr,0,nullptr);
     }
     fx.chase.close();
-    for(auto& mist:fx.mist)mist.stop();
+    fx.slowWave.stop();
     for(auto& foot:fx.feet)foot.stop();
     fx.ring.stop();fx.echo.stop();fx.spray.stop();
     if(fx.requestedPack)call(unloadPack,pack);

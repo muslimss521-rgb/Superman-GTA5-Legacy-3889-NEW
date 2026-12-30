@@ -27,7 +27,7 @@ void tick(){
         fx.axis={};fx.side={};fx.bend=fx.speed=fx.compression=0;
         fx.brake={};fx.wasPowered=false;
         stopFeet();
-        if(jump){stopMist();fx.inSuper=false;fx.condensation=0;fx.release={};fx.drift={};fx.sonic={};fx.pass.set(100);}
+        if(jump){fx.sonic={};fx.pass.set(100);}
     }
     fx.budget.begin();
     if(fx.preload.every(1000)){
@@ -52,7 +52,8 @@ void tick(){
     fx.compression+=((fast?1.f:0.f)-fx.compression)*filterGain(17);
     if(e.Brake)brake(air&&!plainForward&&(moving||stopping),fast,stopping,speed);
     bool trails=sonic?e.SuperBoost:e.Boost;
-    if(!fast||!trails||speed<=1)stopFeet();
+    if(!air||!trails)stopFeet();
+    else if(!fast||speed<=1)fadeFeet();
     if(moving&&!plainForward&&speed>1){
         V side=lateral(axis);
         if(e.Flight&&!fast)flow(axis,side,speed);
@@ -61,7 +62,7 @@ void tick(){
         fx.side=side;
     }else{fx.bend=0;}
     if(!air)fx.chase.close();
-    condensation(air,sonic,axis,speed);
+    else fx.chase.measured=speed;
     superboost(e.SuperBoost&&sonic&&cfg.Flight.SonicBoom,axis,speed);
     wind(sonic&&e.SuperBoost?2:fast&&e.Boost?1:0);
     fx.wasPowered=fast;fx.axis=axis;fx.speed=speed;
@@ -71,9 +72,9 @@ void tick(){
         sprintf(msg,"FX %d/frame %d/s   Fronts %u   Brakes %u   X/Ctrl/Hard %u/%u/%u",
             fx.budget.used,fx.budget.count,fx.fronts,fx.stops,fx.landings[1],fx.landings[2],fx.landings[3]);
         label(msg,.025f,.045f,.32f);
-        sprintf(msg,"YPT %s  L/R %d/%d  Mist %d/4  Sonic %d  Refraction %d",
+        sprintf(msg,"YPT %s  L/R %d/%d  Slow %d  Sonic %d  Refraction %d",
             fx.custom?"OK":fx.loaded?"legacy":"missing",fx.feet[0].id,fx.feet[1].id,
-            !!fx.mist[0].id+!!fx.mist[1].id+!!fx.mist[2].id+!!fx.mist[3].id,
+            fx.slowWave.id,
             fx.ring.id,fx.echo.id);
         label(msg,.025f,.07f,.32f);
     }

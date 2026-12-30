@@ -34,7 +34,7 @@ struct HighSpeedMotion {
         if(seconds<=0)seconds=dt;
         float speed=requested.length();
         if(!cfg.Flight.SpeedAssist||slow||seconds>.04f||seconds<.001f||dt>.05f||
-           speed<155||speed>1000||(!run&&!animations.main.playing)){
+           speed<155||speed>(run?1000.f:2001.f)||(!run&&!animations.main.playing)){
             *this={};return;
         }
         V pos=frame.pos,axis=requested.normal();
@@ -57,7 +57,7 @@ struct HighSpeedMotion {
                 limitedTime+=seconds;
                 if(limitedTime>=.065f){
                     float gain=clamp((limitedTime-.065f)*8,0,1);
-                    extra=clamp((speed-nativeSpeed)*seconds*gain,0,16);
+                    extra=clamp((speed-nativeSpeed)*seconds*gain,0,run?16.f:80.f);
                 }
             }else limitedTime=0;
         }else limitedTime=0;

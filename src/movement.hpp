@@ -104,12 +104,20 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         call(DISABLE_CONTROL_ACTION,0,144,1); // parachute deploy
         call(DISABLE_CONTROL_ACTION,0,145,1); // parachute detach
     }
+    Time superStart;
+    float superTarget()const{
+        float limit=clamp(cfg.SuperBoost.SpeedKmh,1,7200);
+        float step=clamp(cfg.SuperBoost.StepKmh,0,7200);
+        if(!step||cfg.Boost.SpeedKmh<=0)return limit;
+        Time interval=Time(clamp(cfg.SuperBoost.StepIntervalMs,100,5000));
+        return clamp(cfg.Boost.SpeedKmh+step*(1+(now-superStart)/interval),1,limit);
+    }
     void sonic(bool active){
         if(fast==active)return;
         fast=active;
+        if(active)superStart=now;
         if(!is(cfg.Flight.SupersonicPostFx,"RaceTurbo"))post(cfg.Flight.SupersonicPostFx,fast);
-        if(fast&&cfg.Flight.SonicBoom)sound("sonic_boom");
-        if(fast&&cfg.Flight.SonicCameraShake)shake(.6f);
+
     }
     void restore(){
         pending=false;
@@ -425,7 +433,11 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         float speedLimit=slowMode?cfg.Hover.Speed:fast?f.SupersonicSpeed*clamp(cfg.SuperBoost.SpeedScale,.1f,5.f):
             current==S::BoostStart||current==S::Boost?cfg.Boost.Speed:f.CruiseSpeed;
         float kmh=fast?cfg.SuperBoost.SpeedKmh:powered(current)?cfg.Boost.SpeedKmh:0.f;
-        if(kmh>0&&!slowMode)speedLimit=clamp(kmh,1,3600)/(3.6f*speedScale());
+        if(kmh>0&&!slowMode)speedLimit=(fast?superTarget():clamp(kmh,1,7200))/(3.6f*speedScale());
+        if(slowMode){
+            float special=y<-.15f?cfg.Hover.BackwardMps:fabs(x)>.15f?cfg.Hover.SideMps:0.f;
+            if(special>0)speedLimit=clamp(special,1,200)/speedScale();
+        }
         rotation.update(current,x,camera.pitch,y>.15f?-45.f*x:0);
         if(reverse){
             float pitch=camera.pitch*rad;
@@ -438,7 +450,8 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         }
         V desired=travel*speedLimit;
         bool followPitch=reverse&&fabs(camera.pitch)>.1f;
-        if(slowMode&&!followPitch)desired.z=z*f.VerticalSpeed;
+        if(slowMode&&!followPitch)desired.z=z>0&&cfg.Hover.UpMps>0?
+            clamp(cfg.Hover.UpMps,1,200)/speedScale():z*f.VerticalSpeed;
         if(stopping)desired={};
         float gain=stopping?f.BrakeDrag:desired.length()<.01f?f.HoverDrag:
                    fast?clamp(cfg.SuperBoost.Acceleration*1.6f,.001f,.99f):shift?cfg.Boost.Acceleration:f.Acceleration;
