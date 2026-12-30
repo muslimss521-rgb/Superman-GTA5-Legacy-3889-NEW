@@ -87,6 +87,7 @@ V cross(V a,V b){return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
 V head(int id){return vector(GET_PED_BONE_COORDS,id,31086,0.f,0.f,0.f);}
 }
 #include "effects/lasers.hpp"
+#include "effects/particles.hpp"
 namespace BW {
 struct BeamHeat {
     float ms;
@@ -114,6 +115,7 @@ struct Vision {
     Timer pulse,flash,ignition,blast,visual,parts,arc,discharge,douse,smoke,scorch,sparks;
     Mesh mesh[3];
     Fx::RedEyes eyes;
+    Fx::BeamContact flare;
     Contact impact;
     bool active;
     float seconds;
@@ -124,7 +126,7 @@ struct Vision {
     }
     void clearFires(){while(used)call(REMOVE_SCRIPT_FIRE,fires[--used]);}
     void stop(){
-        eyes.restore();
+        flare.stop();eyes.restore();
         if(active){
             for(auto& m:mesh)m.reset();
             post(cfg.laser[index].PostFx,false);audio(2);animations.clearUpper(Layer::Eyes);
@@ -327,7 +329,7 @@ struct Vision {
         int e=impact.object;
         if(!exists(e)||e==frame.hero)e=0;
 
-        if(index!=0&&visual.every(91)){
+        if(index!=0&&index!=2&&visual.every(91)){
             if(l.Mode==2)call(SET_PARTICLE_FX_NON_LOOPED_COLOUR,cfg.FreezeBreath.TintR,cfg.FreezeBreath.TintG,cfg.FreezeBreath.TintB,0);
             spark(l.PtfxAsset,l.PtfxName,p,is(l.Effect,"melt")?clamp(l.PtfxScale,0,.6f):l.PtfxScale);
         }
@@ -419,9 +421,13 @@ struct Vision {
         if(index!=0&&impact.hit)halo(impact.point,l.Spread,l.ColorR,l.ColorG,l.ColorB,opacity*120/255);
         if(index!=0&&impact.hit)call(DRAW_LIGHT_WITH_RANGE,impact.point+up*.15f,l.ColorR,l.ColorG,l.ColorB,7.f,gain*3);
         if(impact.hit){
+            if((index==0||index==2)&&cfg.Effects.Lasers){
+                float scale=l.PtfxScale>0?clamp(l.PtfxScale,.02f,2.f):(index==0?.30f:.22f);
+                flare.update(index,impact.object,impact.point-dir*.035f,scale);
+            }else flare.stop();
             if(index!=0)mesh[2].place(l.BlastModel,impact.point,dir,1,1);
             if(fire)contact(l,center-offset,center+offset);
-        }else if(mesh[2].entity)mesh[2].reset();
+        }else{flare.stop();if(mesh[2].entity)mesh[2].reset();}
     }
 } vision;
 }

@@ -19,6 +19,7 @@
         Fx::reset();dt=1.f/fps;
         auto update=[&](){now+=Time(1000/fps);Fx::tick();};
         flight.current=State::SuperBoost;frame.actual=up*342;update();assert(!Fx::fx.fronts);
+        int burns=starts[1],tints=whiteTint,ends=stops[1];
         frame.actual=up*343;
         triangles=peakOpacity=0;update();
         assert(triangles>=384&&Fx::fx.wind==2&&peakOpacity==166);
@@ -35,6 +36,7 @@
         }
         for(int i=0;i<fps*3;i++)update();
         assert(Fx::fx.fronts==1&&Fx::fx.sonic.start==emitted&&!Fx::fx.sonic.live());
+        assert(starts[1]==burns+1&&whiteTint==tints+1&&stops[1]==ends+1);
         frame.pos={};Fx::fx.lastPos={};
         flight.current=State::BoostExit;update();assert(Fx::fx.brake.live());
         flight.current=State::Brake;update();flight.current=State::AirStop;
@@ -48,17 +50,33 @@
         waterLevel=-1;now+=110;update();assert(is(lastParticle,"water_splash_ped_wade"));
         assert(!Fx::fx.landings[3]);fxWater=false;
     }
+    Fx::reset();flight.current=State::FlightNormal;input.y=1;
+    fxWater=true;waterLevel=-1;altitude=10;frame.actual={0,45,0};dt=.016f;
+    triangles=0;
+    for(int i=0;i<8;i++){now+=16;frame.pos=frame.pos+frame.actual*dt;Fx::tick();}
+    assert(triangles&&Fx::fx.foamCount>1);
+    float low=Fx::fx.foam[0].power;
+    flight.current=State::SuperBoost;frame.actual={0,310,0};now+=16;frame.pos=frame.pos+frame.actual*dt;Fx::tick();
+    assert(Fx::fx.foam[0].power>low);
+    altitude=.6f;now+=16;Fx::tick();assert(!Fx::fx.foamCount);
+    altitude=12;waterLevel=-8;now+=16;Fx::tick();assert(!Fx::fx.foamCount);
+    fxWater=false;input.y=0;frame.pos={};
+    puts("PASS water wake on W, speed scaling, bridge and altitude cutoff");
+    Fx::reset();Fx::superboost(true,up,400);
+    assert(Fx::fx.burner.id);Fx::superboost(false,up,100);
+    assert(!Fx::fx.burner.id&&starts[1]==stops[1]);
+    Fx::superboost(true,up,400);Fx::reset();assert(starts[1]==stops[1]);
     flight={};altitude=1;frame.actual={};Fx::reset();
     auto floor=Fx::below(frame.pos,3);
     auto hit=[&](Fx::Landing kind,float speed){
         Fx::events.contact={kind,floor,speed,up*(-speed)};Fx::tick();
     };
-    hit(Fx::Landing::Hard,110);
+    int soil=soilHits;hit(Fx::Landing::Hard,110);assert(soilHits==soil+1);
     assert(Fx::fx.slam.pulse.live()&&Fx::fx.cracks.live()&&Fx::fx.segments>0);
     assert(Fx::fx.slam.pulse.size==14);
     now+=5000;Fx::tick();assert(!Fx::fx.cracks.live());
     before=particles;hit(Fx::Landing::Soft,2);Fx::tick();
-    assert(particles==before+1&&!Fx::fx.slam.pulse.live());
+    assert(particles==before+2&&soilHits==soil+2&&!Fx::fx.slam.pulse.live());
     altitude=.4f;Fx::events.running=true;Fx::events.along={0,1,0};Fx::tick();
     assert(Fx::fx.prints[0].live()&&is(lastParticle,"ped_foot_dusty"));
     Timer sparks{};before=particles;
@@ -96,8 +114,8 @@
         floor=Fx::solidBelow(frame.pos,3);
         Fx::Landing modes[]={Fx::Landing::Soft,Fx::Landing::Normal,Fx::Landing::Hard};
         for(auto mode:modes){
-            Fx::reset();before=particles;hit(mode,mode==Fx::Landing::Hard?90:2);
-            assert(particles>before);
+            Fx::reset();before=particles;soil=soilHits;hit(mode,mode==Fx::Landing::Hard?90:2);
+            assert(particles>before&&soilHits==soil);
             assert(Fx::fx.cracks.live()==(!fxWater&&mode!=Fx::Landing::Soft));
             if(Fx::fx.cracks.live())assert(Fx::fx.segments>0);
             if(fxWater)assert(is(lastParticle,"water_splash_ped_wade"));

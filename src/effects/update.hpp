@@ -30,6 +30,10 @@ void tick(){
         if(jump){fx.sonic={};fx.pass.set(100);}
     }
     fx.budget.begin();
+    if(fx.preload.every(1000)){
+        if(e.SuperBoost&&!call(HAS_NAMED_PTFX_ASSET_LOADED,pyro))call(REQUEST_NAMED_PTFX_ASSET,pyro);
+        if((e.HardLanding||e.SoftLanding)&&!call(HAS_NAMED_PTFX_ASSET_LOADED,burial))call(REQUEST_NAMED_PTFX_ASSET,burial);
+    }
     touchdown();drawCloud();
     if(e.Takeoff)takeoff();
     if(e.HardLanding){aftermath();fractures();}
@@ -38,9 +42,11 @@ void tick(){
         arc(fx.ripple.origin,up,fx.ripple.size*t,int(65*(1-t)));
     }
     if(e.Sprint)sprint();
-    if(moving&&!plainForward&&!jump&&!fx.launch.pulse.live()){
-        if(e.LowPass&&V{frame.actual.x,frame.actual.y,0}.length()>=12)lowPass(frame.actual);
-        else if(e.Hover&&hovering(state))hover();
+    bool passing=moving&&!jump&&!fx.launch.pulse.live();
+    if(!passing||!e.LowPass)fx.foamCount=0;
+    if(passing){
+        if(e.LowPass&&V{frame.actual.x,frame.actual.y,0}.length()>=12)lowPass(frame.actual,!plainForward);
+        else{fx.foamCount=0;if(!plainForward&&e.Hover&&hovering(state))hover();}
     }
     fx.compression+=((fast?1.f:0.f)-fx.compression)*filterGain(17);
     if(e.Brake)brake(air&&!plainForward&&(moving||stopping),fast,stopping,speed);
@@ -52,7 +58,7 @@ void tick(){
         if(fast&&e.Boost)boost(axis,speed,sonic);
         fx.side=side;
     }else{fx.bend=0;fx.outside={};}
-    if(e.SuperBoost)superboost(sonic,axis,speed);
+    superboost(e.SuperBoost&&sonic,axis,speed);
     wind(sonic&&e.SuperBoost?2:fast&&e.Boost?1:0);
     fx.wasPowered=fast;fx.axis=axis;fx.speed=speed;
     fx.lastPos=frame.pos;fx.sample=now;fx.sampled=true;

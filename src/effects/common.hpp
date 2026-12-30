@@ -40,12 +40,12 @@ struct Budget {
         ready=call(HAS_NAMED_PTFX_ASSET_LOADED,"core")!=0;
         if(!ready&&preload.every(1000))call(REQUEST_NAMED_PTFX_ASSET,"core");
     }
-    bool emit(Text name,V p,float scale,bool priority=false){
+    bool emit(Text name,V p,float scale,bool priority=false,Text asset="core"){
         int cap=int(clamp(cfg.Effects.MaxParticleBurstsPerSecond,0,96));
         if(!priority&&cap>=4)cap-=2;
         if(!ready||scale<.025f||count>=cap||used>=clamp(cfg.Effects.MaxParticleBurstsPerFrame,0,12))return false;
         stamps[(first+count)%96]=now;++count;++used;
-        return spark("core",name,p,clamp(scale,.025f,3));
+        return spark(asset,name,p,clamp(scale,.025f,3));
     }
 };
 struct Spread {
@@ -95,7 +95,13 @@ struct Path {
     }
 };
 struct Segment {V a,b;};
+struct WakePoint {V pos,side;float power;Time time;};
 struct Runtime {
+    Loop burner;
+    bool attemptedBurner;
+    Timer preload;
+    WakePoint foam[28];
+    int foamCount;
     Budget budget;
     Spread launch,slam;
     Pulse cloud,cracks,sonic,ripple,brake,prints[6];
@@ -143,6 +149,6 @@ void reset(){
     if(flight.air&&cfg.Sound.Enabled&&fx.volume){
         mciSendStringA("setaudio bw1 volume to 0",nullptr,0,nullptr);
     }
-    fx={};events={};
+    fx.burner.stop();fx={};events={};
 }
 }

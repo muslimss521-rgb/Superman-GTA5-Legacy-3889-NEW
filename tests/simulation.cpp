@@ -28,6 +28,8 @@ V commandedVelocity;float runHeading,simLimit=150,fixedCap;bool applySimLimit;
 float altitude=15,carBody=1000,carEngine=1000;
 int heatSparks,heatFlames,hitMarkers;
 int particles,triangles,peakOpacity;
+int starts[3],stops[3],whiteTint,soilHits,offsetCalls;
+char selectedAsset[90];
 bool fxWater,fxGrass,assets=true,particleOK=true;
 int surfaceStatus=2,supportObject=0;unsigned surfaceMaterial=1001;
 V rayStart;float waterLevel=-.5f;
@@ -79,6 +81,22 @@ Word* finish(){
         *reinterpret_cast<int*>(args[5])=supportObject;
         *reinterpret_cast<unsigned*>(args[4])=surfaceMaterial;
         response[0]=surfaceStatus;break;
+    case SELECT_PARTICLE:save(selectedAsset,Text(args[0]));break;
+    case Fx::loopAt:{
+        int mode=vision.index;assert((mode==0||mode==2)&&argc==12);
+        assert(is(selectedAsset,"core")&&is(Text(args[0]),mode?"proj_flare_fuse":"proj_flare_trail"));
+        ++starts[mode];response[0]=10+mode;break;
+    }
+    case Fx::loopOffsets:assert(argc==7);++offsetCalls;break;
+    case Fx::loopOn:
+        assert(argc==12&&is(selectedAsset,"veh_sm_pyro")&&is(Text(args[0]),"veh_exhaust_afterburner_molotok"));
+        ++starts[1];response[0]=11;break;
+    case Fx::loopColour:
+        assert(args[0]==11&&value(args[1])==1&&value(args[2])==1&&value(args[3])==1);
+        ++whiteTint;break;
+    case Fx::loopAlive:response[0]=1;break;
+    case Fx::loopStop:assert(args[0]>=10&&args[0]<=12);++stops[args[0]-10];break;
+    case Fx::waveHeight:
     case Fx::waterHeight:
         if(fxWater){*reinterpret_cast<float*>(args[3])=waterLevel;response[0]=1;}
         break;
@@ -91,6 +109,7 @@ Word* finish(){
             if(is(Text(args[0]),"sp_foundry_sparks"))++heatSparks;
             if(is(Text(args[0]),"ent_sht_flame"))++heatFlames;
         }
+        if(is(Text(args[0]),"scr_burial_dirt")){assert(is(selectedAsset,"scr_reburials"));++soilHits;}
         response[0]=particleOK;++particles;save(lastParticle,Text(args[0]));
         if(vision.active&&is(Text(args[0]),"bul_carmetal"))assert(vision.index==1);
         break;
@@ -293,13 +312,21 @@ int main(){
     puts("PASS shipped profile: direct ped, prop, body and engine damage, no shots/explosions, cryo safe");
     assert(!heatSparks&&!heatFlames&&!hitMarkers);
     auto& firstBeam=cfg.laser[0];
-    assert(!*firstBeam.PtfxName&&!firstBeam.TargetFire);
+    assert(is(firstBeam.PtfxName,"proj_flare_trail")&&!firstBeam.TargetFire);
+    assert(is(cfg.laser[2].PtfxName,"proj_flare_fuse"));
+    assert(starts[0]==3&&starts[2]==3&&stops[0]==3&&stops[2]==3);
     save(firstBeam.PtfxName,"ent_sht_flame");firstBeam.ImpactGlowScale=.22f;firstBeam.EmberScale=.35f;
     firstBeam.TargetFire=firstBeam.StartFires=true;firstBeam.FireIntervalMs=1;
     press(97);current=33;int sparksBefore=heatSparks,lightBefore=screenLights;
     held['R']=true;step(100);step(100);held['R']=false;step();
     assert(heatSparks==sparksBefore&&!heatFlames&&!hitMarkers&&lightBefore==screenLights);
-    puts("PASS Heat Vision without sparks, flame jet or impact halo, including legacy INI");
+    assert(offsetCalls&&starts[0]==4&&stops[0]==4);
+    held['R']=true;step();hitWorld=false;step();assert(stops[0]==5);
+    hitWorld=true;held['R']=false;step();
+    held['R']=true;step();assert(vision.flare.effect.id==10);
+    press(99);assert(vision.flare.effect.id==12&&starts[0]==stops[0]);
+    held['R']=false;step();assert(starts[2]==stops[2]);press(97);
+    puts("PASS contact trail/fuse, moving point, miss/switch cleanup, legacy flame suppression");
     current=12;held['R']=true;step(100);step(100);held['R']=false;step();
     firstBeam.TargetFire=firstBeam.StartFires=false;firstBeam.FireIntervalMs=0;
     simulateDamage=true;current=22;

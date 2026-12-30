@@ -27,12 +27,16 @@ void touchdown(){
     ++fx.landings[int(c.kind)];
     Surface s=visible(c.support,frame.pos,cfg.Landing.ContactHeight+.12f);
     if(s.water&&fx.waterContact)return;
-    if(c.kind==Landing::Hard){
-        if(cfg.Effects.HardLanding)hardLanding(s,c);
-        return;
-    }
     bool soft=c.kind==Landing::Soft;
     if(soft?!cfg.Effects.SoftLanding:!cfg.Effects.HardLanding)return;
+    if(!s.water&&!s.object&&(s.match("tarmac")||s.match("tarmac_painted")||s.match("tarmac_pothole"))){
+        float size=soft?cfg.Effects.SoftDustScale:cfg.Effects.HardDustScale*(.55f+clamp(c.speed/140.f,0,.8f));
+        fx.budget.emit("scr_burial_dirt",s.at,size,true,burial);
+    }
+    if(c.kind==Landing::Hard){
+        hardLanding(s,c);
+        return;
+    }
     V p=s.at+radial(s.normal,0)*.12f;
     startCloud(s,soft,0);
     Kind k=kind(s);

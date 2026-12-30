@@ -16,16 +16,67 @@ void hover(){
     dust(kind(s),p,intensity*(.46f+.09f*sine(fx.azimuth*rad)));
     if(s.water)fx.ripple.set(s.at,up,1.8f*intensity,310);
 }
-void lowPass(V velocity){
+// Store surface samples in world space so the wake bends with the flight path.
+constexpr Word waveHeight=0xF6829842C06AE524ULL;
+void waterWake(V p,V side,float speed,float proximity){
+    float u=clamp((speed-12)/330.f,0,1);
+    float power=(.28f+.72f*u)*proximity;
+    auto& points=fx.foam;
+    int& count=fx.foamCount;
+    if(count&&(now-points[0].time>140||points[0].side.dot(side)<.25f||
+               (p-points[0].pos).length()>25.f))count=0;
+    if(!count||(p-points[0].pos).length()>.65f){
+        if(count<28)++count;
+        for(int i=count-1;i>0;i--)points[i]=points[i-1];
+        points[0]={p,side,power,now};
+    }
+    float length=6+speed*.13f;
+    float distance=0;
+    V previous=p;
+    for(int i=0;i<count;i++){
+        auto& sample=points[i];
+        float age=float(now-sample.time);
+        float next=distance+(sample.pos-previous).length();
+        if(age>700||next>length){count=i;break;}
+        if(next-distance>.01f){
+            float fade=(1-age/700.f)*(1-next/length);
+            float width=.11f+.55f*sample.power;
+            for(int sign=-1;sign<=1;sign+=2){
+                V a=previous+(i?points[i-1].side:side)*(sign*(.32f+distance*.16f));
+                V b=sample.pos+sample.side*(sign*(.32f+next*.16f));
+                V rim=sample.side*(sign*width)+up*(width*.52f);
+                mistQuad(a,b,b+rim,a+rim,int(185*sample.power*fade));
+                line(a,b,233,248,255,int(215*sample.power*fade));
+            }
+        }
+        previous=sample.pos;distance=next;
+    }
+    if(fx.pass.every(int(115-53*u))){
+        for(int sign=-1;sign<=1;sign+=2)
+            dust(Kind::Water,p+side*(sign*(.32f+.6f*power)),power*1.65f);
+    }
+}
+void lowPass(V velocity,bool dry){
     velocity.z=0;
-    if(velocity.length()<12||!fx.pass.every(95))return;
-    V dir=velocity.normal(),side=cross(dir,up);
+    float speed=velocity.length(),z=0;
     float height=cfg.Landing.ContactHeight+3.5f;
-    Surface s=below(frame.pos-dir*1.35f,height);
-    if(!s.valid)return;
-    float scale=.44f*clamp((height-frame.pos.z+s.at.z)/3.5f,0,1);
-    if(s.water){
-        for(int i=-1;i<=1;i+=2)dust(Kind::Water,s.at+side*(i*.68f),scale);
-    }else dust(kind(s),s.at,scale);
+    bool water=call(waveHeight,frame.pos,&z)||call(waterHeight,frame.pos,&z);
+    float gap=frame.pos.z-z;
+    if(water&&gap>=0&&gap<height){
+        // Confirm an unobstructed path to the water. Unknown probe results
+        // are not evidence of open water under a bridge or a moving vehicle.
+        int ticket=call(PROBE,frame.pos,frame.pos-up*gap,19,frame.hero,7),hit=0,id=0;
+        alignas(8) Slots point{},normal{};
+        if(ticket&&call(_GET_RAYCAST_RESULT,ticket,&hit,&point,&normal,&id)==2&&
+           (!hit||point.z<z)){
+            V p={frame.pos.x,frame.pos.y,z+.055f};
+            waterWake(p,cross(velocity.normal(),up),speed,clamp((height-gap)/3.5f,0,1));
+            return;
+        }
+    }
+    fx.foamCount=0;
+    if(!dry||!fx.pass.every(95))return;
+    Surface s=below(frame.pos-velocity.normal()*1.35f,height);
+    if(s.valid&&!s.water)dust(kind(s),s.at,.44f*clamp((height-frame.pos.z+s.at.z)/3.5f,0,1));
 }
 }

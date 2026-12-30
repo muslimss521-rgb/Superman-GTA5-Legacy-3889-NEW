@@ -16,9 +16,19 @@ void pressureBand(V center,V axis,float radius,float width,float fade){
 void superboost(bool active,V axis,float speed){
     if(active&&!fx.wasSuper&&speed>=343.f){
         fx.sonic.set(frame.pos,axis,7+3*clamp(speed/modeSpeed(true),0,1),520);
-        fx.wasSuper=true;++fx.fronts;
+        fx.wasSuper=true;fx.attemptedBurner=false;++fx.fronts;
     }
     if(!active){fx.wasSuper=false;fx.sonic={};}
+    // One short afterburner burst, independent of the sustained flight trails.
+    if(!fx.sonic.live()||now-fx.sonic.start>=300)fx.burner.stop();
+    else if(!fx.attemptedBurner&&call(HAS_NAMED_PTFX_ASSET_LOADED,pyro)){
+        fx.attemptedBurner=true;
+        call(SELECT_PARTICLE,pyro);
+        fx.burner.id=call(loopOn,"veh_exhaust_afterburner_molotok",frame.hero,
+            0.f,-.85f,0.f,0.f,0.f,0.f,.85f,0,0,0);
+        if(fx.burner.id)call(loopColour,fx.burner.id,1.f,1.f,1.f,0);
+    }
+    if(fx.burner.id)call(loopAlpha,fx.burner.id,clamp((300.f-float(now-fx.sonic.start))/130.f,0,1));
     if(!fx.sonic.live())return;
     float t=fx.sonic.phase();
     // At 343 m/s a stationary ring falls 5.7 m behind in one 60 Hz frame.
@@ -40,8 +50,8 @@ void superboost(bool active,V axis,float speed){
     for(int i=1;i<=16;i++){
         V b=base+radial(axis,i*22.5f*rad)*1.14f;
         int alpha=int(fade*(35+5*sine(i*3.7f)));
-        call(drawPoly,tip,a,b,217,225,230,alpha);
-        call(drawPoly,tip,b,a,217,225,230,alpha);
+        call(drawPoly,tip,a,b,255,255,255,alpha);
+        call(drawPoly,tip,b,a,255,255,255,alpha);
         a=b;
     }
 }
