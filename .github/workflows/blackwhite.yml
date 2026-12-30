@@ -78,7 +78,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: dexyfex/CodeWalker
-          ref: 485d56bec00262ed7fa472261cce7bbc6202b96e
+          ref: 427116e38bd2a6e83a8ed6acb3ce93fcbbd01165
           path: cw
           persist-credentials: false
       - name: Build Legacy particle compiler
