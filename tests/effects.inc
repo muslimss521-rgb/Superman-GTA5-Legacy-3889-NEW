@@ -20,10 +20,22 @@
         auto update=[&](){now+=Time(1000/fps);Fx::tick();};
         flight.current=State::SuperBoost;frame.actual=up*342;update();assert(!Fx::fx.fronts);
         frame.actual=up*343;
-        triangles=0;update();assert(triangles>=384&&Fx::fx.wind==2);
-        update();Time emitted=Fx::fx.sonic.start;
+        triangles=peakOpacity=0;update();
+        assert(triangles>=384&&Fx::fx.wind==2&&peakOpacity==166);
+        Time emitted=Fx::fx.sonic.start;
+        for(int i=0;i<fps/6;i++){
+            frame.pos=frame.pos+frame.actual*dt;update();
+            assert((Fx::fx.sonic.origin-frame.pos).length()<1);
+        }
+        V detached=Fx::fx.sonic.origin;
+        while(now-emitted<260){
+            frame.pos=frame.pos+frame.actual*dt;update();
+            if(now-emitted<180)detached=Fx::fx.sonic.origin;
+            else assert((Fx::fx.sonic.origin-detached).length()<.001f);
+        }
         for(int i=0;i<fps*3;i++)update();
         assert(Fx::fx.fronts==1&&Fx::fx.sonic.start==emitted&&!Fx::fx.sonic.live());
+        frame.pos={};Fx::fx.lastPos={};
         flight.current=State::BoostExit;update();assert(Fx::fx.brake.live());
         flight.current=State::Brake;update();flight.current=State::AirStop;
         for(int i=0;i<fps;i++)update();

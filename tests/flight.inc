@@ -23,7 +23,7 @@
     for(float angle:{45.f,-45.f}){
         cameraPitch=angle;
         for(int i=0;i<90;i++)step();
-        assert(flight.velocity.y<0&&flight.velocity.z*angle>0&&is(lastAnim,"hover_back"));
+        assert(flight.velocity.y<0&&flight.velocity.z*angle<0&&is(lastAnim,"hover_back"));
     }
     cameraPitch=0;held['S']=false;
     held['W']=true;check("hover_forward");check("hover_to_flight",220);check("flight",1000);

@@ -27,7 +27,7 @@ char lastText[128],speedText[128];int meters;V measured;
 V commandedVelocity;float runHeading,simLimit=150,fixedCap;bool applySimLimit;
 float altitude=15,carBody=1000,carEngine=1000;
 int heatSparks,heatFlames,hitMarkers;
-int particles,triangles;
+int particles,triangles,peakOpacity;
 bool fxWater,fxGrass,assets=true,particleOK=true;
 int surfaceStatus=2,supportObject=0;unsigned surfaceMaterial=1001;
 V rayStart;float waterLevel=-.5f;
@@ -65,7 +65,10 @@ Word* finish(){
     memset(response,0,sizeof(response));
     switch(code){
     case HAS_ENTITY_COLLIDED_WITH_ANYTHING:response[0]=collided;break;
-    case Fx::drawPoly:assert(argc==13);++triangles;break;
+    case Fx::drawPoly:
+        assert(argc==13&&args[12]<=255);
+        if(int(args[12])>peakOpacity)peakOpacity=int(args[12]);
+        ++triangles;break;
     case Fx::materialResult:
         assert(argc==6);
         *reinterpret_cast<int*>(args[1])=1;

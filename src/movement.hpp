@@ -84,7 +84,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
             sprintf(detail,"%s command=%.1f measured=%.1f km/h",title(mode),speed*3.6f,frame.speedKmh);
             logLine("Flight speed",detail);
             if(speed>155&&frame.speedKmh<speed*3.f)
-                logLine("BW33 speed below command", "Check steady flight, collisions and other speed limits");
+                logLine("BW34 speed below command", "Check steady flight, collisions and other speed limits");
             reported=true;
         }
     }
@@ -418,8 +418,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         locomotion(shift,cruise,brake,side,y,z);
         sonic(supersonic(current));
         bool stopping=brake||current==S::Brake||current==S::AirStop;
-        // Reverse the horizontal course only. Looking up raises the ped
-        // on both W and S. Manual vertical input still takes precedence.
+        // S opposes camera pitch as well as heading. Keep manual lift separate.
         bool reverse=y<-.15f&&!stopping&&!z&&hovering(current);
         V travel=aim*(shift?1.f:y)+frame.right*x;
         if(travel.length()>1)travel=travel.normal();
@@ -431,7 +430,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         if(reverse){
             float pitch=camera.pitch*rad;
             V facing=course(rotation.yaw);
-            travel=facing*(y*cosine(pitch))+up*(-y*sine(pitch))+cross(facing,up)*x;
+            travel=(facing*cosine(pitch)+up*sine(pitch))*y+cross(facing,up)*x;
             if(travel.length()>1)travel=travel.normal();
         }else if(y>.15f&&!stopping){
             float flat=V{travel.x,travel.y,0}.length();
