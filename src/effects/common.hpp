@@ -45,7 +45,9 @@ struct Budget {
         if(!priority&&cap>=4)cap-=2;
         if(!ready||scale<.025f||count>=cap||used>=clamp(cfg.Effects.MaxParticleBurstsPerFrame,0,12))return false;
         stamps[(first+count)%96]=now;++count;++used;
-        return spark(asset,name,p,clamp(scale,.025f,3));
+        bool ok=spark(asset,name,p,clamp(scale,.025f,3));
+        if(cfg.Effects.DebugFx&&is(asset,pack))logLine(ok?"FX burst started":"FX burst rejected",name);
+        return ok;
     }
 };
 struct Spread {
@@ -64,34 +66,45 @@ void mistQuad(V a,V b,V c,V d,int alpha){
     call(drawPoly,d,c,a,221,231,236,alpha);
 }
 V radial(V axis,float a);
-struct Path {
-    V p[8];int count;
-    void add(V point){
-        if(count&& (point-p[0]).length()<.025f)return;
-        if(count<8)++count;
-        for(int i=count-1;i>0;--i)p[i]=p[i-1];
-        p[0]=point;
+void report(Text effect,int id,Text slot){
+    if(!id||cfg.Effects.DebugFx){
+        char msg[128];
+        sprintf(msg,"%s %s id=%d",effect,slot,id);
+        logLine(id?"FX started":"FX rejected",msg);
     }
-    void draw(float length,float alpha,V drift={},float width=0)const{
-        float left=length;
-        for(int i=1;i<count&&left>.01f;i++){
-            V step=p[i]-p[i-1];float size=step.length();
-            if(size<.001f)continue;
-            V a=p[i-1]+drift;
-            V b=a+step*clamp(left/size,0,1);
-            float strength=left/length;
-            if(width>0){
-                V tangent=step.normal();
-                V across=cross(tangent,(frame.cam-a).normal());
-                if(across.length()<.05f)across=radial(tangent,0);
-                V edge=across.normal()*width;
-                V end=edge*(1+.45f*clamp(size/length,0,1));
-                mistQuad(a-edge,b-end,b+end,a+edge,int(alpha*.38f*strength));
-                mistQuad(a-edge*.48f,b-end*.48f,b+end*.48f,a+edge*.48f,int(alpha*.48f*strength));
-            }
-            line(a,b,211,222,228,int(alpha*strength));
-            left-=size;
+}
+struct Chase {
+    int id;
+    float blend;
+    void close(){
+        if(id){
+            if(!senses.camera)call(RENDER_SCRIPT_CAMS,0,0,0,1,0,0);
+            call(DESTROY_CAM,id,0);
         }
+        *this={};
+    }
+    void update(bool active,float speed){
+        auto& c=cfg.Camera;
+        float back=clamp(c.BoostDistance,0,4),extra=clamp(c.BoostFov,0,20);
+        float blur=clamp(c.BoostBlur,0,1);
+        if(!flight.air||flight.landed||senses.camera||input.down[Telescope]||
+           input.down[HeatVision]||input.key(2)||cfg.Reticle.FollowMouse||
+           (!back&&!extra&&!blur)||(frame.cam-frame.pos).length()<1){
+            close();return;
+        }
+        float target=active?clamp((speed-35)/435,0,1):0;
+        blend+=(target-blend)*filterGain(target>blend?5:3.5f);
+        if(blend<.005f){if(!target)close();return;}
+        bool start=!id;
+        if(start)id=call(CREATE_CAM,"DEFAULT_SCRIPTED_CAMERA",1);
+        if(!id)return;
+        V offset=frame.dir*(-back*blend);
+        if(back&&trace(frame.cam,frame.cam+offset-frame.dir*.2f).hit)offset={};
+        call(SET_CAM_COORD,id,frame.cam+offset);
+        call(SET_CAM_ROT,id,frame.rotation,2);
+        call(SET_CAM_FOV,id,clamp(real(GET_GAMEPLAY_CAM_FOV)+extra*blend,20,100));
+        call(0x6F0F77FBA9A8F2E6ULL,id,blur*blend);
+        if(start)call(RENDER_SCRIPT_CAMS,1,0,0,1,0,0);
     }
 };
 struct Segment {V a,b;};
@@ -101,7 +114,8 @@ struct Runtime {
     Loop spray;
     Timer sprayRetry;
     Loop feet[2],ring,echo; Timer retry[2];
-    Path soles[2];
+    Chase chase;
+    Loop mist[4]; Timer mistRetry[4];
     bool attemptedEcho;
     bool loaded,attemptedRing; int requests;
     Timer preload;
@@ -115,11 +129,10 @@ struct Runtime {
     Segment pattern[36];int segments,ray;
     Timer wash,step,pass,volumeTick;
     int foot,wind,volume;
-    float gain,compression,azimuth,speed,bend,tail;
-    V axis,side,lastPos,waveRight;
+    float gain,compression,azimuth,speed,bend;
+    V axis,side,lastPos;
     Time sample;
-    Path outside;
-    Pulse entry,release;
+    Pulse release;
     V coneAxis,coneRight,drift;
     float condensation;
     bool inSuper;
@@ -158,6 +171,8 @@ void reset(){
     if(flight.air&&cfg.Sound.Enabled&&fx.volume){
         mciSendStringA("setaudio bw1 volume to 0",nullptr,0,nullptr);
     }
+    fx.chase.close();
+    for(auto& mist:fx.mist)mist.stop();
     for(auto& foot:fx.feet)foot.stop();
     fx.ring.stop();fx.echo.stop();fx.spray.stop();
     if(fx.requestedPack)call(unloadPack,pack);

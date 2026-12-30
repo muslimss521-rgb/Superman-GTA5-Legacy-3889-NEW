@@ -25,9 +25,9 @@ void tick(){
     bool jump=fx.sampled&&(now-fx.sample>180||(frame.pos-fx.lastPos).length()>5+2*dt*(speed+fx.speed));
     if(jump||events.launch||!air){
         fx.axis={};fx.side={};fx.bend=fx.speed=fx.compression=0;
-        fx.outside={};fx.brake={};fx.wasPowered=false;
+        fx.brake={};fx.wasPowered=false;
         stopFeet();
-        if(jump){fx.entry={};fx.release={};fx.drift={};fx.sonic={};fx.pass.set(100);}
+        if(jump){stopMist();fx.inSuper=false;fx.condensation=0;fx.release={};fx.drift={};fx.sonic={};fx.pass.set(100);}
     }
     fx.budget.begin();
     if(fx.preload.every(1000)){
@@ -56,10 +56,11 @@ void tick(){
     if(moving&&!plainForward&&speed>1){
         V side=lateral(axis);
         if(e.Flight&&!fast)flow(axis,side,speed);
-        if(e.Turns)turns(axis,side,speed);
-        if(fast&&trails)boost(axis,speed,sonic);
+        if(e.Turns)turns(axis);
+        if(fast&&trails)boost(speed,sonic);
         fx.side=side;
-    }else{fx.bend=0;fx.outside={};}
+    }else{fx.bend=0;}
+    fx.chase.update(fast,speed);
     condensation(air,sonic,axis,speed);
     superboost(e.SuperBoost&&sonic&&cfg.Flight.SonicBoom,axis,speed);
     wind(sonic&&e.SuperBoost?2:fast&&e.Boost?1:0);
@@ -70,6 +71,11 @@ void tick(){
         sprintf(msg,"FX %d/frame %d/s   Fronts %u   Brakes %u   X/Ctrl/Hard %u/%u/%u",
             fx.budget.used,fx.budget.count,fx.fronts,fx.stops,fx.landings[1],fx.landings[2],fx.landings[3]);
         label(msg,.025f,.045f,.32f);
+        sprintf(msg,"YPT %s  L/R %d/%d  Mist %d/4  Sonic %d  Refraction %d",
+            fx.custom?"OK":fx.loaded?"legacy":"missing",fx.feet[0].id,fx.feet[1].id,
+            !!fx.mist[0].id+!!fx.mist[1].id+!!fx.mist[2].id+!!fx.mist[3].id,
+            fx.ring.id,fx.echo.id);
+        label(msg,.025f,.07f,.32f);
     }
     events={};
 }

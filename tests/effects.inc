@@ -11,34 +11,28 @@
     assert(Fx::fx.ripple.live()&&is(lastParticle,"water_splash_ped_wade"));
     fxWater=false;now+=500;Fx::tick();Fx::tick();assert(is(lastParticle,"ent_dst_dust"));
     frame.actual={0,42,0};flight.current=State::FlightNormal;altitude=20;
-    int base=lines;input.y=1;Fx::tick();assert(lines==base&&!Fx::fx.soles[0].count&&!Fx::fx.soles[1].count);
+    int base=lines;input.y=1;Fx::tick();assert(lines==base&&!Fx::fx.feet[0].id&&!Fx::fx.feet[1].id);
     input.x=1;Fx::tick();assert(!Fx::fx.bend);input.x=0;
     frame.actual={30,30,0};Fx::tick();assert(!Fx::fx.bend&&lines==base);
     input.y=0;flight.current=State::Boost;frame.actual={0,42,0};Fx::tick();assert(Fx::fx.bend>0);
     flight.current=State::Boost;Fx::tick();assert(Fx::fx.wind==1&&Fx::fx.feet[0].id==13&&Fx::fx.feet[1].id==14);
-    assert(Fx::fx.soles[0].p[0].x<0&&Fx::fx.soles[1].p[0].x>0);
-    Fx::Path path{};
-    path.add({0,0,0});path.add({0,4,0});path.add({3,4,0});
-    assert((Fx::behind(path,{1,0,0},5)-V{0,2,0}).length()<.001f);
-    triangles=0;Fx::plume(path,{1,0,0},5,1,.26f);assert(triangles>0);
-    frame.cam={0,6,0};triangles=0;Fx::plume(path,{1,0,0},5,1,.26f);assert(!triangles);
-    frame.cam={0,-7,1};
+    assert(Fx::fx.feet[0].id!=Fx::fx.feet[1].id);
     Fx::reset();assets=false;triangles=0;
     for(int i=0;i<6;i++){now+=1001;Fx::tick();}
-    assert(triangles>0&&!Fx::fx.feet[0].id&&!Fx::fx.feet[1].id&&Fx::fx.requests==5);
+    assert(!triangles&&!Fx::fx.feet[0].id&&!Fx::fx.feet[1].id&&Fx::fx.requests==5);
     assets=true;now+=1001;Fx::tick();assert(Fx::fx.feet[0].id&&Fx::fx.feet[1].id);
     Fx::reset();assert(footStarts==footStops);
     puts("PASS missing vapor fallback, delayed loading and sole emitter cleanup");
-    // A late dictionary replaces both legacy loops, keeping a visible core on both trails.
+    // A late dictionary replaces both legacy loops, without drawing synthetic beams.
     assert(is(Fx::pack,"blackwhitefx")&&is(Fx::vapor,"blackwhite_fx"));
-    assert(Fx::trailScale(0)==1&&Fx::trailScale(250)==3.5f&&Fx::trailScale(600)==6);
+    assert(Fx::trailScale(0)==1&&fabs(Fx::trailScale(250)-2.1f)<.001f&&Fx::trailScale(600)==3.2f);
     Fx::tick();assert(Fx::fx.loaded&&!Fx::fx.custom);
     int priorStops=footStops;
     packReady=true;now+=1001;triangles=0;Fx::tick();
-    assert(Fx::fx.custom&&packFeet==2&&footStops==priorStops+2&&triangles>0);
+    assert(Fx::fx.custom&&packFeet==2&&footStops==priorStops+2&&!triangles);
     flight.current=State::SuperBoost;frame.actual={0,400,0};
-    triangles=0;now+=16;Fx::tick();assert(packStarts[0]==1&&!packStarts[1]&&triangles>0);
-    triangles=0;now+=80;Fx::tick();assert(packStarts[1]==1&&triangles>1024);
+    triangles=0;now+=16;Fx::tick();assert(packStarts[0]==1&&!packStarts[1]&&!triangles);
+    triangles=0;now+=80;Fx::tick();assert(packStarts[1]==1&&!triangles);
     for(int i=0;i<55;i++){now+=16;Fx::tick();}
     assert(packStarts[0]==1&&packStops[0]==1&&packStops[1]==1&&packFeet==2);
     fxWater=true;waterLevel=-1;altitude=10;
@@ -47,7 +41,7 @@
     fxWater=false;altitude=20;Fx::reset();
     assert(footStarts==footStops);
     packAccept=false;triangles=0;now+=16;Fx::tick();
-    assert(!Fx::fx.ring.id&&!Fx::fx.feet[0].id&&triangles>0);
+    assert(!Fx::fx.ring.id&&!Fx::fx.feet[0].id&&!triangles);
     Fx::reset();packAccept=true;
     cfg.Effects.AirDistortion=false;
     now+=16;Fx::tick();now+=100;Fx::tick();
@@ -59,27 +53,35 @@
     now+=16;Fx::tick();assert(is(lastParticle,"ground_break")&&is(selectedAsset,Fx::pack));
     Fx::reset();flight.air=true;packReady=false;
     puts("PASS blackwhitefx handover, dynamic trails, single sonic effect, distortion, water and fallback");
-    // Check the shell independently of PTFX, ground spray and foot trails.
+    assert(mistStarts==mistStops);
+    Fx::fx.budget.begin();triangles=0;
+    Fx::fx.chase.update(true,480);
+    assert(Fx::fx.chase.id&&chaseFov>55&&chaseBlur>0);
+    float blend=Fx::fx.chase.blend;
+    Fx::fx.chase.update(false,0);assert(Fx::fx.chase.blend<blend);
+    input.down[HeatVision]=true;Fx::fx.chase.update(true,480);assert(!Fx::fx.chase.id);
+    input.down[HeatVision]=false;
+    int emitters=mistStarts;
     dt=.016f;
     Fx::condensation(true,true,{0,1,0},200);
-    assert(Fx::fx.entry.live());
+    assert(mistStarts==emitters+4&&!triangles);
     now+=900;triangles=0;
     Fx::condensation(true,true,{0,1,0},490);
-    assert(!Fx::fx.entry.live()&&triangles>0);
+    assert(mistStarts==emitters+4&&!triangles);
     Fx::condensation(true,true,{1,0,0},490);
     assert(Fx::fx.drift.y>0&&fabs(Fx::fx.coneRight.x)<.001f);
     Fx::condensation(true,false,{},0);
     assert(Fx::fx.release.live());
     now+=180;triangles=0;Fx::condensation(true,false,{},0);
-    assert(triangles>0&&Fx::fx.condensation<Fx::fx.release.size);
+    assert(!triangles&&Fx::fx.condensation<Fx::fx.release.size);
     now+=181;triangles=0;Fx::condensation(true,false,{},0);
-    assert(!triangles&&!Fx::fx.condensation);
+    assert(mistStarts==mistStops&&!triangles&&!Fx::fx.condensation);
     Fx::superboost(true,up,350);
     Fx::superboost(true,up,340);Fx::superboost(true,up,350);
     assert(Fx::fx.fronts==1);
     Fx::superboost(true,up,310);Fx::superboost(true,up,350);
     assert(Fx::fx.fronts==2);
-    puts("PASS persistent cone, turn drift, brake fade and Mach rearm");
+    puts("PASS four steam emitters, camera handoff, turn drift, brake fade and Mach rearm");
     int ratesFx[]={30,60,90,120,144};
     for(int fps:ratesFx){
         Fx::reset();dt=1.f/fps;
@@ -88,14 +90,14 @@
         int rings=starts[1],feet=footStarts,ends=stops[1];
         frame.actual=up*343;
         triangles=peakOpacity=0;update();
-        assert(triangles>0&&!Fx::fx.echo.id&&Fx::fx.wind==2&&Fx::fx.ring.id==11);
+        assert(!triangles&&!Fx::fx.echo.id&&Fx::fx.wind==2&&Fx::fx.ring.id==11);
         Time emitted=Fx::fx.sonic.start;
         for(int i=0;i<fps/6;i++){
             frame.pos=frame.pos+frame.actual*dt;update();
             assert((Fx::fx.sonic.origin-frame.pos).length()<1);
         }
         assert(Fx::fx.echo.id&&now-emitted>=80);
-        assert(Fx::fx.soles[0].count&&Fx::fx.soles[1].count);
+        assert(Fx::fx.feet[0].id&&Fx::fx.feet[1].id);
         for(int i=0;i<fps*3;i++)update();
         assert(Fx::fx.fronts==1&&Fx::fx.sonic.start==emitted&&!Fx::fx.sonic.live());
         assert(starts[1]==rings+2&&footStarts==feet&&stops[1]==ends+2);
@@ -126,22 +128,14 @@
     puts("PASS water wake on W, speed scaling, bridge and altitude cutoff");
     Fx::reset();triangles=peakOpacity=0;
     Fx::superboost(true,up,400);
-    assert(!Fx::fx.ring.id&&triangles==512&&peakOpacity>20&&peakOpacity<=66);
-    now+=80;triangles=0;Fx::superboost(true,up,400);assert(triangles==1024);
-    // Geometry must keep longitudinal depth and rotate with the flight axis.
+    assert(!Fx::fx.ring.id&&!triangles);
+    now+=80;Fx::superboost(true,up,400);assert(!triangles);
     for(V axis:{up,V{0,1,0},V{.001f,0,-1}.normal()}){
         V side=Fx::frontRight(axis,axis);
         assert(fabs(side.dot(axis))<.001f&&side.length()>.99f);
-        auto lip=Fx::frontSlice({},axis,side,2,.5f,.2f);
-        auto later=Fx::frontSlice({},axis,side,2,1.2f,.2f);
-        assert((lip.p[0]-lip.p[4]).dot(axis)>.6f);
-        assert((lip.p[4]-later.p[4]).length()>.01f);
     }
-    frame.cam={0,7,0};triangles=0;
-    Fx::pressureBand({},up,1,1,0);assert(!triangles);
-    frame.cam={0,-7,0};triangles=0;
     Fx::reset();Fx::loadVapor();Fx::superboost(true,up,400);
-    assert(triangles==512);frame.cam=oldCam;frame.dir=oldDir;
+    assert(!triangles);frame.cam=oldCam;frame.dir=oldDir;
     now+=79;Fx::superboost(true,up,400);assert(!Fx::fx.echo.id);
     ++now;Fx::superboost(true,up,400);assert(Fx::fx.echo.id);
     assert(Fx::fx.ring.id);Fx::superboost(false,up,100);
@@ -213,5 +207,5 @@
     assert(lines==base&&particles==before&&!Fx::fx.prints[0].live());
     assert(shots==bullets&&expl==explosions&&anim==plays);
     cfg.Effects=options;
-    puts("PASS surface selection, bridge, wake, paired pressure shells, brake, expiry, reset, no extra shots or explosions");
+    puts("PASS surface selection, bridge, wake, particle pressure waves, brake, expiry, reset, no extra shots or explosions");
 }

@@ -30,6 +30,7 @@ int heatSparks,heatFlames,hitMarkers;
 int particles,triangles,peakOpacity;
 int starts[3],stops[3],footStarts,footStops,soilHits,offsetCalls;
 char selectedAsset[90];
+int mistStarts,mistStops;float chaseBlur,chaseFov;
 bool packReady=false,packAccept=true;
 int packStarts[3],packStops[3],packFeet;
 bool fxWater,fxGrass,assets=true,particleOK=true;
@@ -84,7 +85,13 @@ Word* finish(){
         *reinterpret_cast<unsigned*>(args[4])=surfaceMaterial;
         response[0]=surfaceStatus;break;
     case SELECT_PARTICLE:save(selectedAsset,Text(args[0]));break;
+    case SET_CAM_FOV:chaseFov=value(args[1]);break;
+    case 0x6F0F77FBA9A8F2E6ULL:chaseBlur=value(args[1]);break;
     case Fx::loopAt:{
+        if(is(selectedAsset,"core")&&is(Text(args[0]),"ent_amb_steam")){
+            assert(argc==12&&assets&&value(args[7])>0);
+            response[0]=100+mistStarts++;break;
+        }
         if(is(selectedAsset,Fx::pack)){
             Text name=Text(args[0]);
             int index=is(name,"sonic_boom")?0:is(name,"air_distortion")?1:2;
@@ -113,6 +120,7 @@ Word* finish(){
         ++footStarts;response[0]=args[8]==14201?13:14;break;
     case Fx::loopScale:assert(argc==2&&value(args[1])>0);break;
     case Fx::loopStop:
+        if(args[0]>=100){++mistStops;break;}
         if(args[0]>=15&&args[0]<=17){++packStops[args[0]-15];break;}
         if(args[0]==13||args[0]==14){++footStops;break;}
         assert(args[0]>=10&&args[0]<=12);++stops[args[0]-10];break;
@@ -316,7 +324,7 @@ int main(){
     assert(configure("BlackWhite-Reference.ini")&&!settings.hidden);
     assert(cfg.Speedometer.Enabled&&cfg.Effects.Hover&&cfg.Effects.CrackMs==4500);
     assert(!configure("README.md")&&!settings.hidden);
-    save(path,"BlackWhite.ini");assert(configure(path));assert(count==641&&cfg.Effects.ConeDensity==1);
+    save(path,"BlackWhite.ini");assert(configure(path));assert(count==644&&cfg.Effects.ConeDensity==1);
     assert(settings.hidden&&settings.unlimited&&settings.interval==100);
     assert(is(cfg.Reticle.Style,"shield")&&cfg.Overheat.LaserMaxMs==5000&&cfg.Overheat.LaserCooldownMs==4000);
     press(121);assert(enabled&&invincible);
@@ -430,7 +438,7 @@ int main(){
     assert(vision.active);step(10);assert(!vision.active);
     step(3999);assert(!vision.active);step(1);assert(vision.active);
     held['R']=false;step();
-    puts("PASS 641 options, heat carryover, 5 s limit, 4 s cooldown");
+    puts("PASS 644 options, heat carryover, 5 s limit, 4 s cooldown");
     held[32]=true;step();assert(is(lastAnim,"charge"));held[32]=false;step(249);
     assert(!flight.air&&is(lastAnim,"launch"));step(700);
     #include "flight.inc"

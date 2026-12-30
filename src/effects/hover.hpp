@@ -60,6 +60,7 @@ void waterWake(V p,V side,float speed,float proximity){
         if(!spray.id&&fx.sprayRetry.every(600)){
             call(SELECT_PARTICLE,pack);
             spray.id=call(loopAt,"water_turbulance",p,rotation,scale,0,0,0,0);
+            report("water_turbulance",spray.id,"surface");
         }
         if(spray.id){
             call(loopOffsets,spray.id,p,rotation);

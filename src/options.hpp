@@ -909,10 +909,16 @@ struct CameraOptions {
     float PitchDeadZone;
     float MaxPitch;
     float PitchResponse;
+    float BoostDistance;
+    float BoostFov;
+    float BoostBlur;
     void load(const char* s){
         optional(s,"PitchDeadZone",PitchDeadZone,4.0f);
         optional(s,"MaxPitch",MaxPitch,89.9f);
         optional(s,"PitchResponse",PitchResponse,10.0f);
+        optional(s,"BoostDistance",BoostDistance,1.8f);
+        optional(s,"BoostFov",BoostFov,10.0f);
+        optional(s,"BoostBlur",BoostBlur,0.28f);
     }
 };
 struct DebugOptions {
@@ -990,12 +996,12 @@ struct EffectsOptions {
         optional(s,"SoftDustScale",SoftDustScale,0.28f);
         optional(s,"HardDustScale",HardDustScale,1.5f);
         optional(s,"ConeDensity",ConeDensity,1.0f);
-        optional(s,"SuperBoostConeMs",SuperBoostConeMs,650);
+        optional(s,"SuperBoostConeMs",SuperBoostConeMs,420);
         optional(s,"SecondRingDelayMs",SecondRingDelayMs,80);
-        optional(s,"TrailDensity",TrailDensity,1.2f);
+        optional(s,"TrailDensity",TrailDensity,0.85f);
         optional(s,"AirTrailSize",AirTrailSize,1.0f);
         optional(s,"AirTrailDynamicSizeMaxSpeed",AirTrailDynamicSizeMaxSpeed,500.0f);
-        optional(s,"AirTrailDynamicSizeMultiplier",AirTrailDynamicSizeMultiplier,6.0f);
+        optional(s,"AirTrailDynamicSizeMultiplier",AirTrailDynamicSizeMultiplier,3.2f);
         optional(s,"SonicBoomFXSize",SonicBoomFXSize,1.0f);
         optional(s,"AirDistortion",AirDistortion,true);
         optional(s,"WaterSprayScale",WaterSprayScale,1.0f);
