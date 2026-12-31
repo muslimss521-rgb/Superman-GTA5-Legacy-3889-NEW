@@ -74,3 +74,25 @@ for label, rate, lifetime in [('air_trail_line_e', 60, .20),
     print(label, rate, lifetime)
 check_curve('air_trail_line_e', 1, .125)
 print('air_trail distance rate 0.125')
+
+# The two RGBA curves are properties of the particle, independent of the
+# emitter rate and the per-source alpha multiplier controlled by the ASI.
+behaviours = ptr(particle + 0x128)
+num_behaviours = unpack_from('<H', data, particle + 0x130)[0]
+blocks = [ptr(behaviours + 8*i) for i in range(num_behaviours)]
+colour, = (b for b in blocks if unpack_from('<I', data, b + 8)[0] == 0x164aea72)
+props = ptr(colour + 0x10)
+curve = [(0., .18), (.2, .155), (.6, .025), (.8, 0.)]
+for i, key in enumerate((0x7fae9df8, 0x60500691)):
+    prop = ptr(props + i*8)
+    if (unpack_from('<I', data, prop + 0x68)[0] != key or
+            unpack_from('<HH', data, prop + 0x78) != (len(curve), len(curve))):
+        raise ValueError('Missing air_trail colour curve')
+    start = ptr(prop + 0x70)
+    for j, (age, alpha) in enumerate(curve):
+        inv = 1 / (age - curve[j-1][0]) if j else 0
+        expected = (age, inv, 0., 0., 1., 1., 1., alpha)
+        values = unpack_from('<8f', data, start + j*32)
+        if not all(abs(v - e) < 1e-5 for v, e in zip(values, expected)):
+            raise ValueError(f'Unexpected air_trail colour curve {i}, key {j}: {values}')
+print('air_trail white, alpha', [alpha for _, alpha in curve])

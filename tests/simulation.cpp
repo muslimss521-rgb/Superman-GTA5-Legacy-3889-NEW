@@ -23,7 +23,7 @@ bool touchingTarget;
 int impactTarget,impulses,ragdolls;
 V impulse,lever,dent,pedVelocity,targetVelocity;
 float dentPower,probeDistance;
-char lastText[128],speedText[128];int meters;V measured;
+char lastText[128],speedText[128],trailStatus[128],trailDetail[128];int meters;V measured;
 V commandedVelocity;float runHeading,simLimit=150,fixedCap;bool applySimLimit;
 float altitude=15,carBody=1000,carEngine=1000;
 int heatSparks,heatFlames,hitMarkers;
@@ -33,7 +33,8 @@ char selectedAsset[90];
 float ankleWidth=.16f,ringScale;bool isFlightTest;int mistStarts,mistStops;float chaseBlur,chaseFov;
 bool packReady=false,packAccept=true;
 int powerLoops,powerEnds,groundBreaks,shockwaves;
-float trailOpacity[21],footScale[2];int screenRects;
+float trailOpacity[23],footScale[2],innerScale[2];int screenRects;
+bool attached[23],duplicateLeftFoot;
 int expiredLoop;
 bool rejectPed=false;int pedCalls,entityCalls,whiteTrails;
 int packStarts[4],packStops[4],packFeet;
@@ -135,11 +136,11 @@ Word* finish(){
     }
     case DRAW_RECT:++screenRects;break;
     case Fx::loopAlpha:
-        if(args[0]<=20)trailOpacity[args[0]]=value(args[1]);
+        if(args[0]<=22)trailOpacity[args[0]]=value(args[1]);
         break;
     case Fx::loopOffsets:
         assert(argc==7);++offsetCalls;
-        assert(args[0]!=13&&args[0]!=14);
+        assert(args[0]!=13&&args[0]!=14&&args[0]!=21&&args[0]!=22);
         if(args[0]>=15&&args[0]<=18)
             wavePosition[args[0]-15]={value(args[1]),value(args[2]),value(args[3])};
         break;
@@ -148,19 +149,28 @@ Word* finish(){
         assert(argc==5&&value(args[1])==1&&value(args[2])==1&&value(args[3])==1);
         ++whiteTrails;break;
     case Fx::loopPedBone:
-    case Fx::loopBone:
+    case Fx::loopBone:{
         assert(argc==13);
         if(code==Fx::loopPedBone){++pedCalls;if(rejectPed)break;}
         else ++entityCalls;
         if(is(selectedAsset,Fx::pack)){
             assert(is(Text(args[0]),"air_trail"));
             if(!packAccept)break;
-            ++packFeet;
         }else assert(false);
         assert(args[8]==14201||args[8]==52301||args[8]==18905||args[8]==57005);
-        ++footStarts;response[0]=args[8]==14201?13:args[8]==52301?14:args[8]==18905?19:20;break;
+        int id=args[8]==14201?13:args[8]==52301?14:args[8]==18905?19:20;
+        assert(value(args[2])==0&&value(args[3])==0&&value(args[9])>0);
+        assert(value(args[4])==(id<=14?-.055f:0.f));
+        if(id<=14&&attached[id]){
+            if(id==13&&duplicateLeftFoot){response[0]=id;break;}
+            id+=8;
+        }
+        assert(!attached[id]);
+        attached[id]=true;++packFeet;++footStarts;response[0]=id;break;
+    }
     case Fx::loopScale:
         if(args[0]==13||args[0]==14)footScale[args[0]-13]=value(args[1]);
+        if(args[0]==21||args[0]==22)innerScale[args[0]-21]=value(args[1]);
         if(args[0]>=15&&args[0]<=18)waveScale[args[0]-15]=value(args[1]);
         if(args[0]==15)ringScale=value(args[1]);
         assert(argc==2&&value(args[1])>0);break;
@@ -168,11 +178,14 @@ Word* finish(){
         if(args[0]>=30&&args[0]<90){++powerEnds;break;}
         if(args[0]>=100){++mistStops;break;}
         if(args[0]>=15&&args[0]<=18){++packStops[args[0]-15];break;}
-        if(args[0]==13||args[0]==14||args[0]==19||args[0]==20){++footStops;break;}
+        if(args[0]==13||args[0]==14||(args[0]>=19&&args[0]<=22)){
+            assert(attached[args[0]]);attached[args[0]]=false;++footStops;break;
+        }
         assert(args[0]>=10&&args[0]<=12);++stops[args[0]-10];break;
     case Fx::loopAlive:
         if(expiredLoop&&int(args[0])==expiredLoop){
-            if(expiredLoop>=15&&expiredLoop<=18)++packStops[expiredLoop-15];else ++footStops;
+            if(expiredLoop>=15&&expiredLoop<=18)++packStops[expiredLoop-15];
+            else{assert(attached[expiredLoop]);attached[expiredLoop]=false;++footStops;}
             expiredLoop=0;
         }else response[0]=1;
         break;
@@ -231,6 +244,8 @@ Word* finish(){
     case HAS_WEAPON_ASSET_LOADED:response[0]=weaponReady;break;
     case DRAW_LIGHT_WITH_RANGE:++screenLights;break;
     case TEXT_ADD:
+        if(strstr(Text(args[0]),"Trails "))save(trailStatus,Text(args[0]));
+        if(strstr(Text(args[0]),"Outer "))save(trailDetail,Text(args[0]));
         if(is(Text(args[0]),"KM/H")){save(speedText,lastText);++meters;}
         save(lastText,Text(args[0]));break;
     case GET_ENTITY_VELOCITY:
@@ -393,7 +408,7 @@ int main(){
     assert(cfg.Camera.SpeedFovGain==25&&cfg.Camera.MaxFlightFov==80);
     assert(cfg.Speedometer.Enabled&&cfg.Effects.Hover&&cfg.Effects.CrackMs==4500);
     assert(!configure("README.md")&&!settings.hidden);
-    save(path,"BlackWhite.ini");assert(configure(path));assert(count==709&&cfg.Effects.SonicBoomFXAlpha==1.f);
+    save(path,"BlackWhite.ini");assert(configure(path));assert(count==712&&cfg.Effects.SonicBoomFXAlpha==1.f);
     assert(settings.hidden&&settings.unlimited&&settings.interval==100);
     assert(is(cfg.Reticle.Style,"shield")&&cfg.Overheat.LaserMaxMs==5000&&cfg.Overheat.LaserCooldownMs==4000);
     press(121);assert(enabled&&invincible);
@@ -518,7 +533,7 @@ int main(){
     assert(vision.active);step(10);assert(!vision.active);
     step(3999);assert(!vision.active);step(1);assert(vision.active);
     held['R']=false;step();
-    puts("PASS 709 options, heat carryover, 5 s limit, 4 s cooldown");
+    puts("PASS 712 options, heat carryover, 5 s limit, 4 s cooldown");
     held[32]=true;step();assert(is(lastAnim,"charge"));held[32]=false;step(249);
     assert(!flight.air&&is(lastAnim,"launch"));step(700);
     #include "flight.inc"

@@ -12,13 +12,24 @@
     fxWater=false;now+=500;Fx::tick();Fx::tick();assert(is(selectedAsset,Fx::pack)&&is(lastParticle,"thunderclap_dust"));
     frame.actual={0,42,0};flight.current=State::FlightNormal;altitude=20;
     assert(cfg.Effects.HandTrailAlpha==0&&cfg.Effects.FootTrailAlpha==1);
+    assert(cfg.Effects.FootTrailOuterAlpha==.55f&&cfg.Effects.FootTrailInnerAlpha==1.f);
+    assert(cfg.Effects.FootTrailInnerScale==.5f);
+    auto bothLayers=[](){
+        auto& t=Fx::fx.trails;
+        assert(t[0].id==13&&t[1].id==14&&t[2].id==21&&t[3].id==22);
+        assert(!t[4].id&&!t[5].id);
+        for(int side=0;side<2;side++){
+            assert(footScale[side]>0&&fabs(innerScale[side]-.5f*footScale[side])<.001f);
+            assert(trailOpacity[21+side]>0&&fabs(trailOpacity[13+side]-.55f*trailOpacity[21+side])<.001f);
+        }
+    };
     assert(cfg.Effects.BoostTrailAlpha==.55f&&cfg.Effects.AirTrailPedBone);
     int base=lines;input.y=1;Fx::tick();assert(lines==base&&!Fx::fx.trails[0].id&&!Fx::fx.trails[1].id);
     input.x=1;Fx::tick();assert(!Fx::fx.bend);input.x=0;
     frame.actual={30,30,0};Fx::tick();assert(!Fx::fx.bend&&lines==base);
     input.y=0;flight.current=State::Boost;frame.actual={0,42,0};Fx::tick();assert(Fx::fx.bend>0);
     assert(Fx::fx.trails[0].id==13&&Fx::fx.trails[1].id==14&&trailOpacity[13]>0);
-    assert(!Fx::fx.trails[2].id&&!Fx::fx.trails[3].id);
+    bothLayers();
     Fx::reset();packReady=false;
     int initialFeet=packFeet,initialPed=pedCalls,initialWhite=whiteTrails;
     Fx::tick();assert(Fx::fx.wind==1&&!Fx::fx.trails[0].id);
@@ -31,11 +42,14 @@
     Fx::tick();assert(!Fx::fx.custom);
     int priorStops=footStops;
     packReady=true;now+=1001;triangles=0;Fx::tick();
-    assert(Fx::fx.custom&&packFeet==initialFeet+2&&footStops==priorStops&&!triangles);
+    assert(Fx::fx.custom&&packFeet==initialFeet+4&&footStops==priorStops&&!triangles);
     cfg.Effects.BoostTrailAlpha=0;
+    cfg.Effects.DebugFx=true;
     flight.current=State::SuperBoost;frame.actual={0,400,0};
     frame.eye=frame.pos+V{0,.68f,.12f};
     triangles=screenRects=0;now+=16;Fx::tick();
+    assert(strstr(trailStatus,"Trails 4/4  Feet 2/2")&&strstr(trailDetail,"Outer 13/14  Inner 21/22  Hands 0/0"));
+    cfg.Effects.DebugFx=false;
     auto together=[](){
         assert(Fx::fx.ring.id==15&&Fx::fx.echo.id==16&&Fx::fx.slowWave.id==18);
         for(int i:{1,3}){
@@ -46,7 +60,7 @@
     together();
     assert(waveStart[0]==now&&waveScale[1]==1&&waveScale[3]==1&&!triangles);
     assert((Fx::fx.sonic.origin-frame.eye).length()<.001f);
-    assert(trailOpacity[13]==1.f&&trailOpacity[14]==1.f&&!Fx::fx.trails[2].id&&!Fx::fx.trails[3].id);
+    bothLayers();assert(trailOpacity[21]==1.f&&trailOpacity[22]==1.f);
     now+=120;Fx::tick();together();assert(!screenRects);
     now+=129;Fx::tick();together();assert(waveScale[1]>1&&waveScale[1]==waveScale[3]);
     ++now;Fx::tick();assert(!Fx::fx.echo.id&&Fx::fx.slowWave.id);
@@ -62,21 +76,49 @@
     puts("PASS same-frame ring and refraction starts with 350/250/750 ms lifetimes");
     frame.pos={};frame.eye={};frame.cam={0,-7,1};Fx::fx.lastPos={};
     for(int i:{0,1,3})assert(packStarts[i]==1&&packStops[i]==1);
-    assert(packFeet==initialFeet+2&&mistStarts==beforeMist&&pedCalls==initialPed+2&&whiteTrails==initialWhite+2&&!triangles);
+    assert(packFeet==initialFeet+4&&mistStarts==beforeMist&&pedCalls==initialPed+4&&whiteTrails==initialWhite+4&&!triangles);
     assert(Fx::fx.lastAlpha==1.f);
     ankleWidth=.29f;now+=16;Fx::tick();
-    assert(packFeet==initialFeet+2&&pedCalls==initialPed+2);
+    bothLayers();assert(packFeet==initialFeet+4&&pedCalls==initialPed+4);
     puts("PASS persistent bone attachments without manual foot offsets");
     int priorEntity=entityCalls;
     rejectPed=true;Fx::stopTrails();now+=16;Fx::tick();
-    assert(pedCalls==initialPed+4&&entityCalls==priorEntity+2&&whiteTrails==initialWhite+4);
+    assert(pedCalls==initialPed+8&&entityCalls==priorEntity+4&&whiteTrails==initialWhite+8);
     assert(Fx::fx.trails[0].id==13&&Fx::fx.trails[1].id==14);
     rejectPed=false;
     Fx::fadeTrails();now+=90;Fx::fadeTrails();
-    assert(trailOpacity[13]==.5f&&trailOpacity[14]==.5f);
+    bothLayers();assert(trailOpacity[21]==.5f&&trailOpacity[22]==.5f);
     now+=90;Fx::fadeTrails();
     for(auto& trail:Fx::fx.trails)assert(!trail.id);
-    puts("PASS two white native trails, ped rejection fallback and zero airborne polygons");
+    puts("PASS two white layers per foot, diagnostics, bone fallback, shared fade and no airborne polygons");
+    {
+        int started=footStarts,stopped=footStops;
+        auto options=cfg.Effects;
+        cfg.Effects.BoostTrailAlpha=.55f;
+        duplicateLeftFoot=true;
+        Fx::boost(300,false);
+        assert(footStarts==started+3&&footStops==stopped&&!Fx::fx.trails[2].id);
+        assert(Fx::fx.failedStarts==1&&footScale[0]==4.f&&innerScale[1]==2.f);
+        duplicateLeftFoot=false;
+        now+=49;Fx::boost(300,false);assert(footStarts==started+3);
+        now++;Fx::boost(300,false);bothLayers();
+        assert(footStarts==started+4&&footStops==stopped&&trailOpacity[21]==.55f);
+        Fx::boost(750,true);bothLayers();
+        assert(footStarts==started+4&&innerScale[0]==3.f&&trailOpacity[21]==1.f);
+        expiredLoop=22;Fx::boost(750,true);bothLayers();
+        assert(footStarts==started+5&&footStops==stopped+1);
+        assert(!Fx::fx.lostFeet[0]&&Fx::fx.lostFeet[1]==1);
+        cfg.Effects.FootTrailInnerScale=.25f;
+        cfg.Effects.FootTrailAlpha=.5f;Fx::boost(750,true);
+        assert(footScale[0]==6.f&&innerScale[0]==1.5f&&trailOpacity[22]==.5f);
+        cfg.Effects.FootTrailInnerAlpha=0;Fx::boost(750,true);
+        assert(footStops==stopped+3&&attached[13]&&attached[14]&&!attached[21]&&!attached[22]);
+        cfg.Effects.FootTrailAlpha=0;cfg.Effects.HandTrailAlpha=.7f;Fx::boost(750,true);
+        assert(!attached[13]&&!attached[14]&&attached[19]&&attached[20]);
+        Fx::stopTrails();assert(footStarts==footStops);
+        cfg.Effects=options;
+        puts("PASS independent inner retry, duplicate handle guard, mode change, optional hands and layer controls");
+    }
     fxWater=true;waterLevel=-1;altitude=10;
     now+=16;Fx::tick();now+=16;Fx::tick();assert(packStarts[2]==1);
     altitude=.6f;now+=16;Fx::tick();assert(packStops[2]==1);
@@ -96,7 +138,7 @@
     now+=16;Fx::tick();assert(!Fx::fx.trails[0].id&&!Fx::fx.trails[1].id);
     flight.current=State::SuperBoost;frame.actual={0,750,0};
     now+=16;Fx::tick();int stableFeet=footStarts;
-    assert(Fx::fx.trails[0].id==13&&Fx::fx.trails[1].id==14);
+    bothLayers();assert(footScale[0]==6.f&&innerScale[0]==3.f);
     for(int i=0;i<20;i++){now+=25;frame.pos.y+=18.75f;Fx::tick();}
     assert(!triangles&&footStarts==stableFeet&&!Fx::fx.ring.id);
     flight.current=State::BoostExit;now+=25;Fx::tick();
@@ -122,19 +164,19 @@
                 frame.pos=frame.pos+frame.dir*(target*dt);
                 Fx::tick(frame.dir*((target-physical)*dt));
                 assert(!Fx::fx.fading&&footStarts==starts&&footStops==stops);
-                for(float scale:footScale)assert(fabs(scale-Fx::trailScale(target))<.001f);
+                bothLayers();for(float scale:footScale)assert(fabs(scale-Fx::trailScale(target))<.001f);
             }
             // Position still advances during a short velocity read dropout.
             frame.actual={};
             for(int i=0;i<4;i++){
                 now+=33;frame.pos=frame.pos+frame.dir*(target*dt);Fx::tick();
                 assert(!Fx::fx.fading&&footStarts==starts&&footStops==stops);
-                for(float scale:footScale)assert(fabs(scale-Fx::trailScale(target))<.001f);
+                bothLayers();for(float scale:footScale)assert(fabs(scale-Fx::trailScale(target))<.001f);
             }
             // An unrelated relocation must break the trail even on an assisted frame.
             frame.actual=frame.dir*physical;
             now+=33;frame.pos.x+=500;Fx::tick(frame.dir*((target-physical)*dt));
-            assert(footStops==stops+2&&footStarts==starts+2);
+            assert(footStops==stops+4&&footStarts==starts+4);
             Fx::reset();assert(footStarts==footStops);
         }
         frame=saved;cfg.Effects=options;

@@ -1053,6 +1053,9 @@ struct EffectsOptions {
     float AirTrailAlpha;
     float BoostTrailAlpha;
     float FootTrailAlpha;
+    float FootTrailOuterAlpha;
+    float FootTrailInnerAlpha;
+    float FootTrailInnerScale;
     float HandTrailAlpha;
     int TrailFadeMs;
     float AirTrailSize;
@@ -1122,6 +1125,9 @@ struct EffectsOptions {
         optional(s,"AirTrailAlpha",AirTrailAlpha,1.0f);
         optional(s,"BoostTrailAlpha",BoostTrailAlpha,0.55f);
         optional(s,"FootTrailAlpha",FootTrailAlpha,1.0f);
+        optional(s,"FootTrailOuterAlpha",FootTrailOuterAlpha,0.55f);
+        optional(s,"FootTrailInnerAlpha",FootTrailInnerAlpha,1.0f);
+        optional(s,"FootTrailInnerScale",FootTrailInnerScale,0.50f);
         optional(s,"HandTrailAlpha",HandTrailAlpha,0.0f);
         optional(s,"TrailFadeMs",TrailFadeMs,180);
         optional(s,"AirTrailSize",AirTrailSize,1.0f);

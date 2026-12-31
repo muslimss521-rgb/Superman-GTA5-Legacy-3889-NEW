@@ -88,8 +88,7 @@ void tick(V correction={}){
         if(sonic&&measured)fx.sonicSpeed=speed;
         else if(!sonic)fx.sonicSpeed=0;
         if(measured)fx.trailSpeed=trailMps;
-        // Leave the two sources attached. The distance curve emits along
-        // the bone's path without spawning extra loops on a long step.
+        // The distance curve fills the path without restarting either layer.
         boost(trailMps,sonic);
     }
     if(moving&&!plainForward&&speed>1){
@@ -106,12 +105,16 @@ void tick(V correction={}){
     fx.wasPowered=fast;fx.axis=axis;fx.speed=speed;
     fx.lastPos=frame.pos;fx.sample=now;fx.sampled=true;
     if(air&&fx.status.busy()){
-        int trailsLive=0;
-        for(auto& trail:fx.trails)if(trail.id)++trailsLive;
+        int trailsLive=0,wanted=0,feet[2]={};
+        for(int i=0;i<trailCount;i++){
+            if(limbAlpha(i)>0)++wanted;
+            if(!fx.trails[i].id)continue;
+            ++trailsLive;
+            if(trailSources[i].foot>=0)++feet[trailSources[i].foot];
+        }
         char summary[112];
-        sprintf(summary,"YPT %s  Trails %d/%d  Feet %s/%s  Ring %d",
-            fx.custom?"OK":"missing",trailsLive,(e.FootTrailAlpha>0?2:0)+(e.HandTrailAlpha>0?2:0),
-            fx.trails[0].id?"bone":"-",fx.trails[1].id?"bone":"-",int(fx.ring.id!=0));
+        sprintf(summary,"YPT %s  Trails %d/%d  Feet %d/%d  Ring %d",
+            fx.custom?"OK":"missing",trailsLive,wanted,feet[0],feet[1],int(fx.ring.id!=0));
         label(summary,.32f,.16f,.34f);
     }
     if(e.DebugFx){
@@ -119,13 +122,16 @@ void tick(V correction={}){
         sprintf(msg,"FX %d/frame %d/s   Fronts %u   Brakes %u   X/Ctrl/Hard %u/%u/%u",
             fx.budget.used,fx.budget.count,fx.fronts,fx.stops,fx.landings[1],fx.landings[2],fx.landings[3]);
         label(msg,.025f,.045f,.32f);
-        sprintf(msg,"YPT %s  Feet %d/%d Hands %d/%d A%.2f x%.1f  Slow %d  Sonic %d  Refraction %d Lost %u/%u Failed %u",
+        sprintf(msg,"YPT %s  Outer %d/%d  Inner %d/%d  Hands %d/%d",
             fx.custom?"OK":"missing",fx.trails[0].id,fx.trails[1].id,fx.trails[2].id,fx.trails[3].id,
-            fx.fading?0.f:fx.lastAlpha,trailScale(trailMps),fx.slowWave.id,
-            fx.ring.id,fx.echo.id,fx.lostFeet[0],fx.lostFeet[1],fx.failedStarts);
+            fx.trails[4].id,fx.trails[5].id);
         label(msg,.025f,.07f,.32f);
+        sprintf(msg,"Slow %d  Sonic %d  Refraction %d  Lost %u/%u  Failed %u",
+            fx.slowWave.id,fx.ring.id,fx.echo.id,fx.lostFeet[0],fx.lostFeet[1],fx.failedStarts);
+        label(msg,.025f,.145f,.32f);
         if(fast){
-            sprintf(msg,"Trail step %.2f m   Assist %.2f m   %.0f m/s",step.length(),correction.length(),trailMps);
+            sprintf(msg,"Trail step %.2f m   Assist %.2f m   %.0f m/s   A%.2f x%.1f",
+                step.length(),correction.length(),trailMps,fx.fading?0.f:fx.lastAlpha,trailScale(trailMps));
             label(msg,.025f,.12f,.32f);
         }
         if(fx.chase.id){

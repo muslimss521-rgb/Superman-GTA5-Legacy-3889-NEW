@@ -175,6 +175,13 @@ struct Chase {
 struct Segment {V a,b;};
 constexpr Word loopEntity=0x1AE42C1660FD6517ULL;
 V localFx(V world){return vector(GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS,frame.hero,world);}
+struct TrailSource {int bone,foot;bool inner;Text label;};
+constexpr TrailSource trailSources[]={
+    {14201,0,false,"left foot outer"}, {52301,1,false,"right foot outer"},
+    {14201,0,true, "left foot inner"}, {52301,1,true, "right foot inner"},
+    {18905,-1,false,"left hand"},      {57005,-1,false,"right hand"}
+};
+constexpr int trailCount=sizeof(trailSources)/sizeof(trailSources[0]);
 struct Runtime {
     Timer status;
     bool custom,requestedPack;
@@ -186,7 +193,7 @@ struct Runtime {
         Timer ringRetry,fastRetry,slowRetry;
     } waveClock;
     float trailSpeed,sonicSpeed;
-    Loop trails[4],ring,echo; Timer retry[4];
+    Loop trails[trailCount],ring,echo; Timer retry[trailCount];
     Chase chase;
     Loop slowWave;
     bool fading;

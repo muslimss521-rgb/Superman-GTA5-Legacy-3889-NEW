@@ -34,23 +34,25 @@ float trailScale(float speed){
     return clamp(e.AirTrailSize*(1+(multiplier-1)*t),.05f,10);
 }
 float limbAlpha(int i){
-    return clamp(i<2?cfg.Effects.FootTrailAlpha:cfg.Effects.HandTrailAlpha,0,1);
+    const auto& e=cfg.Effects;
+    const auto& src=trailSources[i];
+    if(src.foot<0)return clamp(e.HandTrailAlpha,0,1);
+    float alpha=src.inner?e.FootTrailInnerAlpha:e.FootTrailOuterAlpha;
+    return clamp(e.FootTrailAlpha,0,1)*clamp(alpha,0,1);
 }
 void fadeTrails(){
     bool live=false;
-    for(int i=0;i<4;i++)if(fx.trails[i].id)live=true;
+    for(auto& trail:fx.trails)if(trail.id)live=true;
     if(!live)return;
     if(!fx.fading){fx.fadeStart=now;fx.fading=true;}
     float t=float(now-fx.fadeStart)/clamp(cfg.Effects.TrailFadeMs,1,1000);
     if(t>=1){stopTrails();return;}
-    for(int i=0;i<4;i++){
+    for(int i=0;i<trailCount;i++){
         float alpha=fx.lastAlpha*limbAlpha(i)*(1-t);
         if(fx.trails[i].id)call(loopAlpha,fx.trails[i].id,alpha);
     }
 }
 void boost(float speed,bool super){
-    constexpr int bones[]={14201,52301,18905,57005};
-    constexpr Text labels[]={"left foot","right foot","left hand","right hand"};
     float fraction=clamp(speed/modeSpeed(super),0,1);
     float size=super?cfg.Effects.SuperBoostTrailMax/14.f:cfg.Effects.BoostTrailMax/6.f;
     float density=clamp(cfg.Effects.TrailDensity,0,2);
@@ -61,33 +63,40 @@ void boost(float speed,bool super){
         clamp(cfg.Effects.BoostTrailAlpha,0,1)*clamp(fraction*1.5f,.35f,1));
     if(cfg.Effects.AirTrailAlpha<=0){stopTrails();return;}
     fx.lastAlpha=clamp(strength,0,1);
-    float scale=clamp(trailScale(speed)*size,.05f,10);
-    // Keep the native bone attachment continuous as the animation changes.
-    for(int i=0;i<4;i++){
+    float fullScale=clamp(trailScale(speed)*size,.05f,10);
+    // Both layers use the same local heel position. A missing layer retries
+    // independently without stopping the other foot or its wider trail.
+    for(int i=0;i<trailCount;i++){
+        const auto& src=trailSources[i];
         auto& trail=fx.trails[i];
-        if(limbAlpha(i)<=0){trail.stop();continue;}
+        float alpha=limbAlpha(i);
+        if(alpha<=0){trail.stop();fx.retry[i]={};continue;}
+        float scale=src.inner?clamp(fullScale*clamp(cfg.Effects.FootTrailInnerScale,.1f,1),.05f,10):fullScale;
         if(trail.id&&!call(loopAlive,trail.id)){
-            if(cfg.Effects.DebugFx)logLine("Trail expired",labels[i]);
+            if(cfg.Effects.DebugFx)logLine("Trail expired",src.label);
             trail.id=0;
             fx.retry[i]={};
-            if(i<2)++fx.lostFeet[i];
+            if(src.foot>=0)++fx.lostFeet[src.foot];
         }
         if(!trail.id&&fx.custom&&!fx.packGrace.running&&fx.retry[i].every(50)){
             Text name="air_trail";
-            int bone=int(call(GET_PED_BONE_INDEX,frame.hero,bones[i]));
-            if(bone<0){logLine("Trail bone missing",labels[i]);continue;}
+            int bone=int(call(GET_PED_BONE_INDEX,frame.hero,src.bone));
+            if(bone<0){logLine("Trail bone missing",src.label);continue;}
             auto attach=[&](Word native){
                 call(SELECT_PARTICLE,pack);
-                return call(native,name,frame.hero,i<2?V{0,0,-.055f}:V{},V{},bone,scale,0,0,0);
+                int id=int(call(native,name,frame.hero,src.foot>=0?V{0,0,-.055f}:V{},V{},bone,scale,0,0,0));
+                // Never resize or stop an existing source via a duplicate handle.
+                for(auto& other:fx.trails)if(other.id==id)return 0;
+                return id;
             };
             if(cfg.Effects.AirTrailPedBone)trail.id=attach(loopPedBone);
             if(!trail.id)trail.id=attach(loopBone);
-            report(name,trail.id,labels[i]);
+            report(name,trail.id,src.label);
             if(!trail.id)++fx.failedStarts;
             else call(loopColour,trail.id,1.f,1.f,1.f,0);
         }
         if(trail.id){
-            call(loopAlpha,trail.id,fx.lastAlpha*limbAlpha(i));
+            call(loopAlpha,trail.id,fx.lastAlpha*alpha);
             call(loopScale,trail.id,scale);
         }
     }
