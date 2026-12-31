@@ -24,8 +24,7 @@ void tick(){
     bool stopping=state==State::BoostExit||state==State::Brake||state==State::AirStop;
     bool jump=fx.sampled&&(now-fx.sample>180||(frame.pos-fx.lastPos).length()>5+2*dt*(speed+fx.speed));
     if(jump||events.launch||!air){
-        fx.samples=0;fx.trailGain=0;
-        fx.axis={};fx.side={};fx.bend=fx.speed=fx.compression=0;
+        fx.axis={};fx.side={};fx.bend=fx.speed=0;
         fx.brake={};fx.wasPowered=false;
         stopFeet();
         if(jump){fx.sonic={};fx.pass.set(100);}
@@ -51,7 +50,6 @@ void tick(){
         else{fx.foamCount=0;if(!plainForward&&e.Hover&&hovering(state))hover();}
     }
     if(!fx.foamCount){fx.spray.stop();fx.sprayRetry={};}
-    fx.compression+=((fast?1.f:0.f)-fx.compression)*filterGain(17);
     if(e.Brake)brake(air&&!plainForward&&(moving||stopping),fast,stopping,speed);
     bool trails=sonic?e.SuperBoost:e.Boost;
     if(!air||!trails||fx.submerged)stopFeet();
@@ -63,8 +61,6 @@ void tick(){
         if(fast&&trails&&!fx.submerged)boost(speed,sonic);
         fx.side=side;
     }else{fx.bend=0;}
-    bool drawFast=fast&&trails&&speed>1&&(sonic?e.SuperBoostTrailMax>0:e.BoostTrailMax>0&&e.BoostTrailAlpha>0);
-    if(air&&!jump)footWake(axis,speed,drawFast,sonic,plainForward&&e.Flight);
     if(!air)fx.chase.close();
 
     superboost(!fx.submerged&&e.SuperBoost&&sonic&&cfg.Flight.SonicBoom,axis,speed);
@@ -76,9 +72,9 @@ void tick(){
         sprintf(msg,"FX %d/frame %d/s   Fronts %u   Brakes %u   X/Ctrl/Hard %u/%u/%u",
             fx.budget.used,fx.budget.count,fx.fronts,fx.stops,fx.landings[1],fx.landings[2],fx.landings[3]);
         label(msg,.025f,.045f,.32f);
-        sprintf(msg,"YPT %s  L/R %d/%d  Slow %d  Sonic %d  Refraction %d",
+        sprintf(msg,"YPT %s  L/R %d/%d A%.2f x%.1f  Slow %d  Sonic %d  Refraction %d",
             fx.custom?"OK":fx.loaded?"legacy":"missing",fx.feet[0].id,fx.feet[1].id,
-            fx.slowWave.id,
+            fx.fading?0.f:fx.lastAlpha,trailScale(speed),fx.slowWave.id,
             fx.ring.id,fx.echo.id);
         label(msg,.025f,.07f,.32f);
     }

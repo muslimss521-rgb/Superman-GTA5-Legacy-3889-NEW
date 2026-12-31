@@ -50,32 +50,6 @@ void clearWave(){
     fx.ring.stop();fx.echo.stop();fx.slowWave.stop();
     fx.sonic={};
 }
-// Sweep an irregular conical band behind the shoulders. Both lips of the
-// front expand, so a side view shows depth instead of a screen-space disc.
-void condensation(Time age,int delay,bool second){
-    if(!cfg.Effects.RingMist||age<Time(clamp(delay,0,1000)))return;
-    float t=clamp((float(age)-delay)/clamp(float(fx.sonic.duration)-delay,1,1000),0,1);
-    float envelope=clamp(t*9,0,1)*(1-t*t);
-    float gain=cfg.Effects.SonicBoomFXAlpha*(second?.65f:1.f);
-    int alpha=int(100*clamp(gain,0,1)*envelope);
-    if(!alpha)return;
-    V axis=fx.sonic.normal;
-    V center=fx.sonic.origin-axis*(second?.48f:0.f);
-    float radius=.36f+fx.sonic.size*(second?.52f:.63f)*t;
-    float depth=(.65f+.45f*t)*(second?.62f:1.f);
-    int n=dt>.033f?12:20;
-    V inner{},outer{};
-    V x=radial(axis,0),y=cross(axis,x);
-    for(int i=0;i<=n;++i){
-        float a=6.2831853f*i/n;
-        V outward=x*cosine(a)+y*sine(a);
-        float turbulence=.06f*sine(a*5+t*9)+.035f*cosine(a*3-t*5);
-        V edge=center+outward*(radius+turbulence);
-        V tail=center-axis*(depth+turbulence)+outward*(radius+.32f+2*turbulence);
-        if(i)mistQuad(inner,edge,tail,outer,int(alpha*(.72f+2*turbulence)));
-        inner=edge;outer=tail;
-    }
-}
 void flightPostFx(Time age){
     auto& c=fx.chase;
     if(!c.id)return;
@@ -125,8 +99,6 @@ void superboost(bool active,V axis,float speed){
         if(speed>1)fx.sonic.normal=axis;
         fx.sonic.origin=frame.pos+fx.sonic.normal*(.48f-5.8f*phase*phase);
     }
-    condensation(age,e.RingDelayMs,false);
-    condensation(age,e.SecondRingDelayMs,true);
     auto layer=[&](Loop& loop,bool& attempted,int delay,float gain){
         Time start=Time(clamp(delay,0,1000));
         if(age>=start)wave(loop,attempted,age-start,gain);

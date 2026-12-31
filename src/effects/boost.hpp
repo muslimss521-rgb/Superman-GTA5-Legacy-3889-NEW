@@ -32,6 +32,7 @@ void loadVapor(){
     }
 }
 void stopFeet(){
+    fx.fading=false;fx.lastAlpha=0;
     for(auto& foot:fx.feet)foot.stop();
     for(auto& retry:fx.retry)retry={};
 }
@@ -56,80 +57,40 @@ void boost(float speed,bool super){
     if(size<=0||!density){stopFeet();return;}
     if(!super&&cfg.Effects.BoostTrailAlpha<=0){fadeFeet();return;}
     fx.fading=false;
-    float strength=density*fx.compression*(super?clamp(speed/500.f,0,1):
+    float strength=density*clamp(cfg.Effects.AirTrailAlpha,0,1)*(super?1.f:
         clamp(cfg.Effects.BoostTrailAlpha,0,1)*clamp((fraction-.45f)/.55f,0,1));
-    fx.lastAlpha=strength;
+    if(cfg.Effects.AirTrailAlpha<=0){stopFeet();return;}
+    fx.lastAlpha=clamp(strength,0,1);
     float scale=clamp((fx.custom?trailScale(speed):1.f)*size,.05f,10);
     for(int i=0;i<2;i++){
         auto& foot=fx.feet[i];
         if(!fx.custom&&!fx.loaded)foot.stop();
-        if(foot.id&&!call(loopAlive,foot.id))foot.id=0;
+        if(foot.id&&!call(loopAlive,foot.id)){
+            if(cfg.Effects.DebugFx)logLine("Trail expired",i?"right":"left");
+            foot.id=0;
+        }
         if(!foot.id&&(fx.custom||fx.loaded)&&fx.retry[i].every(750)){
             int bone=int(call(GET_PED_BONE_INDEX,frame.hero,soles[i]));
             if(bone<0){logLine("Foot bone missing",i?"right":"left");continue;}
             Text name=fx.custom?"air_trail":"bw_condensation";
-            call(SELECT_PARTICLE,fx.custom?pack:vapor);
-            foot.id=call(loopBone,name,frame.hero,V{0,0,-.055f},V{},bone,scale,0,0,0);
-            report(name,foot.id,i?"right":"left");
+            auto attach=[&](Word native){
+                call(SELECT_PARTICLE,fx.custom?pack:vapor);
+                return call(native,name,frame.hero,V{0,0,-.055f},V{},bone,scale,0,0,0);
+            };
+            bool ped=fx.custom&&cfg.Effects.AirTrailPedBone;
+            if(ped)foot.id=attach(loopPedBone);
+            if(!foot.id){
+                if(ped&&cfg.Effects.DebugFx)logLine("Trail ped rejected, trying entity",i?"right":"left");
+                foot.id=attach(loopBone);
+                ped=false;
+            }
+            report(name,foot.id,ped?(i?"right ped":"left ped"):(i?"right entity":"left entity"));
+            if(foot.id&&fx.custom)call(loopColour,foot.id,1.f,1.f,1.f,0);
         }
         if(foot.id){
             call(loopAlpha,foot.id,clamp(strength,0,1));
             call(loopScale,foot.id,scale);
         }
-    }
-}
-}
-
-namespace BW::Fx {
-// Reconstruct the path between physics samples, even if a single step spans
-// more than the entire visible trail. Budget is independent of travel distance.
-void footWake(V axis,float speed,bool fast,bool super,bool cruise){
-    if(!cfg.Effects.TrailBridge||!cfg.Effects.TrailDensity||fx.submerged){
-        fx.samples=0;fx.trailGain=0;return;
-    }
-    float target=fast?fx.lastAlpha:cruise?.115f:0.f;
-    float fade=clamp(cfg.Effects.TrailFadeMs,1,1000)*.001f;
-    fx.trailGain=target>=fx.trailGain?target:clamp(fx.trailGain-dt/fade,target,2);
-    if(fx.trailGain<.01f||speed<3){fx.samples=0;return;}
-    Runtime::Track current{};
-    current.axis=axis;
-    V side=lateral(axis);
-    for(int i=0;i<2;++i){
-        V p=vector(GET_PED_BONE_COORDS,frame.hero,i?52301:14201,0.f,0.f,-.055f);
-        if((p-frame.pos).length()>2.f)p=frame.pos-axis*.78f+side*(i?.17f:-.17f);
-        current.feet[i]=p;
-    }
-    auto& history=fx.history;
-    if(fx.samples&&axis.dot(history[0].axis)<.2f)fx.samples=0;
-    float length=clamp(speed*.048f,1.3f,super?32.f:13.f);
-    float gain=clamp(fx.trailGain,0,1);
-    for(int foot=0;foot<2;foot++){
-        V p=current.feet[foot];
-        float covered=0;
-        int sample=0;
-        V width=cross(axis,(frame.cam-p).normal());
-        width=width.length()>.1f?width.normal():side;
-        V rim=width*.048f;
-        int segments=dt>.033f?4:6;
-        for(int i=1;i<=segments&&covered<length-.01f;i++){
-            V delta=sample<fx.samples?history[sample].feet[foot]-p:axis*(-length);
-            if(delta.length()<.015f||delta.dot(axis)>0){++sample;--i;continue;}
-            float step=clamp(delta.length(),0,clamp(length-covered,0,length/segments));
-            V q=p+delta.normal()*step;
-            if(step>=delta.length()-.001f)++sample;
-            float t=(covered+step*.5f)/length;
-            float flutter=sine(6.28f*(float(now%1000)*.002f-t)+foot*2.f);
-            V next=width*(.05f+(.08f+.19f*gain)*t*(1+.18f*flutter));
-            int alpha=int((1-t)*gain*115);
-            mistQuad(p-rim,p+rim,q+next,q-next,alpha);
-            if(super&&dt<.033f)mistQuad(p-rim*.45f,p+rim*.45f,q+next*.45f,q-next*.45f,alpha/2);
-            p=q;rim=next;covered+=step;
-        }
-    }
-    if(!fx.samples||(current.feet[0]-history[0].feet[0]).length()>.15f){
-        if(fx.samples<12)++fx.samples;
-        for(int j=fx.samples-1;j>0;j--)history[j]=history[j-1];
-        history[0]=current;
     }
 }
 }

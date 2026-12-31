@@ -151,10 +151,6 @@ struct Runtime {
     bool attemptedEcho;
     bool loaded,attemptedRing; int requests;
     Timer preload;
-    struct Track {V feet[2],axis;};
-    Track history[12];
-    int samples;
-    float trailGain;
     bool submerged,waterKnown;
     float lastGap;
     Timer splash;
@@ -168,7 +164,7 @@ struct Runtime {
     Segment pattern[36];int segments,ray;
     Timer wash,step,pass,volumeTick;
     int foot,wind,volume;
-    float gain,compression,azimuth,speed,bend;
+    float gain,azimuth,speed,bend;
     V axis,side,lastPos;
     Time sample;
     bool sampled,wasSuper,wasPowered,braking;

@@ -33,6 +33,7 @@ char selectedAsset[90];
 int mistStarts,mistStops;float chaseBlur,chaseFov;
 bool packReady=false,packAccept=true;
 int powerLoops,powerEnds,groundBreaks,shockwaves;
+bool rejectPed=false;int pedCalls,entityCalls,whiteTrails;
 int packStarts[4],packStops[4],packFeet;
 bool fxWater,fxGrass,assets=true,particleOK=true;
 int surfaceStatus=2,supportObject=0;unsigned surfaceMaterial=1001;
@@ -115,8 +116,14 @@ Word* finish(){
     }
     case Fx::loopOffsets:assert(argc==7);++offsetCalls;break;
     case GET_PED_BONE_INDEX:response[0]=args[1];break;
+    case Fx::loopColour:
+        assert(argc==5&&value(args[1])==1&&value(args[2])==1&&value(args[3])==1);
+        ++whiteTrails;break;
+    case Fx::loopPedBone:
     case Fx::loopBone:
         assert(argc==13);
+        if(code==Fx::loopPedBone){++pedCalls;if(rejectPed)break;}
+        else ++entityCalls;
         if(is(selectedAsset,Fx::pack)){
             assert(is(Text(args[0]),"air_trail"));
             if(!packAccept)break;
@@ -336,7 +343,7 @@ int main(){
     assert(configure("BlackWhite-Reference.ini")&&!settings.hidden);
     assert(cfg.Speedometer.Enabled&&cfg.Effects.Hover&&cfg.Effects.CrackMs==4500);
     assert(!configure("README.md")&&!settings.hidden);
-    save(path,"BlackWhite.ini");assert(configure(path));assert(count==694&&cfg.Effects.SonicBoomFXAlpha==.85f);
+    save(path,"BlackWhite.ini");assert(configure(path));assert(count==694&&cfg.Effects.SonicBoomFXAlpha==1.f);
     assert(settings.hidden&&settings.unlimited&&settings.interval==100);
     assert(is(cfg.Reticle.Style,"shield")&&cfg.Overheat.LaserMaxMs==5000&&cfg.Overheat.LaserCooldownMs==4000);
     press(121);assert(enabled&&invincible);

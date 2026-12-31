@@ -1,14 +1,6 @@
 #pragma once
 namespace BW::Fx {
 void hover(){
-    // Two faint, descending eddies. Surface wash below has an independent cooldown.
-    for(int i=0;i<2;++i){
-        float t=float((now+i*290)%580)/580.f;
-        V a=frame.pos-up*(.55f+t*.8f)+frame.right*((i?1.f:-1.f)*(.14f+.26f*t));
-        V b=a-up*.33f+frame.right*((i?1.f:-1.f)*.095f);
-        V w=frame.right*(.035f+.055f*t);
-        mistQuad(a-w,a+w,b+w*1.6f,b-w*1.6f,int(23*sine(t*3.141593f)));
-    }
     if(fx.wash.busy()||fx.launch.pulse.live())return;
     float range=clamp(cfg.Effects.HoverRange,0,12);
     if(range<=0)return;
