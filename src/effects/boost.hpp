@@ -23,7 +23,7 @@ void loadVapor(){
     fx.packGrace={};
 }
 void stopTrails(){
-    fx.fading=false;fx.lastAlpha=0;fx.trailSpeed=0;
+    fx.fading=false;fx.lastAlpha=0;fx.trailSpeed=fx.sonicSpeed=0;
     for(auto& trail:fx.trails)trail.stop();
     for(auto& retry:fx.retry)retry={};
 }

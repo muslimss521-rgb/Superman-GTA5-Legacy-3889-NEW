@@ -185,7 +185,7 @@ struct Runtime {
         bool started;
         Timer ringRetry,fastRetry,slowRetry;
     } waveClock;
-    float trailSpeed;
+    float trailSpeed,sonicSpeed;
     Loop trails[4],ring,echo; Timer retry[4];
     Chase chase;
     Loop slowWave;

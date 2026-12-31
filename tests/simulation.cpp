@@ -33,7 +33,7 @@ char selectedAsset[90];
 float ankleWidth=.16f,ringScale;bool isFlightTest;int mistStarts,mistStops;float chaseBlur,chaseFov;
 bool packReady=false,packAccept=true;
 int powerLoops,powerEnds,groundBreaks,shockwaves;
-float trailOpacity[21];int screenRects;
+float trailOpacity[21],footScale[2];int screenRects;
 int expiredLoop;
 bool rejectPed=false;int pedCalls,entityCalls,whiteTrails;
 int packStarts[4],packStops[4],packFeet;
@@ -160,6 +160,7 @@ Word* finish(){
         assert(args[8]==14201||args[8]==52301||args[8]==18905||args[8]==57005);
         ++footStarts;response[0]=args[8]==14201?13:args[8]==52301?14:args[8]==18905?19:20;break;
     case Fx::loopScale:
+        if(args[0]==13||args[0]==14)footScale[args[0]-13]=value(args[1]);
         if(args[0]>=15&&args[0]<=18)waveScale[args[0]-15]=value(args[1]);
         if(args[0]==15)ringScale=value(args[1]);
         assert(argc==2&&value(args[1])>0);break;

@@ -3,6 +3,7 @@ namespace BW {
 // Compare two samples: total travel for the camera/HUD, and travel after the last
 // correction for detecting a physics limit. Never accumulate missed distance.
 struct HighSpeedMotion {
+    static constexpr float maxAirStep=120.f;
     V before,after,command;
     float limitedTime;
     bool ground,tracking;
@@ -71,7 +72,7 @@ struct HighSpeedMotion {
                 limitedTime+=seconds;
                 if(limitedTime>=.065f){
                     float gain=clamp((limitedTime-.065f)*8,0,1);
-                    extra=clamp((speed-nativeSpeed)*seconds*gain,0,run?16.f:120.f);
+                    extra=clamp((speed-nativeSpeed)*seconds*gain,0,run?16.f:maxAirStep);
                 }
             }else limitedTime=0;
         }else limitedTime=0;

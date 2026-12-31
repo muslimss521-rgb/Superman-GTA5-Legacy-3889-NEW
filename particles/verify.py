@@ -28,7 +28,8 @@ if name(0x10) != asset.stem:
 rules = ptr(0x48)
 entries = ptr(rules + 0x30)
 count = unpack_from('<H', data, rules + 0x38)[0]
-names = {name(ptr(entries + i*8) + 0x20) for i in range(count)}
+effects = {name(ptr(entries + i*8) + 0x20): ptr(entries + i*8) for i in range(count)}
+names = effects.keys()
 required = {'air_trail', 'sonic_boom', 'air_distortion', 'air_distortion_slower', 'water_turbulance', 'ground_break',
             'laserfxv2', 'laserfxv2_t', 'laserfxv2_50fps', 'laser_hit_haze', 'eyes_smoke',
             'solar_beam_inner', 'windfx', 'windfreezefx', 'shockwave', 'shockwave_sphere',
@@ -37,18 +38,39 @@ if required - names:
     raise ValueError(f'Missing BlackWhite effects: {sorted(required - names)}')
 print(asset.name, count, 'effects', hashlib.sha256(raw).hexdigest())
 
-# Legacy ptxEmitterRule stores the rate and particle lifetime as the
-# first and third keyframe properties. Both ranges must be constant.
 emitter_dict = ptr(0x50)
 emitters = ptr(emitter_dict + 0x30)
 num = unpack_from('<H', data, emitter_dict + 0x38)[0]
 by_name = {name(ptr(emitters + i*8) + 0x20): ptr(emitters + i*8) for i in range(num)}
-for label, rate, lifetime in [('air_trail_line_e', 15, .20),
+
+# Follow the event the game actually uses, including its particle and shader.
+event = ptr(ptr(effects['air_trail'] + 0x38))
+trail = by_name['air_trail_line_e']
+particle = ptr(event + 0x48)
+if (ptr(event + 0x40) != trail or name(event + 0x38) != 'air_trail_line_p'
+        or name(particle + 0x1b8) != 'ptfx_trail' or data[trail + 0x628]):
+    raise ValueError('air_trail must use the continuous foot trail emitter and original trail shader')
+
+# Legacy emitter properties in order: spawn over time, spawn over distance, lifetime.
+def check_curve(label, index, expected):
+    emitter = by_name[label]
+    prop = ptr(ptr(emitter + 0x618) + 8*index)
+    key = unpack_from('<I', data, prop + 0x68)[0]
+    if key != (0x61c50318, 0xe00e5025, 0x9fc4652b)[index]:
+        raise ValueError(f'Wrong {label} property {index}')
+    if unpack_from('<HH', data, prop + 0x78) != (1, 1):
+        raise ValueError(f'Expected one key for {label} property {index}')
+    point = ptr(prop + 0x70)
+    values = unpack_from('<ff', data, point + 16)
+    if not all(abs(v - expected) < 1e-5 for v in values):
+        raise ValueError(f'Unexpected {label} property {index}: {values}')
+
+
+for label, rate, lifetime in [('air_trail_line_e', 60, .20),
                               ('sonic_boom_shock', 3, .35),
                               ('sonic_boom_shock_slow', 3, .35)]:
-    for index, expected in [(0, rate), (2, lifetime)]:
-        prop = by_name[label] + 0xe0 + index * 0x90
-        values = unpack_from('<ff', data, ptr(prop + 8) + 16)
-        if unpack_from('<H', data, prop + 16)[0] != 1 or not all(abs(v-expected) < 1e-5 for v in values):
-            raise ValueError(f'Unexpected {label} property {index}: {values}')
+    check_curve(label, 0, rate)
+    check_curve(label, 2, lifetime)
     print(label, rate, lifetime)
+check_curve('air_trail_line_e', 1, .125)
+print('air_trail distance rate 0.125')

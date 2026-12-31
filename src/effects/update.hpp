@@ -12,7 +12,7 @@
 #include "sprint.hpp"
 
 namespace BW::Fx {
-void tick(){
+void tick(V correction={}){
     auto& e=cfg.Effects;
     State state=flight.current;
     float speed=frame.actual.length();
@@ -25,11 +25,20 @@ void tick(){
     // A long frame at flight speed is not necessarily a teleport.
     float elapsed=clamp(float(now-fx.sample)*.001f,dt,.25f);
     bool measured=speed>1;
-    if(sonic&&speed<=1&&fx.trailSpeed>1){
-        speed=fx.trailSpeed;
+    if(sonic&&!measured&&fx.sonicSpeed>1){
+        speed=fx.sonicSpeed;
         axis=fx.axis;
     }
-    bool jump=fx.sampled&&(now-fx.sample>500||(frame.pos-fx.lastPos).length()>5+2*elapsed*(speed+fx.speed));
+    // SpeedAssist moves the ped before the particle update. Test only the
+    // unexplained displacement for teleports. Keep the whole step for the YPT.
+    V step=fx.sampled?frame.pos-fx.lastPos:V{};
+    if(!fast||!cfg.Flight.SpeedAssist||correction.length()>HighSpeedMotion::maxAirStep+.01f)
+        correction={};
+    // A second zero velocity sample must not reduce the allowed travel to
+    // five metres while the same boost is still advancing.
+    float previous=fx.speed;
+    if(fast&&fx.wasPowered&&!measured&&fx.trailSpeed>previous)previous=fx.trailSpeed;
+    bool jump=fx.sampled&&(now-fx.sample>500||(step-correction).length()>5+2*elapsed*(speed+previous));
     if(jump||events.launch||!air){
         fx.axis={};fx.side={};fx.bend=fx.speed=0;
         fx.brake={};fx.wasPowered=false;
@@ -62,14 +71,30 @@ void tick(){
     if(!fx.wakePower){fx.spray.stop();fx.sprayRetry={};}
     if(e.Brake)brake(air&&!plainForward&&(moving||stopping),fast,stopping,speed);
     bool trails=sonic?e.SuperBoost:e.Boost;
+    float trailMps=speed;
+    if(fast&&fx.sampled&&!jump&&(correction.length()>.001f||(!measured&&fx.wasPowered))){
+        // frame.actual may include the PREVIOUS correction. Sample this
+        // frame once, including its correction, even when the frame rate changes.
+        float seconds=HighSpeedMotion::interval();
+        if(seconds>=.001f&&seconds<=.05f){
+            float travelled=step.length()/seconds;
+            if(travelled>1)trailMps=travelled;
+        }
+    }
     if(!air||!trails||fx.submerged)stopTrails();
-    else if(!fast||speed<=1)fadeTrails();
-    else if(sonic&&measured){fx.trailSpeed=speed;}
-    else if(!sonic)fx.trailSpeed=0;
+    else if(!fast||trailMps<=1)fadeTrails();
+    else{
+        // Keep the sonic threshold on the original measured speed.
+        if(sonic&&measured)fx.sonicSpeed=speed;
+        else if(!sonic)fx.sonicSpeed=0;
+        if(measured)fx.trailSpeed=trailMps;
+        // Leave the two sources attached. The distance curve emits along
+        // the bone's path without spawning extra loops on a long step.
+        boost(trailMps,sonic);
+    }
     if(moving&&!plainForward&&speed>1){
         V side=lateral(axis);
         if(e.Turns)turns(axis);
-        if(fast&&trails&&!fx.submerged)boost(speed,sonic);
         fx.side=side;
     }else{fx.bend=0;}
     if(!air)fx.chase.close();
@@ -96,9 +121,13 @@ void tick(){
         label(msg,.025f,.045f,.32f);
         sprintf(msg,"YPT %s  Feet %d/%d Hands %d/%d A%.2f x%.1f  Slow %d  Sonic %d  Refraction %d Lost %u/%u Failed %u",
             fx.custom?"OK":"missing",fx.trails[0].id,fx.trails[1].id,fx.trails[2].id,fx.trails[3].id,
-            fx.fading?0.f:fx.lastAlpha,trailScale(speed),fx.slowWave.id,
+            fx.fading?0.f:fx.lastAlpha,trailScale(trailMps),fx.slowWave.id,
             fx.ring.id,fx.echo.id,fx.lostFeet[0],fx.lostFeet[1],fx.failedStarts);
         label(msg,.025f,.07f,.32f);
+        if(fast){
+            sprintf(msg,"Trail step %.2f m   Assist %.2f m   %.0f m/s",step.length(),correction.length(),trailMps);
+            label(msg,.025f,.12f,.32f);
+        }
         if(fx.chase.id){
             const auto& cam=fx.chase;
             sprintf(msg,"Camera %.0f m/s   FOV %.1f   Range %.2f m   Blur %.2f   Shake %.1f mm",

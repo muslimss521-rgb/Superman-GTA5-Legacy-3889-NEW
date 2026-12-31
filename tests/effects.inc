@@ -104,6 +104,42 @@
     assert(footStops==footStarts);
     frame.pos={};Fx::reset();
     puts("PASS BW48 default boost to 2700 km/h, stable emitters at 40 FPS and fade");
+    {
+        auto saved=frame;
+        auto options=cfg.Effects;
+        cfg.Effects.BoostTrailAlpha=.55f;
+        for(bool super:{false,true}){
+            Fx::reset();
+            flight.current=super?State::SuperBoost:State::Boost;
+            float target=super?750.f:300.f,physical=524.f/3.6f;
+            frame.pos={};frame.actual=frame.dir*physical;
+            now+=16;Fx::tick();
+            int starts=footStarts,stops=footStops;
+            // Hold the reported speed at the simulated cap while the true
+            // distance alternates between short and long corrected frames.
+            for(int fps:{30,144,60,90,120,30,30,30}){
+                dt=1.f/fps;now+=Time(1000.f/fps+.5f);
+                frame.pos=frame.pos+frame.dir*(target*dt);
+                Fx::tick(frame.dir*((target-physical)*dt));
+                assert(!Fx::fx.fading&&footStarts==starts&&footStops==stops);
+                for(float scale:footScale)assert(fabs(scale-Fx::trailScale(target))<.001f);
+            }
+            // Position still advances during a short velocity read dropout.
+            frame.actual={};
+            for(int i=0;i<4;i++){
+                now+=33;frame.pos=frame.pos+frame.dir*(target*dt);Fx::tick();
+                assert(!Fx::fx.fading&&footStarts==starts&&footStops==stops);
+                for(float scale:footScale)assert(fabs(scale-Fx::trailScale(target))<.001f);
+            }
+            // An unrelated relocation must break the trail even on an assisted frame.
+            frame.actual=frame.dir*physical;
+            now+=33;frame.pos.x+=500;Fx::tick(frame.dir*((target-physical)*dt));
+            assert(footStops==stops+2&&footStarts==starts+2);
+            Fx::reset();assert(footStarts==footStops);
+        }
+        frame=saved;cfg.Effects=options;
+        puts("PASS corrected foot trails at 1080/2700 km/h, mixed FPS, velocity loss and teleport reset");
+    }
     for(int fps:{30,40,51,60,120,144})for(float range:{2.f,5.3f,7.f,12.f}){
         Fx::reset();dt=1.f/fps;flight.current=State::SuperBoost;
         frame.pos={};frame.dir={0,1,0};float velocity=fps==30?350.f:fps==51?703.33f:750.f;
