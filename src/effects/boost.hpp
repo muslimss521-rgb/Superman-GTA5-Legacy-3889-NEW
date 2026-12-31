@@ -48,6 +48,7 @@ void fadeTrails(){
         if(fx.trails[i].id)call(loopAlpha,fx.trails[i].id,alpha);
     }
 }
+V particleRotation(V axis);
 void boost(float speed,bool super){
     constexpr int bones[]={14201,52301,18905,57005};
     constexpr Text labels[]={"left foot","right foot","left hand","right hand"};
@@ -62,6 +63,10 @@ void boost(float speed,bool super){
     if(cfg.Effects.AirTrailAlpha<=0){stopTrails();return;}
     fx.lastAlpha=clamp(strength,0,1);
     float scale=clamp(trailScale(speed)*size,.05f,10);
+    // A valid bone handle can still produce no visible trail. Track each
+    // animated ankle in player space, keeping the emitter axis along the wake.
+    V rear=frame.actual.length()>1?frame.actual.normal()*-1.f:fx.axis*-1.f;
+    V rotation=particleRotation((localFx(frame.pos+rear)-localFx(frame.pos)).normal());
     for(int i=0;i<4;i++){
         auto& trail=fx.trails[i];
         if(limbAlpha(i)<=0){trail.stop();continue;}
@@ -71,25 +76,40 @@ void boost(float speed,bool super){
             fx.retry[i]={};
             if(i<2)++fx.lostFeet[i];
         }
+        V offset{};
+        bool foot=i<2;
+        bool valid=false;
+        if(foot){
+            V point=vector(GET_PED_BONE_COORDS,frame.hero,bones[i],0.f,0.f,0.f);
+            float reach=(point-frame.pos).length();
+            valid=reach>.05f&&reach<2.5f;
+            if(valid)offset=localFx(point+rear*.10f);
+        }
         if(!trail.id&&fx.custom&&!fx.packGrace.running&&fx.retry[i].every(50)){
-            int bone=int(call(GET_PED_BONE_INDEX,frame.hero,bones[i]));
-            if(bone<0){logLine("Trail bone missing",labels[i]);continue;}
             Text name="air_trail";
-            auto attach=[&](Word native){
-                call(SELECT_PARTICLE,pack);
-                return call(native,name,frame.hero,i<2?V{0,0,-.055f}:V{},V{},bone,scale,0,0,0);
-            };
-            bool ped=cfg.Effects.AirTrailPedBone;
-            if(ped)trail.id=attach(loopPedBone);
+            if(foot){
+                if(valid&&cfg.Effects.AirTrailPedBone){
+                    call(SELECT_PARTICLE,pack);
+                    trail.id=call(loopEntity,name,frame.hero,offset,rotation,1.f,0,0,0);
+                }
+                fx.trackedFeet[i]=trail.id!=0;
+            }
             if(!trail.id){
-                if(ped&&cfg.Effects.DebugFx)logLine("Trail ped rejected, trying entity",labels[i]);
-                trail.id=attach(loopBone);
+                int bone=int(call(GET_PED_BONE_INDEX,frame.hero,bones[i]));
+                if(bone<0){logLine("Trail bone missing",labels[i]);continue;}
+                auto attach=[&](Word native){
+                    call(SELECT_PARTICLE,pack);
+                    return call(native,name,frame.hero,foot?V{0,0,-.055f}:V{},V{},bone,1.f,0,0,0);
+                };
+                if(cfg.Effects.AirTrailPedBone)trail.id=attach(loopPedBone);
+                if(!trail.id)trail.id=attach(loopBone);
             }
             report(name,trail.id,labels[i]);
             if(!trail.id)++fx.failedStarts;
             else call(loopColour,trail.id,1.f,1.f,1.f,0);
         }
         if(trail.id){
+            if(foot&&valid&&fx.trackedFeet[i])call(loopOffsets,trail.id,offset,rotation);
             call(loopAlpha,trail.id,fx.lastAlpha*limbAlpha(i));
             call(loopScale,trail.id,scale);
         }

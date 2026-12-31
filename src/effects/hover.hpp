@@ -13,44 +13,13 @@ void hover(){
     fx.wash.set(int(320-140*intensity));
     fx.azimuth=wrap(fx.azimuth+137.5f);
     V p=s.at+radial(s.normal,fx.azimuth*rad)*(.24f+.45f*intensity);
-    dust(kind(s),p,intensity*(.46f+.09f*sine(fx.azimuth*rad)));
-    if(s.water)fx.ripple.set(s.at,up,1.8f*intensity,310);
+    spark(pack,s.water?"water_rev":"thunderclap_dust",p,.12f*intensity);
 }
-// Store surface samples in world space so the wake bends with the flight path.
 constexpr Word waveHeight=0xF6829842C06AE524ULL;
 void waterWake(V p,V side,float speed,float proximity){
     float u=clamp((speed-12)/330.f,0,1);
     float power=(.28f+.72f*u)*proximity;
-    auto& points=fx.foam;
-    int& count=fx.foamCount;
-    if(count&&(now-points[0].time>140||points[0].side.dot(side)<.25f||
-               (p-points[0].pos).length()>clamp(speed*dt*1.6f,25,120)))count=0;
-    if(!count||(p-points[0].pos).length()>.65f){
-        if(count<28)++count;
-        for(int i=count-1;i>0;i--)points[i]=points[i-1];
-        points[0]={p,side,power,now};
-    }
-    float length=6+speed*.13f;
-    float distance=0;
-    V previous=p;
-    for(int i=0;i<count;i++){
-        auto& sample=points[i];
-        float age=float(now-sample.time);
-        float next=distance+(sample.pos-previous).length();
-        if(age>700||next>length){count=i;break;}
-        if(next-distance>.01f){
-            float fade=(1-age/700.f)*(1-next/length);
-            float width=.11f+.55f*sample.power;
-            for(int sign=-1;sign<=1;sign+=2){
-                V a=previous+(i?points[i-1].side:side)*(sign*(.32f+distance*.16f));
-                V b=sample.pos+sample.side*(sign*(.32f+next*.16f));
-                V rim=sample.side*(sign*width)+up*(width*.52f);
-                mistQuad(a,b,b+rim,a+rim,int(185*sample.power*fade));
-                line(a,b,233,248,255,int(215*sample.power*fade));
-            }
-        }
-        previous=sample.pos;distance=next;
-    }
+    fx.wakePower=power;
     // Keep a single emitter on the confirmed water surface.
     float scale=clamp(cfg.Effects.WaterSprayScale,0,3)*power;
     if(fx.custom&&scale>.025f){
@@ -68,10 +37,6 @@ void waterWake(V p,V side,float speed,float proximity){
             return;
         }
     }else fx.spray.stop();
-    if(fx.pass.every(int(115-53*u))){
-        for(int sign=-1;sign<=1;sign+=2)
-            dust(Kind::Water,p+side*(sign*(.32f+.6f*power)),power*1.65f);
-    }
 }
 void lowPass(V velocity,bool dry){
     velocity.z=0;
@@ -92,10 +57,10 @@ void lowPass(V velocity,bool dry){
             return;
         }
     }
-    fx.foamCount=0;
+    fx.wakePower=0;
     if(!dry||!fx.pass.every(95))return;
     Surface s=below(frame.pos-velocity.normal()*1.35f,height);
-    if(s.valid&&!s.water)dust(kind(s),s.at,.44f*clamp((height-frame.pos.z+s.at.z)/3.5f,0,1));
+    if(s.valid&&!s.water)spark(pack,"thunderclap_dust",s.at,.12f*clamp((height-frame.pos.z+s.at.z)/3.5f,0,1));
 }
 }
 
@@ -114,18 +79,8 @@ void crossing(bool active,bool jump){
         V p=fx.lastPos+(frame.pos-fx.lastPos)*t;
         p.z=z+.06f;
         float scale=clamp(frame.actual.length()/180.f,.6f,2.2f);
-        dust(Kind::Water,p,scale,true);
-        for(int sign=-1;sign<=1;sign+=2)dust(Kind::Water,p+frame.right*(sign*.65f),scale*.7f);
-        fx.ripple.set(p,up,scale*4,380);
+        spark(pack,"water_rev",p,scale);
     }
     fx.lastGap=gap;fx.waterKnown=true;fx.submerged=wet;
-    if(wet){
-        V axis=frame.actual.normal();
-        for(int i=0;i<6;i++){
-            float t=float((now+i*57)%340)/340.f;
-            V p=frame.pos-axis*(.8f+2.6f*t)+up*(.4f*t*t)+frame.right*(.24f*sine(i*2.f+5*t));
-            halo(p,.035f+.055f*t,184,225,249,int(118*(1-t)));
-        }
-    }
 }
 }

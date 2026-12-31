@@ -30,7 +30,7 @@ int heatSparks,heatFlames,hitMarkers;
 int particles,triangles,peakOpacity;
 int starts[3],stops[3],footStarts,footStops,soilHits,offsetCalls;
 char selectedAsset[90];
-bool isFlightTest;int mistStarts,mistStops;float ringScale,distortionScale;float chaseBlur,chaseFov;
+float ankleWidth=.16f,ankleOffset[2];bool isFlightTest;int mistStarts,mistStops;float ringScale,distortionScale;float chaseBlur,chaseFov;
 bool packReady=false,packAccept=true;
 int powerLoops,powerEnds,groundBreaks,shockwaves;
 float trailOpacity[21];int screenRects;
@@ -97,6 +97,13 @@ Word* finish(){
         {
             assert(is(selectedAsset,Fx::pack));
             Text name=Text(args[0]);
+            if(is(name,"air_trail")){
+                if(packAccept&&!rejectPed){
+                    ++packFeet;++footStarts;
+                    response[0]=value(args[2])<0?13:14;
+                }
+                break;
+            }
             int index=is(name,"sonic_boom")?0:is(name,"air_distortion")?1:3;
             assert(index!=3||is(name,"air_distortion_slower"));
             if(packAccept){++packStarts[index];response[0]=15+index;}
@@ -127,7 +134,10 @@ Word* finish(){
     case Fx::loopAlpha:
         if(args[0]<=20)trailOpacity[args[0]]=value(args[1]);
         break;
-    case Fx::loopOffsets:assert(argc==7);++offsetCalls;break;
+    case Fx::loopOffsets:
+        assert(argc==7);++offsetCalls;
+        if(args[0]==13||args[0]==14)ankleOffset[args[0]-13]=value(args[1]);
+        break;
     case GET_PED_BONE_INDEX:response[0]=args[1];break;
     case Fx::loopColour:
         assert(argc==5&&value(args[1])==1&&value(args[2])==1&&value(args[3])==1);
@@ -240,7 +250,7 @@ Word* finish(){
         dent={value(args[1]),value(args[2]),value(args[3])};dentPower=value(args[4]);++carDents;break;
     case GET_PED_BONE_COORDS:
         if(args[0]==Word(frame.hero)&&isFlightTest){
-            fp(frame.pos.x);fp(frame.pos.y,1);fp(frame.pos.z,2);break;
+            fp(frame.pos.x+(args[1]==14201?-ankleWidth:ankleWidth));fp(frame.pos.y-.8f,1);fp(frame.pos.z,2);break;
         }
         if(args[1]==14201||args[1]==52301)fp(args[1]==14201?-.16f:.16f);
         if(args[0]!=1)fp(5,1);

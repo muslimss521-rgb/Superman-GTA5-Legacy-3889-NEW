@@ -47,19 +47,19 @@ void tick(){
     touchdown();drawCloud();
     if(e.Takeoff)takeoff();
     if(e.HardLanding){aftermath();fractures();}
-    if(fx.ripple.live()){
+    if(!moving&&fx.ripple.live()){
         float t=fx.ripple.phase();
         arc(fx.ripple.origin,up,fx.ripple.size*t,int(65*(1-t)));
     }
     if(e.Sprint)sprint();
     crossing(air&&e.LowPass,jump);
     bool passing=!fx.submerged&&moving&&!jump&&!fx.launch.pulse.live();
-    if(!passing||!e.LowPass)fx.foamCount=0;
+    if(!passing||!e.LowPass)fx.wakePower=0;
     if(passing){
         if(e.LowPass&&V{frame.actual.x,frame.actual.y,0}.length()>=12)lowPass(frame.actual,!plainForward);
-        else{fx.foamCount=0;if(!plainForward&&e.Hover&&hovering(state))hover();}
+        else{fx.wakePower=0;if(!plainForward&&e.Hover&&hovering(state))hover();}
     }
-    if(!fx.foamCount){fx.spray.stop();fx.sprayRetry={};}
+    if(!fx.wakePower){fx.spray.stop();fx.sprayRetry={};}
     if(e.Brake)brake(air&&!plainForward&&(moving||stopping),fast,stopping,speed);
     bool trails=sonic?e.SuperBoost:e.Boost;
     if(!air||!trails||fx.submerged)stopTrails();
@@ -68,7 +68,6 @@ void tick(){
     else if(!sonic)fx.trailSpeed=0;
     if(moving&&!plainForward&&speed>1){
         V side=lateral(axis);
-        if(e.Flight&&!fast)flow(axis,side,speed);
         if(e.Turns)turns(axis);
         if(fast&&trails&&!fx.submerged)boost(speed,sonic);
         fx.side=side;
@@ -85,8 +84,10 @@ void tick(){
         int trailsLive=0;
         for(auto& trail:fx.trails)if(trail.id)++trailsLive;
         char summary[112];
-        sprintf(summary,"YPT %s  Trails %d/4  L %d R %d  Ring %d",
-            fx.custom?"OK":"missing",trailsLive,int(fx.trails[0].id!=0),int(fx.trails[1].id!=0),int(fx.gotRing));
+        sprintf(summary,"YPT %s  Trails %d/4  Feet %s/%s  Ring %d",
+            fx.custom?"OK":"missing",trailsLive,
+            !fx.trails[0].id?"-":fx.trackedFeet[0]?"XYZ":"bone",
+            !fx.trails[1].id?"-":fx.trackedFeet[1]?"XYZ":"bone",int(fx.gotRing));
         label(summary,.32f,.16f,.34f);
     }
     if(e.DebugFx){

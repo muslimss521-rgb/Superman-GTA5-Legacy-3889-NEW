@@ -58,13 +58,6 @@ struct Spread {
     int bits,clouds;
 };
 constexpr Word drawPoly=0xAC26716048436851ULL;
-void mistQuad(V a,V b,V c,V d,int alpha){
-    if(alpha<1)return;
-    call(drawPoly,a,b,c,221,231,236,alpha);
-    call(drawPoly,a,c,d,221,231,236,alpha);
-    call(drawPoly,c,b,a,221,231,236,alpha);
-    call(drawPoly,d,c,a,221,231,236,alpha);
-}
 V radial(V axis,float a);
 void report(Text effect,int id,Text slot){
     if(!id||cfg.Effects.DebugFx){
@@ -137,7 +130,6 @@ struct Chase {
     }
 };
 struct Segment {V a,b;};
-struct WakePoint {V pos,side;float power;Time time;};
 constexpr Word loopEntity=0x1AE42C1660FD6517ULL;
 V localFx(V world){return vector(GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS,frame.hero,world);}
 struct Runtime {
@@ -158,8 +150,8 @@ struct Runtime {
     bool submerged,waterKnown;
     float lastGap;
     Timer splash;
-    WakePoint foam[28];
-    int foamCount;
+    float wakePower;
+    bool trackedFeet[2];
     Budget budget;
     Spread launch,slam;
     Pulse cloud,cracks,sonic,ripple,brake,prints[6];

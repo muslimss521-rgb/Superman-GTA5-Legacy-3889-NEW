@@ -3,13 +3,13 @@
     V oldCam=frame.cam,oldDir=frame.dir;
     frame.cam={0,-7,1};frame.dir={0,1,0};frame.actual={};frame.right={1,0,0};altitude=1;
     int before=particles,shots=bullets,expl=explosions,anim=plays;
-    Fx::events.launch=true;Fx::tick();Fx::tick();
+    packReady=true;Fx::events.launch=true;Fx::tick();Fx::tick();
     assert(particles==before+1&&Fx::fx.launch.pulse.live());
     now+=500;Fx::tick();flight.air=true;flight.current=State::HoverIdle;
-    fxGrass=true;Fx::tick();assert(is(lastParticle,"ent_amb_wind_grass_dir"));
+    fxGrass=true;Fx::tick();assert(is(selectedAsset,Fx::pack)&&is(lastParticle,"thunderclap_dust"));
     fxGrass=false;fxWater=true;now+=330;Fx::tick();Fx::tick();
-    assert(Fx::fx.ripple.live()&&is(lastParticle,"water_splash_ped_wade"));
-    fxWater=false;now+=500;Fx::tick();Fx::tick();assert(is(lastParticle,"ent_dst_dust"));
+    assert(is(selectedAsset,Fx::pack)&&is(lastParticle,"water_rev"));
+    fxWater=false;now+=500;Fx::tick();Fx::tick();assert(is(selectedAsset,Fx::pack)&&is(lastParticle,"thunderclap_dust"));
     frame.actual={0,42,0};flight.current=State::FlightNormal;altitude=20;
     assert(cfg.Effects.BoostTrailAlpha==0&&cfg.Effects.AirTrailPedBone);
     int base=lines;input.y=1;Fx::tick();assert(lines==base&&!Fx::fx.trails[0].id&&!Fx::fx.trails[1].id);
@@ -17,7 +17,7 @@
     frame.actual={30,30,0};Fx::tick();assert(!Fx::fx.bend&&lines==base);
     input.y=0;flight.current=State::Boost;frame.actual={0,42,0};Fx::tick();assert(Fx::fx.bend>0);
     assert(!Fx::fx.trails[0].id&&!Fx::fx.trails[1].id);
-    cfg.Effects.BoostTrailAlpha=.32f;
+    Fx::reset();packReady=false;cfg.Effects.BoostTrailAlpha=.32f;
     Fx::tick();assert(Fx::fx.wind==1&&!Fx::fx.trails[0].id);
     Fx::reset();triangles=0;
     for(int i=0;i<6;i++){now+=1001;Fx::tick();}
@@ -50,11 +50,15 @@
     now+=10;Fx::tick();assert(!Fx::fx.ring.id);
     frame.pos={};frame.eye={};frame.cam={0,-7,1};Fx::fx.lastPos={};
     for(int i:{0,1,3})assert(packStarts[i]==1&&packStops[i]==1);
-    assert(packFeet==4&&mistStarts==beforeMist&&pedCalls==4&&whiteTrails==4&&!triangles);
+    assert(packFeet==4&&mistStarts==beforeMist&&pedCalls==2&&whiteTrails==4&&!triangles);
     assert(Fx::fx.lastAlpha==1.f);
+    assert(ankleOffset[0]<-.15f&&ankleOffset[1]>.15f);
+    ankleWidth=.29f;now+=16;Fx::tick();
+    assert(ankleOffset[0]<-.28f&&ankleOffset[1]>.28f&&packFeet==4);
+    puts("PASS distinct moving ankle offsets without restarting air_trail");
     int priorEntity=entityCalls;
     rejectPed=true;Fx::stopTrails();now+=16;Fx::tick();
-    assert(pedCalls==8&&entityCalls==priorEntity+4&&whiteTrails==8);
+    assert(pedCalls==6&&entityCalls==priorEntity+4&&whiteTrails==8);
     assert(Fx::fx.trails[0].id==13&&Fx::fx.trails[1].id==14);
     rejectPed=false;
     Fx::fadeTrails();now+=90;Fx::fadeTrails();
@@ -205,7 +209,7 @@
         altitude=1.5f;before=particles;update();assert(particles==before);
         input.y=0;flight.current=State::Boost;frame.actual={0,165,0};
         altitude=1.5f;fxWater=true;waterLevel=-2;update();
-        assert(is(lastParticle,"ent_dst_dust"));
+        assert(is(selectedAsset,Fx::pack)&&is(lastParticle,"thunderclap_dust"));
         waterLevel=-1;now+=110;update();assert(Fx::fx.spray.id==17);
         assert(!Fx::fx.landings[3]);fxWater=false;
     }
@@ -213,17 +217,17 @@
     fxWater=true;waterLevel=-1;altitude=10;frame.actual={0,45,0};dt=.016f;
     triangles=0;
     for(int i=0;i<8;i++){now+=16;frame.pos=frame.pos+frame.actual*dt;Fx::tick();}
-    assert(triangles&&Fx::fx.foamCount>1);
-    float low=Fx::fx.foam[0].power;
+    assert(!triangles&&Fx::fx.wakePower>0&&!Fx::fx.spray.id);
+    float low=Fx::fx.wakePower;
     flight.current=State::SuperBoost;frame.actual={0,310,0};now+=16;frame.pos=frame.pos+frame.actual*dt;Fx::tick();
-    assert(Fx::fx.foam[0].power>low);
-    altitude=.6f;now+=16;Fx::tick();assert(!Fx::fx.foamCount);
-    altitude=12;waterLevel=-8;now+=16;Fx::tick();assert(!Fx::fx.foamCount);
-    waterLevel=2;now+=200;Fx::crossing(true,false);
-    assert(Fx::fx.submerged&&Fx::fx.ripple.live());
+    assert(Fx::fx.wakePower>low);
+    altitude=.6f;now+=16;Fx::tick();assert(!Fx::fx.wakePower);
+    altitude=12;waterLevel=-8;now+=16;Fx::tick();assert(!Fx::fx.wakePower);
+    packReady=true;waterLevel=2;now+=200;Fx::crossing(true,false);
+    assert(Fx::fx.submerged&&is(lastParticle,"water_rev"));
     waterLevel=-2;now+=200;Fx::crossing(true,false);
-    assert(!Fx::fx.submerged&&Fx::fx.ripple.start==now);
-    fxWater=false;input.y=0;frame.pos={};
+    assert(!Fx::fx.submerged&&is(selectedAsset,Fx::pack));
+    packReady=false;fxWater=false;input.y=0;frame.pos={};
     puts("PASS water wake on W, speed scaling, bridge and altitude cutoff");
     Fx::reset();triangles=peakOpacity=0;
     Fx::superboost(true,up,400);
