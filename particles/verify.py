@@ -36,3 +36,19 @@ required = {'air_trail', 'sonic_boom', 'air_distortion', 'air_distortion_slower'
 if required - names:
     raise ValueError(f'Missing BlackWhite effects: {sorted(required - names)}')
 print(asset.name, count, 'effects', hashlib.sha256(raw).hexdigest())
+
+# Legacy ptxEmitterRule stores the rate and particle lifetime as the
+# first and third keyframe properties. Both ranges must be constant.
+emitter_dict = ptr(0x50)
+emitters = ptr(emitter_dict + 0x30)
+num = unpack_from('<H', data, emitter_dict + 0x38)[0]
+by_name = {name(ptr(emitters + i*8) + 0x20): ptr(emitters + i*8) for i in range(num)}
+for label, rate, lifetime in [('air_trail_line_e', 90, .32),
+                              ('sonic_boom_shock', 48, .48),
+                              ('sonic_boom_shock_slow', 48, .48)]:
+    for index, expected in [(0, rate), (2, lifetime)]:
+        prop = by_name[label] + 0xe0 + index * 0x90
+        values = unpack_from('<ff', data, ptr(prop + 8) + 16)
+        if unpack_from('<H', data, prop + 16)[0] != 1 or not all(abs(v-expected) < 1e-5 for v in values):
+            raise ValueError(f'Unexpected {label} property {index}: {values}')
+    print(label, rate, lifetime)

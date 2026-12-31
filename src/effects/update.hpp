@@ -86,8 +86,7 @@ void tick(){
         char summary[112];
         sprintf(summary,"YPT %s  Trails %d/4  Feet %s/%s  Ring %d",
             fx.custom?"OK":"missing",trailsLive,
-            !fx.trails[0].id?"-":fx.trackedFeet[0]?"XYZ":"bone",
-            !fx.trails[1].id?"-":fx.trackedFeet[1]?"XYZ":"bone",int(fx.gotRing));
+            fx.trails[0].id?"bone":"-",fx.trails[1].id?"bone":"-",int(fx.ring.id!=0));
         label(summary,.32f,.16f,.34f);
     }
     if(e.DebugFx){

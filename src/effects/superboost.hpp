@@ -12,8 +12,7 @@ void wave(Loop& loop,Runtime::WaveClock& clock,Time delay,Time duration){
         loop.stop();
         return;
     }
-    // Move each source along its own camera path. Size and density curves
-    // inside the YPT control the actual expansion of the particles.
+    // Expand only the cloud. The two refraction layers retain their own scale.
     float phase=float(elapsed)/duration;
     V axis=pulse.normal;
     V head=frame.eye-frame.pos;
@@ -27,12 +26,18 @@ void wave(Loop& loop,Runtime::WaveClock& clock,Time delay,Time duration){
     bool ring=&loop==&fx.ring;
     if(ring)pulse.origin=center;
     float depth=(center-frame.cam).dot(frame.dir);
+    float scale=clamp(cfg.Effects.SonicBoomFXSize,.05f,4);
+    if(ring){
+        float t=clamp(sweep*travel*back.dot(frame.dir)/clamp(distance,.1f,25),0,1);
+        float start=clamp(cfg.Effects.RingStartScale,.1f,4);
+        float end=clamp(cfg.Effects.RingCameraScale,start,6);
+        scale=clamp(scale*(start+(end-start)*t*t*(3-2*t)),.05f,8);
+    }
     V offset=localFx(center);
     V rotation=particleRotation((localFx(center+axis)-offset).normal());
     if(loop.id&&!call(loopAlive,loop.id)){loop.id=0;clock.retry={};}
     if(!loop.id&&fx.custom&&!fx.packGrace.running&&depth>0&&clock.retry.every(50)){
         Text name=ring?"sonic_boom":&loop==&fx.echo?"air_distortion":"air_distortion_slower";
-        float scale=clamp(cfg.Effects.SonicBoomFXSize,.05f,4);
         call(SELECT_PARTICLE,pack);
         loop.id=call(loopEntity,name,frame.hero,offset,rotation,scale,0,0,0);
         report(name,loop.id,"wave");
@@ -45,7 +50,7 @@ void wave(Loop& loop,Runtime::WaveClock& clock,Time delay,Time duration){
     if(!loop.id)return;
     call(loopOffsets,loop.id,offset,rotation);
     if(ring){
-        fx.gotRing=true;
+        call(loopScale,loop.id,scale);
         call(loopAlpha,loop.id,clamp(cfg.Effects.SonicBoomFXAlpha,0,1)*clamp(1+depth,0,1));
     }
 }
@@ -65,7 +70,7 @@ void superboost(bool active,V axis,float speed){
     if(!active&&!passing){clearWave();return;}
     if(active&&!passing&&!fx.wasSuper&&speed>=343.f){
         clearWave();
-        fx.gotRing=false;fx.status.set(2200);
+        fx.status.set(2200);
         Time window=ringMs?ringDelay+ringMs:0;
         if(e.AirDistortion&&fastMs&&fastDelay+fastMs>window)window=fastDelay+fastMs;
         if(e.AirDistortion&&slowMs&&slowDelay+slowMs>window)window=slowDelay+slowMs;

@@ -30,7 +30,7 @@ int heatSparks,heatFlames,hitMarkers;
 int particles,triangles,peakOpacity;
 int starts[3],stops[3],footStarts,footStops,soilHits,offsetCalls;
 char selectedAsset[90];
-float ankleWidth=.16f,ankleOffset[2];bool isFlightTest;int mistStarts,mistStops;float chaseBlur,chaseFov;
+float ankleWidth=.16f,ringScale;bool isFlightTest;int mistStarts,mistStops;float chaseBlur,chaseFov;
 bool packReady=false,packAccept=true;
 int powerLoops,powerEnds,groundBreaks,shockwaves;
 float trailOpacity[21];int screenRects;
@@ -97,13 +97,7 @@ Word* finish(){
         {
             assert(is(selectedAsset,Fx::pack));
             Text name=Text(args[0]);
-            if(is(name,"air_trail")){
-                if(packAccept&&!rejectPed){
-                    ++packFeet;++footStarts;
-                    response[0]=value(args[2])<0?13:14;
-                }
-                break;
-            }
+            assert(!is(name,"air_trail"));
             int index=is(name,"sonic_boom")?0:is(name,"air_distortion")?1:3;
             assert(index!=3||is(name,"air_distortion_slower"));
             if(packAccept){++packStarts[index];response[0]=15+index;}
@@ -136,10 +130,7 @@ Word* finish(){
         break;
     case Fx::loopOffsets:
         assert(argc==7);++offsetCalls;
-        if(args[0]==13||args[0]==14){
-            assert(value(args[4])==0&&value(args[5])==0&&value(args[6])==0);
-            ankleOffset[args[0]-13]=value(args[1]);
-        }
+        assert(args[0]!=13&&args[0]!=14);
         break;
     case GET_PED_BONE_INDEX:response[0]=args[1];break;
     case Fx::loopColour:
@@ -158,7 +149,8 @@ Word* finish(){
         assert(args[8]==14201||args[8]==52301||args[8]==18905||args[8]==57005);
         ++footStarts;response[0]=args[8]==14201?13:args[8]==52301?14:args[8]==18905?19:20;break;
     case Fx::loopScale:
-        assert(args[0]!=15&&args[0]!=16&&args[0]!=18);
+        assert(args[0]!=16&&args[0]!=18);
+        if(args[0]==15)ringScale=value(args[1]);
         assert(argc==2&&value(args[1])>0);break;
     case Fx::loopStop:
         if(args[0]>=30&&args[0]<90){++powerEnds;break;}
@@ -383,7 +375,7 @@ int main(){
     assert(configure("BlackWhite-Reference.ini")&&!settings.hidden);
     assert(cfg.Speedometer.Enabled&&cfg.Effects.Hover&&cfg.Effects.CrackMs==4500);
     assert(!configure("README.md")&&!settings.hidden);
-    save(path,"BlackWhite.ini");assert(configure(path));assert(count==701&&cfg.Effects.SonicBoomFXAlpha==1.f);
+    save(path,"BlackWhite.ini");assert(configure(path));assert(count==703&&cfg.Effects.SonicBoomFXAlpha==1.f);
     assert(settings.hidden&&settings.unlimited&&settings.interval==100);
     assert(is(cfg.Reticle.Style,"shield")&&cfg.Overheat.LaserMaxMs==5000&&cfg.Overheat.LaserCooldownMs==4000);
     press(121);assert(enabled&&invincible);
@@ -508,7 +500,7 @@ int main(){
     assert(vision.active);step(10);assert(!vision.active);
     step(3999);assert(!vision.active);step(1);assert(vision.active);
     held['R']=false;step();
-    puts("PASS 701 options, heat carryover, 5 s limit, 4 s cooldown");
+    puts("PASS 703 options, heat carryover, 5 s limit, 4 s cooldown");
     held[32]=true;step();assert(is(lastAnim,"charge"));held[32]=false;step(249);
     assert(!flight.air&&is(lastAnim,"launch"));step(700);
     #include "flight.inc"

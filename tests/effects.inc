@@ -11,13 +11,14 @@
     assert(is(selectedAsset,Fx::pack)&&is(lastParticle,"water_rev"));
     fxWater=false;now+=500;Fx::tick();Fx::tick();assert(is(selectedAsset,Fx::pack)&&is(lastParticle,"thunderclap_dust"));
     frame.actual={0,42,0};flight.current=State::FlightNormal;altitude=20;
-    assert(cfg.Effects.BoostTrailAlpha==0&&cfg.Effects.AirTrailPedBone);
+    assert(cfg.Effects.BoostTrailAlpha==.55f&&cfg.Effects.AirTrailPedBone);
     int base=lines;input.y=1;Fx::tick();assert(lines==base&&!Fx::fx.trails[0].id&&!Fx::fx.trails[1].id);
     input.x=1;Fx::tick();assert(!Fx::fx.bend);input.x=0;
     frame.actual={30,30,0};Fx::tick();assert(!Fx::fx.bend&&lines==base);
     input.y=0;flight.current=State::Boost;frame.actual={0,42,0};Fx::tick();assert(Fx::fx.bend>0);
-    assert(!Fx::fx.trails[0].id&&!Fx::fx.trails[1].id);
-    Fx::reset();packReady=false;cfg.Effects.BoostTrailAlpha=.32f;
+    assert(Fx::fx.trails[0].id==13&&Fx::fx.trails[1].id==14&&trailOpacity[13]>0);
+    Fx::reset();packReady=false;
+    int initialFeet=packFeet,initialPed=pedCalls,initialWhite=whiteTrails;
     Fx::tick();assert(Fx::fx.wind==1&&!Fx::fx.trails[0].id);
     Fx::reset();triangles=0;
     for(int i=0;i<6;i++){now+=1001;Fx::tick();}
@@ -28,7 +29,7 @@
     Fx::tick();assert(!Fx::fx.custom);
     int priorStops=footStops;
     packReady=true;now+=1001;triangles=0;Fx::tick();
-    assert(Fx::fx.custom&&packFeet==4&&footStops==priorStops&&!triangles);
+    assert(Fx::fx.custom&&packFeet==initialFeet+4&&footStops==priorStops&&!triangles);
     cfg.Effects.BoostTrailAlpha=0;
     flight.current=State::SuperBoost;frame.actual={0,400,0};
     frame.eye=frame.pos+V{0,.68f,.12f};
@@ -53,18 +54,17 @@
     now+=300;Fx::tick();assert(Fx::fx.slowWave.id);
     now+=249;Fx::tick();assert(Fx::fx.slowWave.id);
     ++now;Fx::tick();assert(!Fx::fx.slowWave.id);
-    puts("PASS independent 350/250/750 ms wave windows with native YPT scale");
+    puts("PASS independent 350/250/750 ms wave windows with independent ring scale");
     frame.pos={};frame.eye={};frame.cam={0,-7,1};Fx::fx.lastPos={};
     for(int i:{0,1,3})assert(packStarts[i]==1&&packStops[i]==1);
-    assert(packFeet==4&&mistStarts==beforeMist&&pedCalls==2&&whiteTrails==4&&!triangles);
+    assert(packFeet==initialFeet+4&&mistStarts==beforeMist&&pedCalls==initialPed+4&&whiteTrails==initialWhite+4&&!triangles);
     assert(Fx::fx.lastAlpha==1.f);
-    assert(ankleOffset[0]<-.15f&&ankleOffset[1]>.15f);
     ankleWidth=.29f;now+=16;Fx::tick();
-    assert(ankleOffset[0]<-.28f&&ankleOffset[1]>.28f&&packFeet==4);
-    puts("PASS distinct moving ankle offsets without restarting air_trail");
+    assert(packFeet==initialFeet+4&&pedCalls==initialPed+4);
+    puts("PASS persistent bone attachments without manual foot offsets");
     int priorEntity=entityCalls;
     rejectPed=true;Fx::stopTrails();now+=16;Fx::tick();
-    assert(pedCalls==6&&entityCalls==priorEntity+4&&whiteTrails==8);
+    assert(pedCalls==initialPed+8&&entityCalls==priorEntity+4&&whiteTrails==initialWhite+8);
     assert(Fx::fx.trails[0].id==13&&Fx::fx.trails[1].id==14);
     rejectPed=false;
     Fx::fadeTrails();now+=90;Fx::fadeTrails();
@@ -99,10 +99,10 @@
     assert(footStops==footStarts);
     frame.pos={};Fx::reset();
     puts("PASS BW48 default boost to 2700 km/h, stable emitters at 40 FPS and fade");
-    for(int fps:{30,40,60,120,144})for(float range:{2.f,5.3f,7.f,12.f}){
+    for(int fps:{30,40,51,60,120,144})for(float range:{2.f,5.3f,7.f,12.f}){
         Fx::reset();dt=1.f/fps;flight.current=State::SuperBoost;
-        frame.pos={};frame.dir={0,1,0};float velocity=fps==30?350.f:750.f;
-        bool passed=false;
+        frame.pos={};frame.dir={0,1,0};float velocity=fps==30?350.f:fps==51?703.33f:750.f;
+        bool passed=false;float previous=0;
         for(int i=0;i*1000/fps<350;i++){
             now+=Time((i+1)*1000/fps-i*1000/fps);
             frame.pos.y+=velocity*dt;
@@ -112,7 +112,10 @@
             Fx::tick();
             assert(Fx::fx.ring.id&&Fx::fx.fronts==1&&!Fx::fx.fading);
             float depth=(Fx::fx.sonic.origin-frame.cam).dot(frame.dir);
-            if(depth<0){passed=true;}else assert(!passed&&trailOpacity[15]==1.f);
+            assert(ringScale>=previous&&ringScale<=2.801f);
+            if(i==0)assert(fabs(ringScale-1.45f)<.001f);
+            previous=ringScale;
+            if(depth<0){passed=true;assert(ringScale>2.79f);}else assert(!passed&&trailOpacity[15]==1.f);
         }
         assert(passed);
         now+=90;Fx::tick();assert(!Fx::fx.ring.id);
@@ -175,6 +178,13 @@
         frame.actual={};Fx::fx.chase.update(true,true);
         assert(fabs(frame.cam.y+5.3f)<.01f);
         input.down[HeatVision]=false;
+        V cameraDelta=frame.cam-frame.pos;
+        V correction=frame.dir*13.8f;
+        frame.pos=frame.pos+correction;
+        Fx::fx.chase.syncMotion(correction);
+        assert((frame.cam-frame.pos-cameraDelta).length()<.001f);
+        frame.pos=frame.pos-correction;
+        Fx::fx.chase.syncMotion(correction*(-1.f));
         input.down[Telescope]=true;Fx::fx.chase.update(false,false);assert(!Fx::fx.chase.id);
         input.down[Telescope]=false;hitWorld=true;frame=saved;
         puts("PASS hover eye framing, mode-dependent ranges, laser alignment and telescope handoff");

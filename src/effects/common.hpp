@@ -76,6 +76,26 @@ struct Chase {
         }
         *this={};
     }
+    bool clipCamera(V& camera){
+        V ray=camera-frame.pos;
+        // Exclude river surfaces from camera collisions, retain solid obstacles.
+        Contact wall=trace(frame.pos,camera,511 & ~128);
+        if(wall.hit){
+            float available=clamp((wall.point-frame.pos).dot(ray.normal())-.25f,0,ray.length());
+            if(available<1){close();return false;}
+            camera=frame.pos+ray.normal()*available;
+        }
+        return true;
+    }
+    void syncMotion(V delta){
+        // SpeedAssist may move the player after aiming. Recheck the new
+        // sightline without running the lens or smoothing filters twice.
+        if(!id||delta.length()<.001f)return;
+        V camera=frame.cam+delta;
+        if(!clipCamera(camera))return;
+        frame.cam=camera;
+        call(SET_CAM_COORD,id,camera);
+    }
     void update(bool active,bool super){
         auto& c=cfg.Camera;
         if(!c.FlightFraming||!flight.air||flight.landed||senses.camera||
@@ -107,14 +127,7 @@ struct Chase {
             desired=clamp(eye.dot(frame.vertical)-.04f*depth*float(tan(fov*rad*.5f)),-.85f,.85f);
         lift+=(desired-lift)*filterGain(10);
         camera=camera+frame.vertical*(lift+high*clamp(c.Vibration,0,.03f)*sine(float(now%1000)*.024f*3.141593f));
-        V ray=camera-frame.pos;
-        // Exclude river surfaces from camera collisions, retain solid obstacles.
-        Contact wall=trace(frame.pos,camera,511 & ~128);
-        if(wall.hit){
-            float available=clamp((wall.point-frame.pos).dot(ray.normal())-.25f,0,ray.length());
-            if(available<1){close();return;}
-            camera=frame.pos+ray.normal()*available;
-        }
+        if(!clipCamera(camera))return;
         bool start=!id;
         if(start)id=call(CREATE_CAM,"DEFAULT_SCRIPTED_CAMERA",1);
         if(!id)return;
@@ -134,7 +147,6 @@ constexpr Word loopEntity=0x1AE42C1660FD6517ULL;
 V localFx(V world){return vector(GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS,frame.hero,world);}
 struct Runtime {
     Timer status;
-    bool gotRing;
     bool custom,requestedPack;
     Loop spray;
     Timer sprayRetry,packGrace;
@@ -153,7 +165,6 @@ struct Runtime {
     float lastGap;
     Timer splash;
     float wakePower;
-    bool trackedFeet[2];
     Budget budget;
     Spread launch,slam;
     Pulse cloud,cracks,sonic,ripple,brake,prints[6];

@@ -1047,6 +1047,8 @@ struct EffectsOptions {
     float AirTrailDynamicSizeMaxSpeed;
     float AirTrailDynamicSizeMultiplier;
     float SonicBoomFXSize;
+    float RingStartScale;
+    float RingCameraScale;
     bool AirDistortion;
     float WaterSprayScale;
     float WaterMinSpeed;
@@ -1106,7 +1108,7 @@ struct EffectsOptions {
         optional(s,"TrailDensity",TrailDensity,1.0f);
         optional(s,"AirTrailPedBone",AirTrailPedBone,true);
         optional(s,"AirTrailAlpha",AirTrailAlpha,1.0f);
-        optional(s,"BoostTrailAlpha",BoostTrailAlpha,0.0f);
+        optional(s,"BoostTrailAlpha",BoostTrailAlpha,0.55f);
         optional(s,"FootTrailAlpha",FootTrailAlpha,1.0f);
         optional(s,"HandTrailAlpha",HandTrailAlpha,1.0f);
         optional(s,"TrailFadeMs",TrailFadeMs,180);
@@ -1114,6 +1116,8 @@ struct EffectsOptions {
         optional(s,"AirTrailDynamicSizeMaxSpeed",AirTrailDynamicSizeMaxSpeed,500.0f);
         optional(s,"AirTrailDynamicSizeMultiplier",AirTrailDynamicSizeMultiplier,6.0f);
         optional(s,"SonicBoomFXSize",SonicBoomFXSize,1.0f);
+        optional(s,"RingStartScale",RingStartScale,1.45f);
+        optional(s,"RingCameraScale",RingCameraScale,2.8f);
         optional(s,"AirDistortion",AirDistortion,true);
         optional(s,"WaterSprayScale",WaterSprayScale,1.0f);
         optional(s,"WaterMinSpeed",WaterMinSpeed,55.0f);
