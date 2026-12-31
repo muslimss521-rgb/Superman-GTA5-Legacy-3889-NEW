@@ -7,7 +7,7 @@ constexpr Word loopAt=0xE184F4F0DC5910E7ULL,loopBone=0xC6EB449E33977F0BULL,
     loopAlpha=0x726845132380142EULL;
 constexpr Text pack="blackwhitefx";
 constexpr Word unloadPack=0x5F61EBBE1A00F96DULL;
-constexpr Text vapor="blackwhite_fx",burial="scr_reburials";
+constexpr Text burial="scr_reburials";
 struct Loop {
     int id;
     void stop(){

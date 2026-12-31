@@ -139,40 +139,21 @@ struct Chase {
 struct Segment {V a,b;};
 struct WakePoint {V pos,side;float power;Time time;};
 constexpr Word loopEntity=0x1AE42C1660FD6517ULL;
-struct Vapor {
-    Loop emitter;
-    Timer retry;
-    void stop(){emitter.stop();retry={};}
-    void follow(V offset,V rotation,float scale,float alpha){
-        if(emitter.id&&!call(loopAlive,emitter.id))emitter.id=0;
-        if(!emitter.id&&retry.every(90)){
-            call(SELECT_PARTICLE,"core");
-            emitter.id=call(loopEntity,"ent_amb_steam",frame.hero,offset,rotation,scale,0,0,0);
-        }
-        if(!emitter.id)return;
-        call(loopOffsets,emitter.id,offset,rotation);
-        call(loopScale,emitter.id,scale);
-        call(loopAlpha,emitter.id,alpha);
-    }
-};
 V localFx(V world){return vector(GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS,frame.hero,world);}
 struct Runtime {
-    Vapor jets[4],halo[12];
     Timer status;
-    int peakCloud;
     bool gotRing;
-    bool custom,requestedPack,customFront;
+    bool custom,requestedPack;
     Loop spray;
-    Timer sprayRetry,trailHold,ringRetry;
+    Timer sprayRetry,packGrace,ringRetry,echoRetry,slowRetry;
     float trailSpeed;
     Loop trails[4],ring,echo; Timer retry[4];
     Chase chase;
     Loop slowWave;
-    bool attemptedSlow,fading;
+    bool fading;
     Time fadeStart;
     float lastAlpha;
-    bool attemptedEcho;
-    bool loaded,attemptedRing; int requests;
+    unsigned lostFeet[2],failedStarts;
     Timer preload;
     bool submerged,waterKnown;
     float lastGap;
@@ -235,12 +216,9 @@ void reset(){
     audio(4);
     fx.chase.close();
     fx.slowWave.stop();
-    for(auto& jet:fx.jets)jet.stop();
-    for(auto& puff:fx.halo)puff.stop();
     for(auto& trail:fx.trails)trail.stop();
     fx.ring.stop();fx.echo.stop();fx.spray.stop();
     if(fx.requestedPack)call(unloadPack,pack);
-    if(fx.requests)call(unloadPack,vapor);
     fx={};events={};
 }
 }

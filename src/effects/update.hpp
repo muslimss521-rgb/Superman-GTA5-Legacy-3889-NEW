@@ -25,7 +25,7 @@ void tick(){
     // A long frame at flight speed is not necessarily a teleport.
     float elapsed=clamp(float(now-fx.sample)*.001f,dt,.25f);
     bool measured=speed>1;
-    if(sonic&&speed<=1&&fx.trailHold.busy()&&fx.trailSpeed>1){
+    if(sonic&&speed<=1&&fx.trailSpeed>1){
         speed=fx.trailSpeed;
         axis=fx.axis;
     }
@@ -42,7 +42,7 @@ void tick(){
         if((e.HardLanding||e.SoftLanding)&&!call(HAS_NAMED_PTFX_ASSET_LOADED,burial))call(REQUEST_NAMED_PTFX_ASSET,burial);
     }
     // Notice a completed streaming request before the next 1 s preload poll.
-    if(sonic&&e.SuperBoost&&!fx.custom&&call(HAS_NAMED_PTFX_ASSET_LOADED,pack))
+    if(fx.packGrace.running||(fast&&(sonic?e.SuperBoost:e.Boost)&&!fx.custom&&call(HAS_NAMED_PTFX_ASSET_LOADED,pack)))
         loadVapor();
     touchdown();drawCloud();
     if(e.Takeoff)takeoff();
@@ -64,8 +64,8 @@ void tick(){
     bool trails=sonic?e.SuperBoost:e.Boost;
     if(!air||!trails||fx.submerged)stopTrails();
     else if(!fast||speed<=1)fadeTrails();
-    else if(sonic&&measured){fx.trailHold.set(100);fx.trailSpeed=speed;}
-    else if(!sonic)fx.trailHold={};
+    else if(sonic&&measured){fx.trailSpeed=speed;}
+    else if(!sonic)fx.trailSpeed=0;
     if(moving&&!plainForward&&speed>1){
         V side=lateral(axis);
         if(e.Flight&&!fast)flow(axis,side,speed);
@@ -82,14 +82,11 @@ void tick(){
     fx.wasPowered=fast;fx.axis=axis;fx.speed=speed;
     fx.lastPos=frame.pos;fx.sample=now;fx.sampled=true;
     if(air&&fx.status.busy()){
-        int trailsLive=0,jetsLive=0;
-        for(int i=0;i<4;i++){
-            if(fx.trails[i].id)++trailsLive;
-            if(fx.jets[i].emitter.id)++jetsLive;
-        }
+        int trailsLive=0;
+        for(auto& trail:fx.trails)if(trail.id)++trailsLive;
         char summary[112];
-        sprintf(summary,"YPT %s  Trails %d/4  Ring %d  Core %d/4 + %d/12",
-            fx.custom?"OK":fx.loaded?"legacy":"missing",trailsLive,int(fx.gotRing),jetsLive,fx.peakCloud);
+        sprintf(summary,"YPT %s  Trails %d/4  L %d R %d  Ring %d",
+            fx.custom?"OK":"missing",trailsLive,int(fx.trails[0].id!=0),int(fx.trails[1].id!=0),int(fx.gotRing));
         label(summary,.32f,.16f,.34f);
     }
     if(e.DebugFx){
@@ -97,10 +94,10 @@ void tick(){
         sprintf(msg,"FX %d/frame %d/s   Fronts %u   Brakes %u   X/Ctrl/Hard %u/%u/%u",
             fx.budget.used,fx.budget.count,fx.fronts,fx.stops,fx.landings[1],fx.landings[2],fx.landings[3]);
         label(msg,.025f,.045f,.32f);
-        sprintf(msg,"YPT %s  Feet %d/%d Hands %d/%d A%.2f x%.1f  Slow %d  Sonic %d  Refraction %d",
-            fx.custom?"OK":fx.loaded?"legacy":"missing",fx.trails[0].id,fx.trails[1].id,fx.trails[2].id,fx.trails[3].id,
+        sprintf(msg,"YPT %s  Feet %d/%d Hands %d/%d A%.2f x%.1f  Slow %d  Sonic %d  Refraction %d Lost %u/%u Failed %u",
+            fx.custom?"OK":"missing",fx.trails[0].id,fx.trails[1].id,fx.trails[2].id,fx.trails[3].id,
             fx.fading?0.f:fx.lastAlpha,trailScale(speed),fx.slowWave.id,
-            fx.ring.id,fx.echo.id);
+            fx.ring.id,fx.echo.id,fx.lostFeet[0],fx.lostFeet[1],fx.failedStarts);
         label(msg,.025f,.07f,.32f);
     }
     events={};

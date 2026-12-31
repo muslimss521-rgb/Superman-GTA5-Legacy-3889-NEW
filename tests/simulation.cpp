@@ -30,7 +30,7 @@ int heatSparks,heatFlames,hitMarkers;
 int particles,triangles,peakOpacity;
 int starts[3],stops[3],footStarts,footStops,soilHits,offsetCalls;
 char selectedAsset[90];
-bool isFlightTest;int mistStarts,mistStops;float chaseBlur,chaseFov;
+bool isFlightTest;int mistStarts,mistStops;float ringScale,distortionScale;float chaseBlur,chaseFov;
 bool packReady=false,packAccept=true;
 int powerLoops,powerEnds,groundBreaks,shockwaves;
 float trailOpacity[21];int screenRects;
@@ -94,10 +94,7 @@ Word* finish(){
     case 0x6F0F77FBA9A8F2E6ULL:chaseBlur=value(args[1]);break;
     case Fx::loopEntity:{
         assert(argc==12&&args[1]==Word(frame.hero)&&value(args[8])>0);
-        if(is(selectedAsset,"core")){
-            assert(is(Text(args[0]),"ent_amb_steam"));
-            response[0]=100+mistStarts++;
-        }else{
+        {
             assert(is(selectedAsset,Fx::pack));
             Text name=Text(args[0]);
             int index=is(name,"sonic_boom")?0:is(name,"air_distortion")?1:3;
@@ -122,10 +119,6 @@ Word* finish(){
             if(packAccept){++packStarts[index];response[0]=15+index;}
             break;
         }
-        if(is(selectedAsset,Fx::vapor)){
-            assert(argc==12&&is(Text(args[0]),"bw_pressure"));
-            ++starts[1];response[0]=11;break;
-        }
         int mode=vision.index;assert((mode==0||mode==2)&&argc==12);
         assert(is(selectedAsset,"core")&&is(Text(args[0]),mode?"proj_flare_fuse":"proj_flare_trail"));
         ++starts[mode];response[0]=10+mode;break;
@@ -148,10 +141,13 @@ Word* finish(){
             assert(is(Text(args[0]),"air_trail"));
             if(!packAccept)break;
             ++packFeet;
-        }else assert(is(selectedAsset,Fx::vapor)&&is(Text(args[0]),"bw_condensation"));
+        }else assert(false);
         assert(args[8]==14201||args[8]==52301||args[8]==18905||args[8]==57005);
         ++footStarts;response[0]=args[8]==14201?13:args[8]==52301?14:args[8]==18905?19:20;break;
-    case Fx::loopScale:assert(argc==2&&value(args[1])>0);break;
+    case Fx::loopScale:
+        if(args[0]==15)ringScale=value(args[1]);
+        if(args[0]==16)distortionScale=value(args[1]);
+        assert(argc==2&&value(args[1])>0);break;
     case Fx::loopStop:
         if(args[0]>=30&&args[0]<90){++powerEnds;break;}
         if(args[0]>=100){++mistStops;break;}

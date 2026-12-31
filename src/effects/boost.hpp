@@ -6,34 +6,24 @@ float modeSpeed(bool super){
     return clamp((super?cfg.Flight.SupersonicSpeed*clamp(cfg.SuperBoost.SpeedScale,.1f,5):
                   cfg.Boost.Speed)*flight.speedScale(),1,2000);
 }
-void stopTrails();
 void loadVapor(){
     bool custom=call(HAS_NAMED_PTFX_ASSET_LOADED,pack)!=0;
     if(!custom){
         call(REQUEST_NAMED_PTFX_ASSET,pack);
         fx.requestedPack=true;
     }
-    if(custom!=fx.custom){
-        stopTrails();
+    if(!custom&&fx.custom){
+        if(!fx.packGrace.running)fx.packGrace.set(250);
+        if(fx.packGrace.busy())return;
         fx.spray.stop();
-        fx.custom=custom;
-        logLine(custom?"blackwhitefx loaded":"blackwhitefx lost, using fallback");
+        logLine("blackwhitefx missing");
     }
-    if(custom)return;
-    bool ready=call(HAS_NAMED_PTFX_ASSET_LOADED,vapor)!=0;
-    if(ready&&!fx.loaded)logLine("blackwhite_fx loaded");
-    fx.loaded=ready;
-    if(!ready&&fx.requests<4){
-        call(REQUEST_NAMED_PTFX_ASSET,vapor);
-        ++fx.requests;
-    }else if(!ready&&fx.requests==4){
-        logLine("blackwhitefx and blackwhite_fx unavailable, using core vapor only");
-        ++fx.requests;
-    }
+    if(custom&&!fx.custom)logLine("blackwhitefx loaded");
+    fx.custom=custom;
+    fx.packGrace={};
 }
 void stopTrails(){
-    fx.fading=false;fx.lastAlpha=0;fx.trailHold={};fx.trailSpeed=0;
-    for(auto& jet:fx.jets)jet.stop();
+    fx.fading=false;fx.lastAlpha=0;fx.trailSpeed=0;
     for(auto& trail:fx.trails)trail.stop();
     for(auto& retry:fx.retry)retry={};
 }
@@ -48,7 +38,7 @@ float limbAlpha(int i){
 }
 void fadeTrails(){
     bool live=false;
-    for(int i=0;i<4;i++)if(fx.trails[i].id||fx.jets[i].emitter.id)live=true;
+    for(int i=0;i<4;i++)if(fx.trails[i].id)live=true;
     if(!live)return;
     if(!fx.fading){fx.fadeStart=now;fx.fading=true;}
     float t=float(now-fx.fadeStart)/clamp(cfg.Effects.TrailFadeMs,1,1000);
@@ -56,10 +46,8 @@ void fadeTrails(){
     for(int i=0;i<4;i++){
         float alpha=fx.lastAlpha*limbAlpha(i)*(1-t);
         if(fx.trails[i].id)call(loopAlpha,fx.trails[i].id,alpha);
-        if(fx.jets[i].emitter.id)call(loopAlpha,fx.jets[i].emitter.id,alpha*(fx.trails[i].id?.5f:.95f));
     }
 }
-V particleRotation(V axis);
 void boost(float speed,bool super){
     constexpr int bones[]={14201,52301,18905,57005};
     constexpr Text labels[]={"left foot","right foot","left hand","right hand"};
@@ -73,42 +61,33 @@ void boost(float speed,bool super){
         clamp(cfg.Effects.BoostTrailAlpha,0,1)*clamp((fraction-.45f)/.55f,0,1));
     if(cfg.Effects.AirTrailAlpha<=0){stopTrails();return;}
     fx.lastAlpha=clamp(strength,0,1);
-    float scale=clamp((fx.custom?trailScale(speed):1.f)*size,.05f,10);
-    // Keep a short independent vapor stream even when an air_trail handle
-    // exists. A valid handle alone says nothing about pixels on screen.
-    bool vaporOn=super&&fx.budget.ready;
-    V rear=frame.actual.length()>1?frame.actual.normal()*-1.f:fx.axis*-1.f;
-    V angle=vaporOn?particleRotation((localFx(frame.pos+rear)-localFx(frame.pos)).normal()):V{};
+    float scale=clamp(trailScale(speed)*size,.05f,10);
     for(int i=0;i<4;i++){
-        if(vaporOn&&limbAlpha(i)>0){
-            V point=vector(GET_PED_BONE_COORDS,frame.hero,bones[i],0.f,0.f,0.f);
-            if((point-frame.pos).length()<3.f){
-                float alpha=fx.lastAlpha*limbAlpha(i)*(fx.trails[i].id?.5f:.95f);
-                fx.jets[i].follow(localFx(point+rear*.12f),angle,(.16f+.12f*fraction)*(i<2?1.f:.8f),alpha);
-            }else fx.jets[i].stop();
-        }else fx.jets[i].stop();
         auto& trail=fx.trails[i];
-        if((!fx.custom&&(i>=2||!fx.loaded))||limbAlpha(i)<=0){trail.stop();continue;}
+        if(limbAlpha(i)<=0){trail.stop();continue;}
         if(trail.id&&!call(loopAlive,trail.id)){
             if(cfg.Effects.DebugFx)logLine("Trail expired",labels[i]);
             trail.id=0;
+            fx.retry[i]={};
+            if(i<2)++fx.lostFeet[i];
         }
-        if(!trail.id&&(fx.custom||fx.loaded)&&fx.retry[i].every(50)){
+        if(!trail.id&&fx.custom&&!fx.packGrace.running&&fx.retry[i].every(50)){
             int bone=int(call(GET_PED_BONE_INDEX,frame.hero,bones[i]));
             if(bone<0){logLine("Trail bone missing",labels[i]);continue;}
-            Text name=fx.custom?"air_trail":"bw_condensation";
+            Text name="air_trail";
             auto attach=[&](Word native){
-                call(SELECT_PARTICLE,fx.custom?pack:vapor);
+                call(SELECT_PARTICLE,pack);
                 return call(native,name,frame.hero,i<2?V{0,0,-.055f}:V{},V{},bone,scale,0,0,0);
             };
-            bool ped=fx.custom&&cfg.Effects.AirTrailPedBone;
+            bool ped=cfg.Effects.AirTrailPedBone;
             if(ped)trail.id=attach(loopPedBone);
             if(!trail.id){
                 if(ped&&cfg.Effects.DebugFx)logLine("Trail ped rejected, trying entity",labels[i]);
                 trail.id=attach(loopBone);
             }
             report(name,trail.id,labels[i]);
-            if(trail.id&&fx.custom)call(loopColour,trail.id,1.f,1.f,1.f,0);
+            if(!trail.id)++fx.failedStarts;
+            else call(loopColour,trail.id,1.f,1.f,1.f,0);
         }
         if(trail.id){
             call(loopAlpha,trail.id,fx.lastAlpha*limbAlpha(i));
