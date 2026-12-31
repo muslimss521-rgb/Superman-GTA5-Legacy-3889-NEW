@@ -48,7 +48,6 @@ void fadeTrails(){
         if(fx.trails[i].id)call(loopAlpha,fx.trails[i].id,alpha);
     }
 }
-V particleRotation(V axis);
 void boost(float speed,bool super){
     constexpr int bones[]={14201,52301,18905,57005};
     constexpr Text labels[]={"left foot","right foot","left hand","right hand"};
@@ -63,10 +62,8 @@ void boost(float speed,bool super){
     if(cfg.Effects.AirTrailAlpha<=0){stopTrails();return;}
     fx.lastAlpha=clamp(strength,0,1);
     float scale=clamp(trailScale(speed)*size,.05f,10);
-    // A valid bone handle can still produce no visible trail. Track each
-    // animated ankle in player space, keeping the emitter axis along the wake.
-    V rear=frame.actual.length()>1?frame.actual.normal()*-1.f:fx.axis*-1.f;
-    V rotation=particleRotation((localFx(frame.pos+rear)-localFx(frame.pos)).normal());
+    // Let ptfx_trail form a ribbon from the moving ankle positions.
+    // Use neutral local rotation so changes of velocity do not twist it.
     for(int i=0;i<4;i++){
         auto& trail=fx.trails[i];
         if(limbAlpha(i)<=0){trail.stop();continue;}
@@ -83,14 +80,14 @@ void boost(float speed,bool super){
             V point=vector(GET_PED_BONE_COORDS,frame.hero,bones[i],0.f,0.f,0.f);
             float reach=(point-frame.pos).length();
             valid=reach>.05f&&reach<2.5f;
-            if(valid)offset=localFx(point+rear*.10f);
+            if(valid)offset=localFx(point);
         }
         if(!trail.id&&fx.custom&&!fx.packGrace.running&&fx.retry[i].every(50)){
             Text name="air_trail";
             if(foot){
                 if(valid&&cfg.Effects.AirTrailPedBone){
                     call(SELECT_PARTICLE,pack);
-                    trail.id=call(loopEntity,name,frame.hero,offset,rotation,1.f,0,0,0);
+                    trail.id=call(loopEntity,name,frame.hero,offset,V{},1.f,0,0,0);
                 }
                 fx.trackedFeet[i]=trail.id!=0;
             }
@@ -109,7 +106,7 @@ void boost(float speed,bool super){
             else call(loopColour,trail.id,1.f,1.f,1.f,0);
         }
         if(trail.id){
-            if(foot&&valid&&fx.trackedFeet[i])call(loopOffsets,trail.id,offset,rotation);
+            if(foot&&valid&&fx.trackedFeet[i])call(loopOffsets,trail.id,offset,V{});
             call(loopAlpha,trail.id,fx.lastAlpha*limbAlpha(i));
             call(loopScale,trail.id,scale);
         }

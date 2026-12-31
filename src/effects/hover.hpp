@@ -17,10 +17,12 @@ void hover(){
 }
 constexpr Word waveHeight=0xF6829842C06AE524ULL;
 void waterWake(V p,V side,float speed,float proximity){
-    float u=clamp((speed-12)/330.f,0,1);
+    float minimum=clamp(cfg.Effects.WaterMinSpeed,12,1999);
+    float full=clamp(cfg.Effects.WaterFullSpeed,minimum+1,2000);
+    float u=clamp((speed-minimum)/(full-minimum),0,1);
     float power=(.28f+.72f*u)*proximity;
     fx.wakePower=power;
-    // Keep a single emitter on the confirmed water surface.
+    // One water_turbulance effect drives the five emitters in the YPT.
     float scale=clamp(cfg.Effects.WaterSprayScale,0,3)*power;
     if(fx.custom&&scale>.025f){
         V rotation={0,0,float(atan2(side.y,side.x))/rad};
@@ -45,7 +47,8 @@ void lowPass(V velocity,bool dry){
     bool water=fx.waterKnown;
     if(water)z=frame.pos.z-fx.lastGap;
     float gap=frame.pos.z-z;
-    if(water&&gap>=0&&gap<height){
+    float limit=clamp(cfg.Effects.WaterMaxHeight,0,50);
+    if(water&&gap>=0&&gap<=limit&&limit>0&&speed>=clamp(cfg.Effects.WaterMinSpeed,12,1999)){
         // Confirm an unobstructed path to the water. Unknown probe results
         // are not evidence of open water under a bridge or a moving vehicle.
         int ticket=call(PROBE,frame.pos,frame.pos-up*gap,19,frame.hero,7),hit=0,id=0;
@@ -53,7 +56,7 @@ void lowPass(V velocity,bool dry){
         if(ticket&&call(_GET_RAYCAST_RESULT,ticket,&hit,&point,&normal,&id)==2&&
            (!hit||point.z<z)){
             V p={frame.pos.x,frame.pos.y,z+.055f};
-            waterWake(p,cross(velocity.normal(),up),speed,clamp((height-gap)/3.5f,0,1));
+            waterWake(p,cross(velocity.normal(),up),speed,clamp(1-gap/limit,0,1));
             return;
         }
     }

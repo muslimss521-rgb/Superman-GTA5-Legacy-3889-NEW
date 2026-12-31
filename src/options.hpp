@@ -1028,6 +1028,8 @@ struct EffectsOptions {
     float SoftDustScale;
     float HardDustScale;
     int SuperBoostConeMs;
+    int DistortionMs;
+    int SlowDistortionMs;
     int DistortionDelayMs;
     int RingDelayMs;
     int SecondRingDelayMs;
@@ -1047,6 +1049,9 @@ struct EffectsOptions {
     float SonicBoomFXSize;
     bool AirDistortion;
     float WaterSprayScale;
+    float WaterMinSpeed;
+    float WaterFullSpeed;
+    float WaterMaxHeight;
     float BoostTrailMax;
     float SuperBoostTrailMax;
     int BrakeFadeMs;
@@ -1089,7 +1094,9 @@ struct EffectsOptions {
         optional(s,"LandingDustTailMs",LandingDustTailMs,1100);
         optional(s,"SoftDustScale",SoftDustScale,0.28f);
         optional(s,"HardDustScale",HardDustScale,1.5f);
-        optional(s,"SuperBoostConeMs",SuperBoostConeMs,400);
+        optional(s,"SuperBoostConeMs",SuperBoostConeMs,350);
+        optional(s,"DistortionMs",DistortionMs,250);
+        optional(s,"SlowDistortionMs",SlowDistortionMs,750);
         optional(s,"DistortionDelayMs",DistortionDelayMs,30);
         optional(s,"RingDelayMs",RingDelayMs,0);
         optional(s,"SecondRingDelayMs",SecondRingDelayMs,150);
@@ -1100,8 +1107,8 @@ struct EffectsOptions {
         optional(s,"AirTrailPedBone",AirTrailPedBone,true);
         optional(s,"AirTrailAlpha",AirTrailAlpha,1.0f);
         optional(s,"BoostTrailAlpha",BoostTrailAlpha,0.0f);
-        optional(s,"FootTrailAlpha",FootTrailAlpha,0.90f);
-        optional(s,"HandTrailAlpha",HandTrailAlpha,0.75f);
+        optional(s,"FootTrailAlpha",FootTrailAlpha,1.0f);
+        optional(s,"HandTrailAlpha",HandTrailAlpha,1.0f);
         optional(s,"TrailFadeMs",TrailFadeMs,180);
         optional(s,"AirTrailSize",AirTrailSize,1.0f);
         optional(s,"AirTrailDynamicSizeMaxSpeed",AirTrailDynamicSizeMaxSpeed,500.0f);
@@ -1109,6 +1116,9 @@ struct EffectsOptions {
         optional(s,"SonicBoomFXSize",SonicBoomFXSize,1.0f);
         optional(s,"AirDistortion",AirDistortion,true);
         optional(s,"WaterSprayScale",WaterSprayScale,1.0f);
+        optional(s,"WaterMinSpeed",WaterMinSpeed,55.0f);
+        optional(s,"WaterFullSpeed",WaterFullSpeed,200.0f);
+        optional(s,"WaterMaxHeight",WaterMaxHeight,5.0f);
         optional(s,"BoostTrailMax",BoostTrailMax,6.0f);
         optional(s,"SuperBoostTrailMax",SuperBoostTrailMax,14.0f);
         optional(s,"BrakeFadeMs",BrakeFadeMs,360);

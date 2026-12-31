@@ -137,7 +137,9 @@ struct Runtime {
     bool gotRing;
     bool custom,requestedPack;
     Loop spray;
-    Timer sprayRetry,packGrace,ringRetry,echoRetry,slowRetry;
+    Timer sprayRetry,packGrace;
+    struct WaveClock {Timer retry;Time start;bool started;};
+    WaveClock ringClock,echoClock,slowClock;
     float trailSpeed;
     Loop trails[4],ring,echo; Timer retry[4];
     Chase chase;

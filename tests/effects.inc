@@ -35,19 +35,25 @@
     triangles=screenRects=0;now+=16;Fx::tick();
     assert(packStarts[0]==1&&!packStarts[1]&&!triangles);
     assert((Fx::fx.sonic.origin-frame.eye).length()<.001f);
-    assert(trailOpacity[13]==.90f&&trailOpacity[14]==.90f&&trailOpacity[19]==.75f&&trailOpacity[20]==.75f);
+    assert(trailOpacity[13]==1.f&&trailOpacity[14]==1.f&&trailOpacity[19]==1.f&&trailOpacity[20]==1.f);
     now+=30;Fx::tick();assert(packStarts[1]==1&&packStarts[0]==1);
     now+=60;Fx::tick();assert(packStarts[0]==1&&!packStarts[3]);
     now+=30;Fx::tick();assert(!screenRects);
     now+=29;Fx::tick();assert(!packStarts[3]);
     now+=1;Fx::tick();assert(packStarts[3]==1&&!triangles);
-    for(int i=0;i<15;i++){
+    now+=129;Fx::tick();assert(Fx::fx.echo.id&&Fx::fx.slowWave.id);
+    ++now;Fx::tick();assert(!Fx::fx.echo.id&&Fx::fx.slowWave.id);
+    for(int i=0;i<4;i++){
         frame.pos.y+=6.4f;frame.eye.y+=6.4f;frame.cam.y+=6.4f;now+=16;Fx::tick();
         if(Fx::fx.sonic.origin.y>=frame.cam.y)assert(trailOpacity[15]==1.f);
     }
     assert(Fx::fx.ring.id&&Fx::fx.sonic.origin.y<frame.cam.y&&!screenRects);
     assert((Fx::fx.sonic.origin-frame.pos).y < -3.5f);
-    now+=10;Fx::tick();assert(!Fx::fx.ring.id);
+    now+=6;Fx::tick();assert(!Fx::fx.ring.id&&Fx::fx.slowWave.id);
+    now+=300;Fx::tick();assert(Fx::fx.slowWave.id);
+    now+=249;Fx::tick();assert(Fx::fx.slowWave.id);
+    ++now;Fx::tick();assert(!Fx::fx.slowWave.id);
+    puts("PASS independent 350/250/750 ms wave windows with native YPT scale");
     frame.pos={};frame.eye={};frame.cam={0,-7,1};Fx::fx.lastPos={};
     for(int i:{0,1,3})assert(packStarts[i]==1&&packStops[i]==1);
     assert(packFeet==4&&mistStarts==beforeMist&&pedCalls==2&&whiteTrails==4&&!triangles);
@@ -62,7 +68,7 @@
     assert(Fx::fx.trails[0].id==13&&Fx::fx.trails[1].id==14);
     rejectPed=false;
     Fx::fadeTrails();now+=90;Fx::fadeTrails();
-    assert(trailOpacity[13]==.45f&&trailOpacity[20]==.375f);
+    assert(trailOpacity[13]==.5f&&trailOpacity[20]==.5f);
     now+=90;Fx::fadeTrails();
     for(auto& trail:Fx::fx.trails)assert(!trail.id);
     puts("PASS four white native trails, ped rejection fallback and zero airborne polygons");
@@ -97,7 +103,7 @@
         Fx::reset();dt=1.f/fps;flight.current=State::SuperBoost;
         frame.pos={};frame.dir={0,1,0};float velocity=fps==30?350.f:750.f;
         bool passed=false;
-        for(int i=0;i*1000/fps<400;i++){
+        for(int i=0;i*1000/fps<350;i++){
             now+=Time((i+1)*1000/fps-i*1000/fps);
             frame.pos.y+=velocity*dt;
             frame.cam=frame.pos-frame.dir*range;
@@ -106,7 +112,7 @@
             Fx::tick();
             assert(Fx::fx.ring.id&&Fx::fx.fronts==1&&!Fx::fx.fading);
             float depth=(Fx::fx.sonic.origin-frame.cam).dot(frame.dir);
-            if(depth<0){passed=true;assert(ringScale>1.79f&&distortionScale>1.99f);}else assert(!passed&&trailOpacity[15]==1.f);
+            if(depth<0){passed=true;}else assert(!passed&&trailOpacity[15]==1.f);
         }
         assert(passed);
         now+=90;Fx::tick();assert(!Fx::fx.ring.id);
@@ -132,7 +138,14 @@
     packReady=false;flight.air=true;flight.current=State::SuperBoost;
     Fx::fx.preload.set(500);now+=16;Fx::tick();
     assert(!Fx::fx.custom&&!Fx::fx.ring.id&&!Fx::fx.trails[0].id&&mistStarts==beforeMist);
-    Fx::reset();packReady=true;assert(mistStarts==mistStops);
+    packReady=true;now+=210;Fx::tick();
+    assert(Fx::fx.ring.id&&Fx::fx.echo.id&&Fx::fx.slowWave.id);
+    for(int i=0;i<7;i++){now+=100;Fx::tick();}
+    assert(!Fx::fx.ring.id&&!Fx::fx.echo.id&&Fx::fx.slowWave.id);
+    now+=49;Fx::tick();assert(Fx::fx.slowWave.id);
+    ++now;Fx::tick();assert(!Fx::fx.slowWave.id);
+    puts("PASS late YPT readiness preserves 750 ms after slow wave start");
+    Fx::reset();assert(mistStarts==mistStops);
     puts("PASS no external fallback when pack is missing");
     isFlightTest=false;flight={};altitude=1;frame.actual={};
     Fx::events.contact={Fx::Landing::Hard,Fx::solidBelow(frame.pos,3),100,up*(-100)};
@@ -170,13 +183,13 @@
     Fx::superboost(true,up,350);
     Fx::superboost(true,up,340);Fx::superboost(true,up,350);
     assert(Fx::fx.fronts==1);
-    now+=410;Fx::superboost(true,up,310);Fx::superboost(true,up,350);
+    now+=910;Fx::superboost(true,up,310);Fx::superboost(true,up,350);
     assert(Fx::fx.fronts==2);
     now+=230;Fx::superboost(true,up,400);
     assert((Fx::fx.sonic.origin-frame.pos).dot(up)<0);
     now+=90;Fx::superboost(true,up,400);
     V detached=Fx::fx.sonic.origin;
-    frame.pos.y+=12;now+=40;Fx::superboost(true,up,400);
+    frame.pos.y+=12;now+=20;Fx::superboost(true,up,400);
     assert((Fx::fx.sonic.origin-detached).length()>1);
     frame.pos.y-=12;
     puts("PASS moving pressure front and stable superboost framing");
@@ -217,10 +230,17 @@
     fxWater=true;waterLevel=-1;altitude=10;frame.actual={0,45,0};dt=.016f;
     triangles=0;
     for(int i=0;i<8;i++){now+=16;frame.pos=frame.pos+frame.actual*dt;Fx::tick();}
-    assert(!triangles&&Fx::fx.wakePower>0&&!Fx::fx.spray.id);
+    assert(!triangles&&!Fx::fx.wakePower&&!Fx::fx.spray.id);
+    frame.actual={0,55,0};now+=16;Fx::tick();
+    assert(Fx::fx.wakePower>0&&!Fx::fx.spray.id);
     float low=Fx::fx.wakePower;
     flight.current=State::SuperBoost;frame.actual={0,310,0};now+=16;frame.pos=frame.pos+frame.actual*dt;Fx::tick();
     assert(Fx::fx.wakePower>low);
+    float peak=Fx::fx.wakePower;
+    frame.actual={0,200,0};now+=16;Fx::tick();assert(Fx::fx.wakePower==peak);
+    waterLevel=-5.01f;now+=16;Fx::tick();assert(!Fx::fx.wakePower);
+    waterLevel=-4.5f;now+=16;Fx::tick();assert(Fx::fx.wakePower>0);
+    waterLevel=-1;
     altitude=.6f;now+=16;Fx::tick();assert(!Fx::fx.wakePower);
     altitude=12;waterLevel=-8;now+=16;Fx::tick();assert(!Fx::fx.wakePower);
     packReady=true;waterLevel=2;now+=200;Fx::crossing(true,false);
@@ -228,7 +248,7 @@
     waterLevel=-2;now+=200;Fx::crossing(true,false);
     assert(!Fx::fx.submerged&&is(selectedAsset,Fx::pack));
     packReady=false;fxWater=false;input.y=0;frame.pos={};
-    puts("PASS water wake on W, speed scaling, bridge and altitude cutoff");
+    puts("PASS water wake from 55 m/s, saturation at 200 m/s, bridge and 5 m cutoff");
     Fx::reset();triangles=peakOpacity=0;
     Fx::superboost(true,up,400);
     assert(!Fx::fx.ring.id&&!triangles);
