@@ -958,6 +958,12 @@ struct CameraOptions {
     float BoostView;
     float SuperBoostView;
     float BoostBlur;
+    float SpeedFovStartMps;
+    float FullSpeedFxMps;
+    float SpeedFovGain;
+    float MaxFlightFov;
+    float FlightShakeMax;
+    float FastFlightShakeMax;
     void load(const char* s){
         optional(s,"PitchDeadZone",PitchDeadZone,4.0f);
         optional(s,"MaxPitch",MaxPitch,89.9f);
@@ -977,6 +983,12 @@ struct CameraOptions {
         optional(s,"BoostView",BoostView,53.0f);
         optional(s,"SuperBoostView",SuperBoostView,55.0f);
         optional(s,"BoostBlur",BoostBlur,0.28f);
+        optional(s,"SpeedFovStartMps",SpeedFovStartMps,200.0f);
+        optional(s,"FullSpeedFxMps",FullSpeedFxMps,500.0f);
+        optional(s,"SpeedFovGain",SpeedFovGain,25.0f);
+        optional(s,"MaxFlightFov",MaxFlightFov,80.0f);
+        optional(s,"FlightShakeMax",FlightShakeMax,0.25f);
+        optional(s,"FastFlightShakeMax",FastFlightShakeMax,1.5f);
     }
 };
 struct DebugOptions {

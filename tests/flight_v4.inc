@@ -162,6 +162,8 @@
             assert(corrections>before&&fabs(actual-kmh)<2&&fabs(frame.speedKmh-kmh)<2);
             assert(plays==anim);
             if(flight.air){
+                assert(Fx::fx.chase.id&&fabs(Fx::fx.chase.speed*3.6f-frame.speedKmh)<.1f);
+                assert(fabs(chaseFov-(kmh>1080?80.f:61.3333f))<.2f);
                 int pause=corrections;
                 interrupted=true;step(ms);interrupted=false;
                 assert(corrections==pause&&!flight.motion.tracking&&plays==anim);
@@ -176,6 +178,7 @@
         int before=corrections;
         for(int i=0;i<30;i++)step();
         assert(corrections==before&&fabs(frame.speedKmh-524)<.1f);
+        if(flight.air)assert(fabs(Fx::fx.chase.speed*3.6f-524)<.1f);
         cfg.Flight.SpeedAssist=true;
         fixedCap=0;
         for(int i=0;i<40;i++)step();

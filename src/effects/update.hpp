@@ -99,6 +99,12 @@ void tick(){
             fx.fading?0.f:fx.lastAlpha,trailScale(speed),fx.slowWave.id,
             fx.ring.id,fx.echo.id,fx.lostFeet[0],fx.lostFeet[1],fx.failedStarts);
         label(msg,.025f,.07f,.32f);
+        if(fx.chase.id){
+            const auto& cam=fx.chase;
+            sprintf(msg,"Camera %.0f m/s   FOV %.1f   Range %.2f m   Blur %.2f   Shake %.1f mm",
+                cam.speed,cam.view,(frame.pos-frame.cam).dot(frame.dir),cam.blur,cam.vibration*1000);
+            label(msg,.025f,.095f,.32f);
+        }
     }
     events={};
 }

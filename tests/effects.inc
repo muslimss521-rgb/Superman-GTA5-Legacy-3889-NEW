@@ -162,34 +162,77 @@
     Fx::fx.budget.begin();triangles=0;
     {
         auto saved=frame;
+        const auto cameraConfig=cfg.Camera;
+        auto& cam=Fx::fx.chase;
         hitWorld=false;dt=.016f;
         frame.vertical=up;frame.eye={0,0,.8f};
-        auto settle=[&](bool fast,bool super,float distance){
-            frame.actual=frame.dir*(super?750.f:fast?300.f:0.f);
-            for(int i=0;i<270;i++){
-                frame.cam={-.4f,-distance,.4f};
-                Fx::fx.chase.update(fast,super);
-            }
+        float gameplayRange=4;
+        auto cameraStep=[&](float speed){
+            frame.actual=frame.dir*speed;
+            frame.cam={-.4f,-gameplayRange,.4f};
+            cam.update();
         };
-        settle(false,false,4);
-        assert(Fx::fx.chase.id&&fabs(frame.cam.z-(.8f-.152f*float(tan(50*rad*.5f))))<.002f);
-        settle(true,false,10);
-        assert(fabs(chaseFov-53)<.01f&&fabs(frame.cam.y+4.8f)<.01f&&chaseBlur>0);
-        input.down[HeatVision]=true;settle(true,true,23);
-        assert(Fx::fx.chase.id&&fabs(chaseFov-55)<.01f&&fabs(frame.cam.y+5.3f)<.01f);
-        frame.actual={};Fx::fx.chase.update(true,true);
-        assert(fabs(frame.cam.y+5.3f)<.01f);
+        auto settle=[&](float speed){
+            for(int i=0;i<270;i++)cameraStep(speed);
+        };
+        settle(0);
+        assert(cam.id&&fabs(frame.cam.z-(.8f-.152f*float(tan(50*rad*.5f))))<.002f);
+        assert(!chaseBlur&&!cam.vibration&&fabs(chaseFov-50)<.01f);
+        flight.current=State::FlightNormal;settle(80);
+        assert(fabs(chaseFov-51)<.01f&&fabs(cam.range-4.1f)<.01f&&fabs(cam.vibration-.0015f)<.00001f);
+        flight.current=State::Boost;settle(80);
+        assert(fabs(chaseFov-51)<.01f&&chaseBlur<.0001f);
+        settle(200);assert(fabs(chaseFov-52.09091f)<.01f);
+        gameplayRange=10;settle(300);
+        assert(fabs(chaseFov-61.3333f)<.01f&&fabs(frame.cam.y+4.8f)<.01f&&chaseBlur>0);
+        float boostBlur=chaseBlur;
+        flight.current=State::SuperBoost;settle(300);
+        assert(fabs(chaseFov-61.3333f)<.01f&&fabs(chaseBlur-boostBlur)<.0001f);
+        settle(450);
+        assert(fabs(chaseFov-74.5f)<.01f&&chaseBlur>boostBlur&&chaseBlur<.28f);
+        input.down[HeatVision]=true;gameplayRange=23;settle(750);
+        assert(cam.id&&fabs(chaseFov-80)<.01f&&fabs(frame.cam.y+5.3f)<.01f);
+        assert(fabs(chaseBlur-.28f)<.0001f&&fabs(cam.vibration-.009f)<.00001f);
+        cameraStep(0);
+        assert(fabs(chaseFov-80)<.01f&&fabs(frame.cam.y+5.3f)<.01f);
         input.down[HeatVision]=false;
         V cameraDelta=frame.cam-frame.pos;
         V correction=frame.dir*13.8f;
         frame.pos=frame.pos+correction;
-        Fx::fx.chase.syncMotion(correction);
+        cam.syncMotion(correction);
         assert((frame.cam-frame.pos-cameraDelta).length()<.001f);
         frame.pos=frame.pos-correction;
-        Fx::fx.chase.syncMotion(correction*(-1.f));
-        input.down[Telescope]=true;Fx::fx.chase.update(false,false);assert(!Fx::fx.chase.id);
-        input.down[Telescope]=false;hitWorld=true;frame=saved;
-        puts("PASS hover eye framing, mode-dependent ranges, laser alignment and telescope handoff");
+        cam.syncMotion(correction*(-1.f));
+        for(int fps:{30,60,90,120,144}){
+            dt=1.f/fps;
+            flight.current=State::SuperBoost;
+            for(int i=0;i<fps/6;i++)cameraStep(600);
+            float partial=chaseFov,partialRange=cam.range;
+            flight.current=State::BoostExit;cameraStep(520);
+            assert(chaseFov<=partial&&cam.range<=partialRange);
+            flight.current=State::SuperBoost;
+            for(int i=0;i<4*fps;i++)cameraStep(3000);
+            assert(chaseFov<=80&&chaseFov>79.99f&&fabs(cam.range-5.3f)<.001f);
+            cameraStep(0);assert(cam.speed==3000);
+            for(int i=0;i<fps/5;i++)cameraStep(0);
+            assert(!cam.speed&&chaseFov<79&&chaseBlur<.15f);
+            for(int i=0;i<4*fps;i++)cameraStep(750);
+            flight.current=State::BoostExit;
+            for(int i=0;i<5*fps;i++){
+                float viewBefore=chaseFov,rangeBefore=cam.range,blurBefore=chaseBlur;
+                cameraStep(i<fps/2?750*(1-2.f*i/fps):0);
+                assert(chaseFov<=viewBefore+.0001f&&cam.range<=rangeBefore+.0001f&&chaseBlur<=blurBefore+.0001f);
+            }
+            assert(fabs(chaseFov-50)<.01f&&fabs(cam.range-3.8f)<.001f&&chaseBlur<.0001f&&cam.vibration<.00001f);
+        }
+        dt=.016f;flight.current=State::SuperBoost;
+        cfg.Camera.Vibration=cfg.Camera.SpeedFovGain=cfg.Camera.BoostBlur=0;
+        settle(750);
+        assert(fabs(chaseFov-55)<.01f&&chaseBlur<.0001f&&cam.vibration<.00001f);
+        cfg.Camera=cameraConfig;
+        input.down[Telescope]=true;cam.update();assert(!cam.id&&!cam.speed&&!cam.view);
+        input.down[Telescope]=false;hitWorld=true;frame=saved;flight.current=State::Grounded;
+        puts("PASS measured camera FOV, distance, shake, blur, dropout, braking at 30-144 FPS, aim and telescope");
     }
     packReady=true;Fx::loadVapor();assert(Fx::fx.custom);
     Fx::superboost(true,up,350);

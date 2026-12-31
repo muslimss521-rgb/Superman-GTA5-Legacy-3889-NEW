@@ -68,7 +68,7 @@ void report(Text effect,int id,Text slot){
 }
 struct Chase {
     int id;
-    float range,view,lift,blur;
+    float range,view,lift,blur,vibration,speed,missing;
     void close(){
         if(id){
             if(!senses.camera)call(RENDER_SCRIPT_CAMS,0,0,0,1,0,0);
@@ -96,26 +96,57 @@ struct Chase {
         frame.cam=camera;
         call(SET_CAM_COORD,id,camera);
     }
-    void update(bool active,bool super){
+    void update(){
         auto& c=cfg.Camera;
         if(!c.FlightFraming||!flight.air||flight.landed||senses.camera||
            input.down[Telescope]||cfg.Reticle.FollowMouse||(frame.cam-frame.pos).length()<1){
             close();return;
         }
-        // Mode changes drive the lens. One dropped physics sample cannot pump the zoom.
-        if(flight.current==State::BoostExit&&flight.secondShift.busy()&&input.y>.15f)active=true;
-        float forward=active||input.y>.15f||cruising(flight.current)?1.f:0.f;
-        float b=active?1.f:0.f,high=super?1.f:0.f;
-        auto profile=[&](float idle,float cruise,float fast,float peak){
-            return super?peak:active?fast:forward?cruise:idle;
+        // Ignore up to 100 ms of missing motion only while still boosting.
+        float sample=flight.motion.cameraSpeed();
+        if(sample>1.f){speed=sample;missing=0;}
+        else{
+            missing+=dt;
+            if(!powered(flight.current)||missing>.1f)speed=0;
+        }
+
+        // Use the configured speeds as knots, never as a substitute for travel.
+        float scale=flight.speedScale();
+        float cruise=clamp(cfg.Flight.CruiseSpeed*scale,1,1998);
+        float boost=clamp(cfg.Boost.SpeedKmh>0?cfg.Boost.SpeedKmh/3.6f:
+                          cfg.Boost.Speed*scale,cruise+1,1999);
+        float peak=clamp(cfg.SuperBoost.SpeedKmh>0?cfg.SuperBoost.SpeedKmh/3.6f:
+                         cfg.Flight.SupersonicSpeed*scale*clamp(cfg.SuperBoost.SpeedScale,.1f,5),boost+1,2000);
+        auto ramp=[&](float lo,float hi){return clamp((speed-lo)/(hi-lo),0,1);};
+        float low=ramp(0,cruise),mid=ramp(cruise,boost),high=ramp(boost,peak);
+        auto profile=[&](float idle,float forward,float fast,float top){
+            return idle+(forward-idle)*low+(fast-forward)*mid+(top-fast)*high;
         };
         float target=clamp(profile(c.HoverRange,c.ForwardRange,c.BoostRange,c.SuperBoostRange),2,12);
-        float angle=clamp(profile(c.HoverView,c.ForwardView,c.BoostView,c.SuperBoostView),40,85);
-        if(!id){range=clamp((frame.cam-frame.pos).length(),2,12);view=real(GET_GAMEPLAY_CAM_FOV);}
-        float seconds=target<range?(active&&!super?c.SuperReturnSeconds:c.ReturnSeconds):super?c.SuperSeconds:c.BoostSeconds;
+        float startMps=clamp(c.SpeedFovStartMps,0,2999);
+        float full=clamp(c.FullSpeedFxMps,startMps+1,3000);
+        float maxView=clamp(c.MaxFlightFov,40,85);
+        float base=profile(c.HoverView,c.ForwardView,c.BoostView,c.SuperBoostView);
+        float angle=clamp(base+clamp(c.SpeedFovGain,0,45)*ramp(startMps,full),40,maxView);
+        if(!id){
+            range=clamp((frame.cam-frame.pos).length(),2,12);
+            view=clamp(real(GET_GAMEPLAY_CAM_FOV),40,maxView);
+        }else if(flight.current==State::BoostExit||flight.current==State::Brake||flight.current==State::AirStop){
+            // Releasing Shift mid-ramp must not widen the lens while braking.
+            if(angle>view)angle=view;
+            if(target>range)target=range;
+        }
+        float seconds=angle<view?(speed>=boost?c.SuperReturnSeconds:c.ReturnSeconds):
+                      speed>boost?c.SuperSeconds:c.BoostSeconds;
         float gain=filterGain(2.302585f/clamp(seconds,.03f,3));
         range+=(target-range)*gain;
         view+=(angle-view)*gain;
+        float intensity=ramp(cruise,clamp(full,cruise+1,3000));
+        float shake=low*clamp(c.FlightShakeMax,0,3);
+        shake+=(clamp(c.FastFlightShakeMax,0,3)-shake)*intensity;
+        float fxGain=filterGain(12);
+        vibration+=(clamp(c.Vibration*shake,0,.03f)-vibration)*fxGain;
+        blur+=(clamp(c.BoostBlur,0,1)*intensity-blur)*fxGain;
         float fov=view;
         V camera=frame.pos-frame.dir*range+frame.right*.48f;
         // Match the ground screenshot: eyes about 2% of screen height above
@@ -126,7 +157,7 @@ struct Chase {
         if(depth>0&&(frame.eye-frame.pos).length()<1.6f)
             desired=clamp(eye.dot(frame.vertical)-.04f*depth*float(tan(fov*rad*.5f)),-.85f,.85f);
         lift+=(desired-lift)*filterGain(10);
-        camera=camera+frame.vertical*(lift+high*clamp(c.Vibration,0,.03f)*sine(float(now%1000)*.024f*3.141593f));
+        camera=camera+frame.vertical*(lift+vibration*sine(float(now%1000)*.024f*3.141593f));
         if(!clipCamera(camera))return;
         bool start=!id;
         if(start)id=call(CREATE_CAM,"DEFAULT_SCRIPTED_CAMERA",1);
@@ -137,7 +168,6 @@ struct Chase {
         call(SET_CAM_ROT,id,frame.rotation,2);
         call(SET_CAM_FOV,id,fov);
         call(0x16A96863A17552BBULL,id,0); // Clear any previous sonic focus pulse.
-        blur=clamp(c.BoostBlur,0,1)*b*(.45f+.55f*high);
         call(0x6F0F77FBA9A8F2E6ULL,id,blur);
         if(start)call(RENDER_SCRIPT_CAMS,1,0,0,1,0,0);
     }

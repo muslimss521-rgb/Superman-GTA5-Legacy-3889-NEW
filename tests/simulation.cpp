@@ -187,6 +187,9 @@ Word* finish(){
     case START_ENTITY_FIRE:assert(!vision.active||vision.index!=0);if(simulateDamage)assert(args[0]!=22);break;
     case GET_ENTITY_MODEL:if(args[0]==Word(player))response[0]=model;break;
     case IS_ENTITY_DEAD:response[0]=args[0]==Word(player)&&dead;break;
+    case GET_GAMEPLAY_CAM_COORD:
+        if(movingSim){fp(simPos.x);fp(simPos.y-4,1);fp(simPos.z+.4f,2);}
+        break;
     case GET_GAMEPLAY_CAM_ROT:fp(cameraPitch);fp(cameraYaw,2);break;
     case SET_PED_RESET_FLAG:
         assert(args[0]==Word(player)&&args[2]==1);
@@ -302,11 +305,13 @@ Word* finish(){
     case IS_ENTITY_A_PED:response[0]=args[0]!=22&&args[0]!=33;break;
     case IS_ENTITY_A_VEHICLE:response[0]=args[0]==22;break;
     case PROBE:
+        if(movingSim&&args[6]==(511 & ~128)){response[0]=202;break;}
         if(args[6]==BodyImpacts::mask){
             response[0]=201;probeDistance=value(args[4])-value(args[1]);break;
         }
         if(args[6]==19){rayStart={value(args[0]),value(args[1]),value(args[2])};response[0]=199;break;}++probes;assert(argc==9);response[0]=99;break;
     case _GET_RAYCAST_RESULT:
+        if(args[0]==202){*reinterpret_cast<int*>(args[1])=0;response[0]=2;break;}
         if(args[0]==201){
             *reinterpret_cast<int*>(args[1])=movingSim?blocked:1;
             auto p=reinterpret_cast<Slots*>(args[2]);p->x=7;p->y=8;
@@ -373,9 +378,10 @@ void step(int ms=16){
 void press(int key){held[key]=1;step();held[key]=0;step();}
 int main(){
     assert(configure("BlackWhite-Reference.ini")&&!settings.hidden);
+    assert(cfg.Camera.SpeedFovGain==25&&cfg.Camera.MaxFlightFov==80);
     assert(cfg.Speedometer.Enabled&&cfg.Effects.Hover&&cfg.Effects.CrackMs==4500);
     assert(!configure("README.md")&&!settings.hidden);
-    save(path,"BlackWhite.ini");assert(configure(path));assert(count==703&&cfg.Effects.SonicBoomFXAlpha==1.f);
+    save(path,"BlackWhite.ini");assert(configure(path));assert(count==709&&cfg.Effects.SonicBoomFXAlpha==1.f);
     assert(settings.hidden&&settings.unlimited&&settings.interval==100);
     assert(is(cfg.Reticle.Style,"shield")&&cfg.Overheat.LaserMaxMs==5000&&cfg.Overheat.LaserCooldownMs==4000);
     press(121);assert(enabled&&invincible);
@@ -500,7 +506,7 @@ int main(){
     assert(vision.active);step(10);assert(!vision.active);
     step(3999);assert(!vision.active);step(1);assert(vision.active);
     held['R']=false;step();
-    puts("PASS 703 options, heat carryover, 5 s limit, 4 s cooldown");
+    puts("PASS 709 options, heat carryover, 5 s limit, 4 s cooldown");
     held[32]=true;step();assert(is(lastAnim,"charge"));held[32]=false;step(249);
     assert(!flight.air&&is(lastAnim,"launch"));step(700);
     #include "flight.inc"

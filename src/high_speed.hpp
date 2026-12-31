@@ -1,12 +1,31 @@
 #pragma once
 namespace BW {
-// Compare two samples: total travel for the HUD, and travel after the last
+// Compare two samples: total travel for the camera/HUD, and travel after the last
 // correction for detecting a physics limit. Never accumulate missed distance.
 struct HighSpeedMotion {
     V before,after,command;
     float limitedTime;
     bool ground,tracking;
     Time stamp;
+
+    static float interval(){
+        float seconds=real(GET_FRAME_TIME);
+        return seconds>0?seconds:dt;
+    }
+    bool continuous(bool run)const{return tracking&&ground==run&&now-stamp<=60;}
+    // Both samples describe the completed step. Read it before aiming without
+    // overwriting the native velocity needed by the physics cap detector.
+    V travel(float seconds)const{
+        V total=(frame.pos-before)*(1.f/seconds);
+        return total.length()<=command.length()*1.25f&&(frame.pos-after).length()>seconds?
+               total:frame.actual;
+    }
+    float cameraSpeed()const{
+        if(!continuous(false)||!cfg.Flight.SpeedAssist||slow||dt>.05f||!animations.main.playing)
+            return frame.actual.length();
+        float seconds=interval();
+        return seconds>=.001f&&seconds<=.04f?travel(seconds).length():frame.actual.length();
+    }
 
     static bool clearPath(V axis,float reach,bool run){
         V side=cross(axis,fabs(axis.z)>.95f?frame.right:up).normal();
@@ -30,29 +49,24 @@ struct HighSpeedMotion {
         return true;
     }
     void advance(V requested,bool run){
-        float seconds=real(GET_FRAME_TIME);
-        if(seconds<=0)seconds=dt;
+        float seconds=interval();
         float speed=requested.length();
         if(!cfg.Flight.SpeedAssist||slow||seconds>.04f||seconds<.001f||dt>.05f||
            speed<155||speed>(run?1000.f:3001.f)||(!run&&!animations.main.playing)){
             *this={};return;
         }
         V pos=frame.pos,axis=requested.normal();
-        bool continuous=tracking&&ground==run&&now-stamp<=60;
         float extra=0;
-        if(continuous){
+        if(continuous(run)){
             V physical=(pos-after)*(1.f/seconds);
-            V total=(pos-before)*(1.f/seconds);
             float nativeSpeed=frame.actual.length();
             float forward=physical.dot(command.normal());
             bool aligned=axis.dot(command.normal())>.97f;
             bool capped=forward>80&&forward<command.length()*.94f&&
                 physical.length()<forward*1.04f&&fabs(nativeSpeed-forward)<forward*.18f&&
                 frame.actual.dot(axis)>.93f*nativeSpeed;
-            if(total.length()<=command.length()*1.25f&&physical.length()>1){
-                frame.actual=total;
-                frame.speedKmh=total.length()*3.6f;
-            }
+            frame.actual=travel(seconds);
+            frame.speedKmh=frame.actual.length()*3.6f;
             if(aligned&&capped&&(run||!call(HAS_ENTITY_COLLIDED_WITH_ANYTHING,frame.hero))){
                 limitedTime+=seconds;
                 if(limitedTime>=.065f){
