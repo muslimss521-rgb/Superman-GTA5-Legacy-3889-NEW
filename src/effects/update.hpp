@@ -22,7 +22,14 @@ void tick(){
     bool fast=moving&&powered(state),sonic=fast&&supersonic(state);
     bool plainForward=moving&&!fast&&(input.y>.15f||cruising(state)||state==State::HoverForward);
     bool stopping=state==State::BoostExit||state==State::Brake||state==State::AirStop;
-    bool jump=fx.sampled&&(now-fx.sample>180||(frame.pos-fx.lastPos).length()>5+2*dt*(speed+fx.speed));
+    // A long frame at flight speed is not necessarily a teleport.
+    float elapsed=clamp(float(now-fx.sample)*.001f,dt,.25f);
+    bool measured=speed>1;
+    if(sonic&&speed<=1&&fx.trailHold.busy()&&fx.trailSpeed>1){
+        speed=fx.trailSpeed;
+        axis=fx.axis;
+    }
+    bool jump=fx.sampled&&(now-fx.sample>500||(frame.pos-fx.lastPos).length()>5+2*elapsed*(speed+fx.speed));
     if(jump||events.launch||!air){
         fx.axis={};fx.side={};fx.bend=fx.speed=0;
         fx.brake={};fx.wasPowered=false;
@@ -34,6 +41,9 @@ void tick(){
         if(e.PowerParticles||e.Lasers||e.Boost||e.SuperBoost||e.LowPass||e.HardLanding)loadVapor();
         if((e.HardLanding||e.SoftLanding)&&!call(HAS_NAMED_PTFX_ASSET_LOADED,burial))call(REQUEST_NAMED_PTFX_ASSET,burial);
     }
+    // Notice a completed streaming request before the next 1 s preload poll.
+    if(sonic&&e.SuperBoost&&!fx.custom&&call(HAS_NAMED_PTFX_ASSET_LOADED,pack))
+        loadVapor();
     touchdown();drawCloud();
     if(e.Takeoff)takeoff();
     if(e.HardLanding){aftermath();fractures();}
@@ -54,6 +64,8 @@ void tick(){
     bool trails=sonic?e.SuperBoost:e.Boost;
     if(!air||!trails||fx.submerged)stopTrails();
     else if(!fast||speed<=1)fadeTrails();
+    else if(sonic&&measured){fx.trailHold.set(100);fx.trailSpeed=speed;}
+    else if(!sonic)fx.trailHold={};
     if(moving&&!plainForward&&speed>1){
         V side=lateral(axis);
         if(e.Flight&&!fast)flow(axis,side,speed);
@@ -63,7 +75,9 @@ void tick(){
     }else{fx.bend=0;}
     if(!air)fx.chase.close();
 
-    superboost(!fx.submerged&&e.SuperBoost&&sonic&&cfg.Flight.SonicBoom,axis,speed);
+    bool allowWave=air&&!fx.submerged&&e.SuperBoost&&cfg.Flight.SonicBoom;
+    if(!allowWave){clearWave();fx.wasSuper=false;}
+    else superboost(sonic,axis,speed);
     wind(sonic&&e.SuperBoost?2:fast&&e.Boost?1:0);
     fx.wasPowered=fast;fx.axis=axis;fx.speed=speed;
     fx.lastPos=frame.pos;fx.sample=now;fx.sampled=true;

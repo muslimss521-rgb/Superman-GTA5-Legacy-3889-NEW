@@ -32,7 +32,7 @@ void loadVapor(){
     }
 }
 void stopTrails(){
-    fx.fading=false;fx.lastAlpha=0;
+    fx.fading=false;fx.lastAlpha=0;fx.trailHold={};fx.trailSpeed=0;
     for(auto& trail:fx.trails)trail.stop();
     for(auto& retry:fx.retry)retry={};
 }
@@ -73,7 +73,7 @@ void boost(float speed,bool super){
             if(cfg.Effects.DebugFx)logLine("Trail expired",labels[i]);
             trail.id=0;
         }
-        if(!trail.id&&(fx.custom||fx.loaded)&&fx.retry[i].every(750)){
+        if(!trail.id&&(fx.custom||fx.loaded)&&fx.retry[i].every(50)){
             int bone=int(call(GET_PED_BONE_INDEX,frame.hero,bones[i]));
             if(bone<0){logLine("Trail bone missing",labels[i]);continue;}
             Text name=fx.custom?"air_trail":"bw_condensation";

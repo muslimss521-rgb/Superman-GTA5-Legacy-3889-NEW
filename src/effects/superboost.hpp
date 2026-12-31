@@ -17,16 +17,22 @@ void wave(Loop& loop,bool& attempted,Time age,float gain){
         if(echo&&!cfg.Effects.AirDistortion)return;
         float scale=(echo?.24f:1.f)*clamp(cfg.Effects.SonicBoomFXSize,.05f,4);
         V rotation=particleRotation(axis);
+        // Retry only the missing main emitter, without replaying camera or audio.
+        float depth=(center-frame.cam).dot(frame.dir);
+        if(!echo&&loop.id&&!call(loopAlive,loop.id))loop.id=0;
+        if(!echo&&!loop.id&&depth>0&&!fx.ringRetry.busy())attempted=false;
         if(!attempted&&fx.custom){
+            if(!echo)fx.ringRetry.set(50);
             attempted=true;
             Text name=!echo?"sonic_boom":&loop==&fx.echo?"air_distortion":"air_distortion_slower";
             call(SELECT_PARTICLE,pack);
             loop.id=call(loopAt,name,center,rotation,scale,0,0,0,0);
             report(name,loop.id,"wave");
         }
-        if(loop.id&&call(loopAlive,loop.id)){
+        if(loop.id&&(!echo||call(loopAlive,loop.id))){
             call(loopOffsets,loop.id,center,rotation);
-            call(loopAlpha,loop.id,fade*(echo?.28f:clamp(cfg.Effects.SonicBoomFXAlpha,0,1)));
+            float opacity=echo?fade*.28f:clamp(cfg.Effects.SonicBoomFXAlpha,0,1)*clamp(1.f+depth,0,1);
+            call(loopAlpha,loop.id,opacity);
             return;
         }
         loop.id=0;
@@ -82,10 +88,16 @@ void flightPostFx(Time age){
 void superboost(bool active,V axis,float speed){
     auto& e=cfg.Effects;
     if(speed<320.f||!flight.air)fx.wasSuper=false;
-    if(!active){clearWave();return;}
-    if(!fx.wasSuper&&speed>=343.f){
+    if(active&&fx.sonic.live()&&fx.custom&&!fx.customFront&&!fx.attemptedRing){
+        fx.customFront=true;
+        fx.attemptedEcho=false;
+    }
+    bool passing=fx.customFront&&fx.sonic.live();
+    if(passing&&active&&speed>=343.f)fx.wasSuper=true;
+    if(!active&&!passing){clearWave();return;}
+    if(active&&!passing&&!fx.wasSuper&&speed>=343.f){
         clearWave();
-        fx.customFront=fx.custom;
+        fx.customFront=fx.custom;fx.ringRetry={};
         fx.sonic.set(frame.pos,axis,(3.2f+clamp(speed/modeSpeed(true),0,1))*clamp(e.SonicBoomFXSize,.1f,2),
                      Time(clamp(e.SuperBoostConeMs,0,1000)));
         fx.wasSuper=true;fx.attemptedRing=fx.attemptedEcho=fx.attemptedSlow=false;++fx.fronts;
@@ -98,11 +110,17 @@ void superboost(bool active,V axis,float speed){
     float phase=fx.sonic.phase();
     if(fx.customFront){
         // A world-fixed origin would fall behind the camera in a single frame.
-        if(speed>1)fx.sonic.normal=axis;
+        if(active&&speed>1)fx.sonic.normal=axis;
         V head=frame.eye-frame.pos;
         if(head.length()>2.f||head.length()<.05f)head=fx.sonic.normal*.65f;
-        float sweep=phase*phase*(3.f-2.f*phase);
-        fx.sonic.origin=frame.pos+head*(1.f-sweep)-fx.sonic.normal*(3.6f*sweep);
+        // Use the rendered camera after wall correction. Preserve the flight
+        // direction in chase view and limit lateral travel in side views.
+        float align=fx.sonic.normal.dot(frame.dir);
+        V back=fx.sonic.normal+frame.dir*clamp(.65f-align,0,2);
+        float distance=clamp((frame.pos-frame.cam).dot(frame.dir),0,25);
+        float travel=(1.32f*distance+.6f)/clamp(back.dot(frame.dir),.65f,1);
+        float sweep=phase*(.4f+.6f*phase);
+        fx.sonic.origin=frame.pos+head*(1.f-sweep)-back*(travel*sweep);
     }else if(phase<.78f){
         if(speed>1)fx.sonic.normal=axis;
         fx.sonic.origin=frame.pos+fx.sonic.normal*(.48f-5.8f*phase*phase);

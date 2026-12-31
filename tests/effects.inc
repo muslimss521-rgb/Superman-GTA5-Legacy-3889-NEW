@@ -46,12 +46,13 @@
     now+=29;Fx::tick();assert(!packStarts[3]);
     now+=1;Fx::tick();assert(packStarts[3]==1&&!triangles);
     for(int i=0;i<15;i++){
-        frame.pos.y+=6.4f;frame.eye.y+=6.4f;now+=16;Fx::tick();
+        frame.pos.y+=6.4f;frame.eye.y+=6.4f;frame.cam.y+=6.4f;now+=16;Fx::tick();
+        if(Fx::fx.sonic.origin.y>=frame.cam.y)assert(trailOpacity[15]==1.f);
     }
-    assert(Fx::fx.ring.id&&trailOpacity[15]<.01f&&!screenRects);
+    assert(Fx::fx.ring.id&&Fx::fx.sonic.origin.y<frame.cam.y&&!screenRects);
     assert((Fx::fx.sonic.origin-frame.pos).y < -3.5f);
     now+=10;Fx::tick();assert(!Fx::fx.ring.id);
-    frame.pos={};frame.eye={};Fx::fx.lastPos={};
+    frame.pos={};frame.eye={};frame.cam={0,-7,1};Fx::fx.lastPos={};
     for(int i:{0,1,3})assert(packStarts[i]==1&&packStops[i]==1);
     assert(packFeet==4&&!mistStarts&&pedCalls==4&&whiteTrails==4&&!triangles);
     assert(Fx::fx.lastAlpha==1.f);
@@ -89,7 +90,36 @@
     for(int i=0;i<16;i++){now+=25;Fx::tick();}
     assert(footStops==footStarts);
     frame.pos={};Fx::reset();
-    puts("PASS BW46 default boost to 2700 km/h, stable emitters at 40 FPS and fade");
+    puts("PASS BW48 default boost to 2700 km/h, stable emitters at 40 FPS and fade");
+    for(int fps:{30,40,60,120,144})for(float range:{2.f,5.3f,7.f,12.f}){
+        Fx::reset();dt=1.f/fps;flight.current=State::SuperBoost;
+        frame.pos={};frame.dir={0,1,0};float velocity=fps==30?350.f:750.f;
+        bool passed=false;
+        for(int i=0;i*1000/fps<400;i++){
+            now+=Time((i+1)*1000/fps-i*1000/fps);
+            frame.pos.y+=velocity*dt;
+            frame.cam=frame.pos-frame.dir*range;
+            frame.eye=frame.pos+frame.dir*.65f;
+            frame.actual=i==3?V{}:frame.dir*velocity;
+            Fx::tick();
+            assert(Fx::fx.ring.id&&Fx::fx.fronts==1&&!Fx::fx.fading);
+            float depth=(Fx::fx.sonic.origin-frame.cam).dot(frame.dir);
+            if(depth<0)passed=true;else assert(!passed&&trailOpacity[15]==1.f);
+        }
+        assert(passed);
+        now+=90;Fx::tick();assert(!Fx::fx.ring.id);
+    }
+    puts("PASS ring stays opaque through camera crossing at 30-144 FPS, 2-12 m");
+    Fx::reset();dt=.016f;frame.pos={};frame.cam={0,-5,0};frame.eye={};frame.actual={0,400,0};
+    now+=16;Fx::tick();int beforeRing=packStarts[0],beforeFeet=footStarts;
+    expiredLoop=13;now+=16;Fx::tick();
+    expiredLoop=15;now+=16;Fx::tick();
+    now+=18;Fx::tick();
+    assert(packStarts[0]==beforeRing+1&&footStarts==beforeFeet+1&&Fx::fx.fronts==1);
+    flight.current=State::BoostExit;now+=20;Fx::tick();assert(Fx::fx.ring.id);
+    now+=20;flight.air=false;Fx::tick();assert(!Fx::fx.ring.id);
+    Fx::reset();assert(footStarts==footStops);
+    puts("PASS expired trail and ring recovery, release and landing cleanup");
     flight={};altitude=1;frame.actual={};
     Fx::events.contact={Fx::Landing::Hard,Fx::solidBelow(frame.pos,3),100,up*(-100)};
     int breaks=groundBreaks,waves=shockwaves;

@@ -34,6 +34,7 @@ int mistStarts,mistStops;float chaseBlur,chaseFov;
 bool packReady=false,packAccept=true;
 int powerLoops,powerEnds,groundBreaks,shockwaves;
 float trailOpacity[21];int screenRects;
+int expiredLoop;
 bool rejectPed=false;int pedCalls,entityCalls,whiteTrails;
 int packStarts[4],packStops[4],packFeet;
 bool fxWater,fxGrass,assets=true,particleOK=true;
@@ -143,7 +144,12 @@ Word* finish(){
         if(args[0]>=15&&args[0]<=18){++packStops[args[0]-15];break;}
         if(args[0]==13||args[0]==14||args[0]==19||args[0]==20){++footStops;break;}
         assert(args[0]>=10&&args[0]<=12);++stops[args[0]-10];break;
-    case Fx::loopAlive:response[0]=1;break;
+    case Fx::loopAlive:
+        if(expiredLoop&&int(args[0])==expiredLoop){
+            if(expiredLoop==15)++packStops[0];else ++footStops;
+            expiredLoop=0;
+        }else response[0]=1;
+        break;
     case Fx::waveHeight:
     case Fx::waterHeight:
         if(fxWater){*reinterpret_cast<float*>(args[3])=waterLevel;response[0]=1;}

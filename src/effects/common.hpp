@@ -141,7 +141,8 @@ struct WakePoint {V pos,side;float power;Time time;};
 struct Runtime {
     bool custom,requestedPack,customFront;
     Loop spray;
-    Timer sprayRetry;
+    Timer sprayRetry,trailHold,ringRetry;
+    float trailSpeed;
     Loop trails[4],ring,echo; Timer retry[4];
     Chase chase;
     Loop slowWave;
