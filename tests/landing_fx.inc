@@ -13,13 +13,13 @@
             bool strong=down>=18;
             int index=strong?3:2;
             assert(Fx::fx.landings[index]==1);
-            assert(Fx::fx.slam.pulse.live()==strong&&Fx::fx.cracks.live()&&Fx::fx.segments>0);
+            assert(Fx::fx.slam.pulse.live()==strong&&liveProps()==int(strong));
             if(down==90)assert(flight.current==S::LandingSuperBoost&&Fx::fx.slam.pulse.size==14);
             held[162]=held['W']=held[160]=false;
             for(int i=0;i<fps*3;i++)step(ms);
             assert(Fx::fx.landings[index]==1&&landingSounds-sounds==int(strong));
             assert(vehicleWaves-pushes==int(strong));
-            stopAir();assert(!Fx::fx.landings[index]&&!Fx::fx.cracks.live());
+            stopAir();assert(!Fx::fx.landings[index]&&!liveProps());
         }
         takeoff();altitude=cfg.Landing.ContactHeight;surfaceStatus=1;
         held[162]=true;step(ms);assert(!flight.landed);

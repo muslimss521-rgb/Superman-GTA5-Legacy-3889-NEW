@@ -9,7 +9,7 @@ void startCloud(const Surface& s,bool soft,float power){
     if(scale<=0)return;
     float radius=soft?scale*3.f:(1.5f+power*1.6f)*scale;
     fx.cloud.set(s.at,s.normal,radius,soft?490:Time(clamp(e.LandingDustTailMs,0,2000)));
-    logLine("BW31 landing cloud",soft?"X":"Ctrl");
+    logLine("Landing dust fallback",soft?"soft":"impact");
 }
 void drawCloud(){
     const auto& c=fx.cloud;
@@ -44,80 +44,51 @@ bool landingBurst(Kind k,V p,float scale){
     if(k==Kind::Grass)fx.budget.emit("ent_amb_wind_grass_dir",p,scale*.65f,true);
     return started;
 }
-bool continuousGround(const Surface& s,V p,V normal){
-    return s.valid&&!s.water&&s.object==fx.crackObject&&s.normal.dot(normal)>=.94f&&fabs(s.at.z-p.z)<=.065f;
-}
-// Build one spoke at a time. Stop at the first missing or unsupported segment.
-void fractures(){
-    auto& c=fx.cracks;
-    if(!c.live())return;
-    if(fx.crackObject&&(!exists(fx.crackObject)||(where(fx.crackObject)-fx.crackAnchor).length()>.04f)){
-        c={};return;
+// A punch samples the lower hand at the clip's impact time. Probe from
+// above the wrist in case the animation has already moved it below the floor.
+Surface punchContact(){
+    V hand{};
+    bool found=false;
+    const int hands[]={57005,18905};
+    for(int bone:hands){
+        if(call(GET_PED_BONE_INDEX,frame.hero,bone)<0)continue;
+        V at=vector(GET_PED_BONE_COORDS,frame.hero,bone,0.f,0.f,0.f);
+        if((at-frame.pos).length()>2.f)continue;
+        if(!found||at.z<hand.z){hand=at;found=true;}
     }
-    if(fx.ray<6){
-        int i=fx.ray++;
-        V dir=radial(c.normal,i*1.0472f+.17f*sine(i)),side=cross(c.normal,dir);
-        V p=c.origin;
-        for(int j=1;j<=4;j++){
-            V q=p+(dir*(.18f+.036f*sine(i+j))+side*(.08f*sine(13*i+4*j)))*c.size;
-            Surface s=below(q+up*.16f,.34f);
-            if(!continuousGround(s,q,c.normal))break;
-            fx.pattern[fx.segments++]={p,s.at};
-            p=s.at;
-            if(j==2){
-                V tip=p+(dir+side)*(.10f*c.size);
-                Surface branch=below(tip+up*.16f,.34f);
-                if(continuousGround(branch,tip,c.normal))
-                    fx.pattern[fx.segments++]={p,branch.at};
-            }
-        }
-    }
-    int alpha=int(240*clamp((1-c.phase())*4,0,1));
-    for(int i=0;i<fx.segments;i++){
-        auto& seg=fx.pattern[i];
-        V edge=cross(seg.b-seg.a,c.normal).normal()*.034f;
-        V a=seg.a-edge,b=seg.a+edge,d=seg.b-edge*.65f,e=seg.b+edge*.65f;
-        call(drawPoly,a,b,d,24,20,19,alpha);
-        call(drawPoly,b,e,d,24,20,19,alpha);
-        call(drawPoly,d,b,a,24,20,19,alpha);
-        call(drawPoly,d,e,b,24,20,19,alpha);
-        line(seg.a,seg.b,24,20,19,alpha);
-        line(seg.a+edge,seg.b+edge,34,29,26,alpha*3/4);
-    }
+    if(!found)return {};
+    V origin={hand.x,hand.y,frame.pos.z+.25f};
+    float range=cfg.Landing.ContactHeight+.6f;
+    return below(origin,range);
 }
-void crackGround(const Surface& s,float power){
-    if(!s.valid||s.water)return;
-    if(s.object&&(vehicle(s.object)||!exists(s.object)||vector(GET_ENTITY_VELOCITY,s.object).length()>.05f))return;
-    fx.crackObject=s.object;
-    if(s.object)fx.crackAnchor=where(s.object);
-    fx.ray=fx.segments=0;
-    fx.cracks.set(s.at,s.normal,1.9f+2.6f*power,Time(clamp(cfg.Effects.CrackMs,0,15000)));
-}
-void hardLanding(const Surface& s,const ContactEvent& contact){
+void groundImpact(const Surface& s,float power,V incoming){
     auto& e=cfg.Effects;
     auto& a=fx.slam;
-    a={};a.type=kind(s);
-    float threshold=cfg.Landing.ShockwaveMinSpeed;
-    float u=clamp((contact.speed-threshold)/clamp(e.LandingFullSpeed-threshold,1,10000),0,1);
-    a.power=u*u*(3-2*u);
+    a={};a.type=kind(s);a.power=power;
     float radius=3+(clamp(e.LandingVisualMaxRadius,3,30)-3)*a.power;
-    V drift=contact.incoming-s.normal*contact.incoming.dot(s.normal);
+    V drift=incoming-s.normal*incoming.dot(s.normal);
     a.drift=drift.normal()*clamp(drift.length()*.006f,0,.5f);
     float scale=clamp(e.HardDustScale,0,3)*(.36f+.64f*a.power);
-    startCloud(s,false,a.power);
-    bool started=landingBurst(a.type,s.at,scale);
-    if(started){
+    if(s.water){
+        landingBurst(Kind::Water,s.at,scale);
+        if(e.PowerParticles&&fx.custom)fx.budget.emit("water_rev",s.at,.5f+.5f*power,true,pack);
+        fx.ripple.set(s.at,up,radius,580);
+        return;
+    }
+    auto material=GroundBreaks::material(s);
+    fx.ground.place(s,material);
+    if(e.PowerParticles&&fx.custom){
+        if(material!=GroundBreaks::Count)fx.budget.emit("ground_break",s.at,scale,true,pack);
+        fx.budget.emit("shockwave",s.at,.5f+.5f*power,true,pack);
+    }
+    if(landingBurst(a.type,s.at,scale))
         a.pulse.set(s.at,s.normal,radius,Time(clamp(e.LandingDustTailMs,0,5000)));
-        if(s.water)fx.ripple.set(s.at,up,radius,580);
-    }
-    if(fx.custom&&!s.object&&(a.type==Kind::Road||a.type==Kind::Soil)&&a.power>0)
-        fx.budget.emit("ground_break",s.at,scale,true,pack);
-    if(fx.custom&&e.PowerParticles){
-        fx.budget.emit(s.water?"water_rev":"shockwave",s.at,.5f+.5f*a.power,true,pack);
-        if(!s.water&&!s.object&&a.power>.5f&&a.type!=Kind::Road&&a.type!=Kind::Soil)
-            fx.budget.emit("rock_explode",s.at,.35f*a.power,true,pack);
-    }
-    crackGround(s,a.power);
+    else startCloud(s,false,power);
+}
+void hardLanding(const Surface& s,const ContactEvent& contact){
+    float threshold=cfg.Landing.ShockwaveMinSpeed;
+    float u=clamp((contact.speed-threshold)/clamp(cfg.Effects.LandingFullSpeed-threshold,1,10000),0,1);
+    groundImpact(s,u*u*(3-2*u),contact.incoming);
 }
 void aftermath(){
     auto& a=fx.slam;auto& pulse=a.pulse;

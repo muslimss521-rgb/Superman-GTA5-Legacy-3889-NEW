@@ -45,6 +45,18 @@ int rejectWave=-1;
 bool fxWater,fxGrass,assets=true,particleOK=true;
 int surfaceStatus=2,supportObject=0;unsigned surfaceMaterial=1001;
 V rayStart;float waterLevel=-.5f;
+struct SimMark {
+    int model,opacity;
+    V pos;
+    bool fixed,noCollision;
+    float q[4];
+} props[4];
+int groundRequests,propCreates,propDeletes;
+bool groundInstalled=true,groundLoaded=true,missingEdge,simulateHand;
+V rightHand,leftHand,lastGround,lastWave;
+float grade;
+bool markId(Word id){return id>=401&&id<405;}
+int liveProps(){int n=0;for(auto& p:props)if(p.model)++n;return n;}
 char lastParticle[90];
 int shakes;bool simulateDamage,collided;
 bool hitWorld=true,weaponReady=true;
@@ -86,10 +98,11 @@ Word* finish(){
         ++triangles;break;
     case Fx::materialResult:
         assert(argc==6);
-        *reinterpret_cast<int*>(args[1])=1;
+        *reinterpret_cast<int*>(args[1])=!(missingEdge&&rayStart.x>1);
         reinterpret_cast<Slots*>(args[2])->x=rayStart.x;
         reinterpret_cast<Slots*>(args[2])->y=rayStart.y;
-        reinterpret_cast<Slots*>(args[2])->z=-altitude;
+        reinterpret_cast<Slots*>(args[2])->z=-altitude+grade*rayStart.x;
+        reinterpret_cast<Slots*>(args[3])->x=-grade;
         reinterpret_cast<Slots*>(args[3])->z=surfaceNormal;
         *reinterpret_cast<int*>(args[5])=supportObject;
         *reinterpret_cast<unsigned*>(args[4])=surfaceMaterial;
@@ -198,8 +211,12 @@ Word* finish(){
            (V{value(args[1]),value(args[2]),value(args[3])}-vision.impact.point).length()<.24f)++hitMarkers;
         break;
     case START_PARTICLE_FX_NON_LOOPED_AT_COORD:
-        if(is(selectedAsset,Fx::pack)&&is(Text(args[0]),"ground_break"))++groundBreaks;
-        if(is(selectedAsset,Fx::pack)&&is(Text(args[0]),"shockwave"))++shockwaves;
+        if(is(selectedAsset,Fx::pack)&&is(Text(args[0]),"ground_break")){
+            ++groundBreaks;lastGround={value(args[1]),value(args[2]),value(args[3])};
+        }
+        if(is(selectedAsset,Fx::pack)&&is(Text(args[0]),"shockwave")){
+            ++shockwaves;lastWave={value(args[1]),value(args[2]),value(args[3])};
+        }
         if(vision.active&&vision.index==0){
             if(is(Text(args[0]),"sp_foundry_sparks"))++heatSparks;
             if(is(Text(args[0]),"ent_sht_flame"))++heatFlames;
@@ -210,7 +227,41 @@ Word* finish(){
         break;
     case START_SCRIPT_FIRE:assert(!vision.active||vision.index!=0);break;
     case START_ENTITY_FIRE:assert(!vision.active||vision.index!=0);if(simulateDamage)assert(args[0]!=22);break;
-    case GET_ENTITY_MODEL:if(args[0]==Word(player))response[0]=model;break;
+    case GET_ENTITY_MODEL:
+        if(args[0]==Word(player))response[0]=model;
+        if(markId(args[0]))response[0]=props[args[0]-401].model;
+        break;
+    case IS_MODEL_IN_CDIMAGE:response[0]=groundInstalled&&args[0]>=701&&args[0]<705;break;
+    case REQUEST_MODEL:
+        assert(groundInstalled&&args[0]>=701&&args[0]<705);++groundRequests;break;
+    case SET_MODEL_AS_NO_LONGER_NEEDED:
+        assert(groundRequests>0&&args[0]>=701&&args[0]<705);--groundRequests;break;
+    case HAS_MODEL_LOADED:
+        assert(groundRequests&&groundInstalled);response[0]=groundLoaded;break;
+    case CREATE_OBJECT_NO_OFFSET:{
+        assert(argc==7&&groundLoaded&&groundRequests&&args[0]>=701&&args[0]<705);
+        assert(!args[4]&&!args[5]&&!args[6]);
+        for(int i=0;i<4;i++)if(!props[i].model){
+            auto& m=props[i];m.model=int(args[0]);m.opacity=255;
+            m.pos={value(args[1]),value(args[2]),value(args[3])};
+            response[0]=401+i;++propCreates;break;
+        }
+        assert(response[0]);break;
+    }
+    case SET_ENTITY_COLLISION:
+        if(markId(args[0])){assert(!args[1]&&!args[2]);props[args[0]-401].noCollision=true;}
+        break;
+    case SET_ENTITY_ALPHA:
+        if(markId(args[0])){
+            auto& m=props[args[0]-401];
+            assert(!args[2]&&int(args[1])<=m.opacity);m.opacity=int(args[1]);
+        }
+        break;
+    case DELETE_OBJECT:{
+        int& id=*reinterpret_cast<int*>(args[0]);
+        assert(markId(id)&&props[id-401].model);
+        props[id-401]={};id=0;++propDeletes;break;
+    }
     case IS_ENTITY_DEAD:response[0]=args[0]==Word(player)&&dead;break;
     case GET_GAMEPLAY_CAM_COORD:
         if(movingSim){fp(simPos.x);fp(simPos.y-4,1);fp(simPos.z+.4f,2);}
@@ -233,9 +284,18 @@ Word* finish(){
     case SET_ENTITY_QUATERNION:{
         float q=0;
         for(int k=1;k<=4;k++)q+=value(args[k])*value(args[k]);
-        assert(fabs(q-1)<.0001f);break;
+        assert(fabs(q-1)<.0001f);
+        if(markId(args[0]))for(int j=0;j<4;j++)props[args[0]-401].q[j]=value(args[j+1]);
+        break;
     }
     case GET_HASH_KEY:
+        for(int i=0;i<Fx::GroundBreaks::Count;i++)if(is(Text(args[0]),Fx::GroundBreaks::names[i])){
+            response[0]=701+i;return response;
+        }
+        if(is(Text(args[0]),"concrete")){response[0]=1002;break;}
+        if(is(Text(args[0]),"soil")){response[0]=1003;break;}
+        if(is(Text(args[0]),"sand_loose")){response[0]=1004;break;}
+        if(is(Text(args[0]),"metal_solid_large")){response[0]=1005;break;}
         if(is(Text(args[0]),fxGrass?"grass":"tarmac")){response[0]=1001;break;}
         save(lastWeapon,Text(args[0]));response[0]=124+vision.index;break;
     case DELETE_ENTITY:assert(*reinterpret_cast<int*>(args[0])==12);++removed;break;
@@ -273,6 +333,10 @@ Word* finish(){
     case SET_VEHICLE_DAMAGE:
         dent={value(args[1]),value(args[2]),value(args[3])};dentPower=value(args[4]);++carDents;break;
     case GET_PED_BONE_COORDS:
+        if(simulateHand&&(args[1]==57005||args[1]==18905)){
+            V p=args[1]==57005?rightHand:leftHand;
+            fp(p.x);fp(p.y,1);fp(p.z,2);break;
+        }
         if(args[0]==Word(frame.hero)&&isFlightTest){
             fp(frame.pos.x+(args[1]==14201?-ankleWidth:ankleWidth));fp(frame.pos.y-.8f,1);fp(frame.pos.z,2);break;
         }
@@ -303,6 +367,10 @@ Word* finish(){
         else if(args[0]!=1)fp(2,1);
         break;
     case SET_ENTITY_COORDS_NO_OFFSET:
+        if(markId(args[0])){
+            assert(argc==7&&!args[4]&&!args[5]&&!args[6]);
+            props[args[0]-401].pos={value(args[1]),value(args[2]),value(args[3])};break;
+        }
         assert(movingSim&&argc==7&&args[0]==Word(player)&&args[4]&&args[5]&&!args[6]);
         assert(!blocked&&(!flight.air||animations.main.playing));
         simPos={value(args[1]),value(args[2]),value(args[3])};
@@ -364,7 +432,9 @@ Word* finish(){
         ++bullets;++shotsByMode[vision.index];break;
     case ADD_OWNED_EXPLOSION:assert(args[0]==1&&args[4]==5);++owned;++explosions;break;
     case ADD_EXPLOSION:++explosions;break;
-    case FREEZE_ENTITY_POSITION:frozen+=args[1]?1:-1;break;
+    case FREEZE_ENTITY_POSITION:
+        if(markId(args[0])){props[args[0]-401].fixed=args[1]!=0;break;}
+        frozen+=args[1]?1:-1;break;
     case SET_VEHICLE_LIGHTS:lights=args[1];break;
     case APPLY_DAMAGE_TO_PED:if(args[0]==12)pedLoss+=int(args[1]);++damaged;break;
     case DRAW_LINE:++lines;
@@ -538,6 +608,7 @@ int main(){
     assert(!flight.air&&is(lastAnim,"launch"));step(700);
     #include "flight.inc"
     #include "landing_fx.inc"
+    #include "ground_break.inc"
     applySimLimit=true;
     #include "flight_v4.inc"
     applySimLimit=false;measured={};assert(simLimit==150.f);

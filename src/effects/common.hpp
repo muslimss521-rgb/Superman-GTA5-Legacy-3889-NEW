@@ -1,9 +1,12 @@
 #pragma once
+#include "ground_break.hpp"
 namespace BW::Fx {
 Surface visible(Surface s,V pos,float range){
     float z=0;
-    if(call(waterHeight,pos,&z)&&pos.z>=z&&pos.z-z<=range&&(!s.valid||z>s.at.z))
-        return {{pos.x,pos.y,z+.025f},up,0,0,true,true};
+    if(call(waterHeight,pos,&z)&&(!s.valid||z>s.at.z)){
+        if(pos.z<z)return {}; // Do not turn the seabed into a dry impact.
+        if(pos.z-z<=range)return {{pos.x,pos.y,z+.025f},up,0,0,true,true};
+    }
     if(s.valid)s.at=s.at+s.normal*.017f;
     return s;
 }
@@ -43,7 +46,7 @@ struct Budget {
     bool emit(Text name,V p,float scale,bool priority=false,Text asset="core"){
         int cap=int(clamp(cfg.Effects.MaxParticleBurstsPerSecond,0,96));
         if(!priority&&cap>=4)cap-=2;
-        if(!ready||scale<.025f||count>=cap||used>=clamp(cfg.Effects.MaxParticleBurstsPerFrame,0,12))return false;
+        if((!ready&&is(asset,"core"))||scale<.025f||count>=cap||used>=clamp(cfg.Effects.MaxParticleBurstsPerFrame,0,12))return false;
         stamps[(first+count)%96]=now;++count;++used;
         bool ok=spark(asset,name,p,clamp(scale,.025f,3));
         if(cfg.Effects.DebugFx&&is(asset,pack))logLine(ok?"FX burst started":"FX burst rejected",name);
@@ -172,7 +175,6 @@ struct Chase {
         if(start)call(RENDER_SCRIPT_CAMS,1,0,0,1,0,0);
     }
 };
-struct Segment {V a,b;};
 constexpr Word loopEntity=0x1AE42C1660FD6517ULL;
 V localFx(V world){return vector(GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS,frame.hero,world);}
 struct TrailSource {int bone,foot;bool inner;Text label;};
@@ -207,10 +209,9 @@ struct Runtime {
     float wakePower;
     Budget budget;
     Spread launch,slam;
-    Pulse cloud,cracks,sonic,ripple,brake,prints[6];
+    Pulse cloud,sonic,ripple,brake,prints[6];
     bool waterContact;
-    int crackObject;V crackAnchor;
-    Segment pattern[36];int segments,ray;
+    GroundBreaks ground;
     Timer wash,step,pass,volumeTick;
     int foot,wind,volume;
     float gain,azimuth,speed,bend;
@@ -219,6 +220,10 @@ struct Runtime {
     bool sampled,wasSuper,wasPowered,braking;
     unsigned fronts,stops,landings[4];
 } fx;
+bool groundProp(int id){
+    for(auto& m:fx.ground.marks)if(id&&id==m.id&&m.owned())return true;
+    return false;
+}
 V radial(V axis,float a){
     V x=cross(axis,fabs(axis.z)>.95f?V{0,1,0}:up).normal();
     return x*cosine(a)+cross(axis,x)*sine(a);
@@ -259,6 +264,7 @@ void reset(){
         mciSendStringA("setaudio bw1 volume to 0",nullptr,0,nullptr);
     }
     audio(4);
+    fx.ground.reset();
     fx.chase.close();
     fx.slowWave.stop();
     for(auto& trail:fx.trails)trail.stop();

@@ -46,16 +46,22 @@ void tick(V correction={}){
         if(jump){clearWave();fx.pass.set(100);}
     }
     fx.budget.begin();
+    fx.ground.prepare();
     if(fx.preload.every(1000)){
         if(e.PowerParticles||e.Lasers||e.Boost||e.SuperBoost||e.LowPass||e.HardLanding)loadVapor();
         if((e.HardLanding||e.SoftLanding)&&!call(HAS_NAMED_PTFX_ASSET_LOADED,burial))call(REQUEST_NAMED_PTFX_ASSET,burial);
     }
     // Notice a completed streaming request before the next 1 s preload poll.
-    if(fx.packGrace.running||(fast&&(sonic?e.SuperBoost:e.Boost)&&!fx.custom&&call(HAS_NAMED_PTFX_ASSET_LOADED,pack)))
+    bool burst=events.punch.valid||events.contact.kind==Landing::Hard;
+    if(fx.packGrace.running||((burst||(fast&&(sonic?e.SuperBoost:e.Boost)))&&
+       !fx.custom&&call(HAS_NAMED_PTFX_ASSET_LOADED,pack)))
         loadVapor();
-    touchdown();drawCloud();
+    touchdown();
+    if(events.punch.valid)groundImpact(events.punch,1.f,{});
+    fx.ground.update();
+    drawCloud();
     if(e.Takeoff)takeoff();
-    if(e.HardLanding){aftermath();fractures();}
+    aftermath();
     if(!moving&&fx.ripple.live()){
         float t=fx.ripple.phase();
         arc(fx.ripple.origin,up,fx.ripple.size*t,int(65*(1-t)));

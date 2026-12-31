@@ -441,9 +441,9 @@
         Fx::events.contact={kind,floor,speed,up*(-speed)};Fx::tick();
     };
     int soil=soilHits;hit(Fx::Landing::Hard,110);assert(soilHits==soil+1);
-    assert(Fx::fx.slam.pulse.live()&&Fx::fx.cracks.live()&&Fx::fx.segments>0);
+    assert(Fx::fx.slam.pulse.live()&&liveProps()==1&&props[0].model==701);
     assert(Fx::fx.slam.pulse.size==14);
-    now+=5000;Fx::tick();assert(!Fx::fx.cracks.live());
+    now+=5000;Fx::tick();assert(!liveProps());
     before=particles;hit(Fx::Landing::Soft,2);Fx::tick();
     assert(particles==before+2&&soilHits==soil+2&&!Fx::fx.slam.pulse.live());
     altitude=.4f;Fx::events.running=true;Fx::events.along={0,1,0};Fx::tick();
@@ -476,7 +476,7 @@
     now+=1001;budget.begin();assert(budget.count==0);
     supportObject=22;altitude=1;Fx::reset();
     floor=Fx::below(frame.pos,3);hit(Fx::Landing::Hard,90);
-    assert(!Fx::fx.cracks.live()&&Fx::fx.slam.pulse.live());supportObject=0;
+    assert(!liveProps()&&Fx::fx.slam.pulse.live());supportObject=0;
     for(int i=0;i<4;i++){
         fxGrass=i==0;surfaceMaterial=i==1?0:1001;supportObject=i==2?33:0;
         fxWater=i==3;waterLevel=-.6f;
@@ -485,8 +485,8 @@
         for(auto mode:modes){
             Fx::reset();before=particles;soil=soilHits;hit(mode,mode==Fx::Landing::Hard?90:2);
             assert(particles>before&&soilHits==soil);
-            assert(Fx::fx.cracks.live()==(!fxWater&&mode!=Fx::Landing::Soft));
-            if(Fx::fx.cracks.live())assert(Fx::fx.segments>0);
+            assert(liveProps()==int(i==0&&mode==Fx::Landing::Hard));
+            if(liveProps())assert(props[0].model==703);
             if(fxWater)assert(is(lastParticle,"water_splash_ped_wade"));
         }
     }

@@ -16,6 +16,7 @@ Surface solidBelow(V pos,float range){
        n.z<cfg.Landing.MinGroundNormal||p.z>pos.z||pos.z-p.z>range+.001f)return {};
     return {p.xyz(),n.xyz().normal(),mat,object,true,false};
 }
+Surface punchContact();
 enum class Landing {None,Soft,Normal,Hard};
 struct ContactEvent {
     Landing kind;
@@ -27,5 +28,6 @@ struct Events {
     bool launch,running;
     V along;
     ContactEvent contact;
+    Surface punch;
 } events;
 }

@@ -101,6 +101,7 @@ Contact trace(V from,V to,int mask=511){
     if(done==2&&hit)return {p.xyz(),object,true};
     return {to,0,false};
 }
+namespace Fx {bool groundProp(int id);}
 struct List {
     int id[512],size;
     bool loaded;Timer refresh;
@@ -119,7 +120,7 @@ template<class Fn> void around(V center,float radius,int mask,Fn fn){
         }
         for(int i=0;i<l.size&&i<512;++i){
             int id=l.id[i];
-            if(id==frame.hero||!exists(id))continue;
+            if(id==frame.hero||(type==2&&Fx::groundProp(id))||!exists(id))continue;
             V d=where(id)-center;
             if(d.dot(d)<=radius*radius)fn(id,d,type);
         }

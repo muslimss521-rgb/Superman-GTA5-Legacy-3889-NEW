@@ -58,11 +58,15 @@ struct Powers {
                 Fx::powerFx("thunderclap_dust",frame.pos,1);
                 Fx::powerFx("shockwave_sphere",frame.pos,1);
                 auto& t=cfg.ThunderClap;wave(frame.pos,t.Radius,t.Force,t.Lift,-1,.7f);sound("thunder_clap");
-            }else{
+            }else if(Fx::events.contact.kind==Fx::Landing::None){
                 auto& l=cfg.Landing;
-                wave(frame.pos,l.ShockRadius*1.35f,l.ShockForce*2,l.ShockLift,l.ShockExplosionType,l.ShockCameraShake,cfg.Effects.GroundStrikeDamage);
-                Fx::powerFx("ground_break",frame.pos-up*.9f,1);
-                sound("ground_pound");
+                auto& hit=Fx::events.punch;
+                hit=Fx::punchContact();
+                if(hit.valid){
+                    wave(hit.at,l.ShockRadius*1.35f,l.ShockForce*2,l.ShockLift,hit.water?-1:l.ShockExplosionType,
+                         l.ShockCameraShake,cfg.Effects.GroundStrikeDamage);
+                    if(!hit.water)sound("ground_pound");
+                }
             }
             queued=Actions;
         }
