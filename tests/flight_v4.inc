@@ -126,7 +126,10 @@
     held[32]=true;step(100);check("Flying_Forward",150);held[32]=false;check("Levitate_Forward",300);
     auto fastV4=[&](){
         held['W']=held[160]=true;check("Flying_Accelerate");
-        held[160]=false;check("Flying_Backward",60);held[160]=true;
+        float entrySpeed=flight.velocity.length();
+        held[160]=false;check("Flying_Backward",60);
+        assert(flight.velocity.length()+.01f>=entrySpeed);
+        held[160]=true;
         check("Flying_Accelerate_Super",80);int superPlays=plays;
         check("Flying_Accelerate_Super",1900);assert(plays==superPlays&&flight.fast);
     };
@@ -186,7 +189,7 @@
     held['W']=true;held[160]=false;step(30);held[160]=true;
     check("Flying_Accelerate",50);step(220);release(false);
     held['W']=true;step(250);step(250);
-    held[160]=true;check("Flying_Accelerate");step(220);
+    held[160]=true;check("Flying_Accelerate");step(cfg.AnimationBlending.FlightBoost);
     steer("Flying_Turn_Left","Flying_Turn_Right","Flying_Accelerate");
     release(true);
     fastV4();release(true);

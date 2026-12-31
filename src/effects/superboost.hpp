@@ -50,6 +50,32 @@ void clearWave(){
     fx.ring.stop();fx.echo.stop();fx.slowWave.stop();
     fx.sonic={};
 }
+// Sweep an irregular conical band behind the shoulders. Both lips of the
+// front expand, so a side view shows depth instead of a screen-space disc.
+void condensation(Time age,int delay,bool second){
+    if(!cfg.Effects.RingMist||age<Time(clamp(delay,0,1000)))return;
+    float t=clamp((float(age)-delay)/clamp(float(fx.sonic.duration)-delay,1,1000),0,1);
+    float envelope=clamp(t*9,0,1)*(1-t*t);
+    float gain=cfg.Effects.SonicBoomFXAlpha*(second?.65f:1.f);
+    int alpha=int(100*clamp(gain,0,1)*envelope);
+    if(!alpha)return;
+    V axis=fx.sonic.normal;
+    V center=fx.sonic.origin-axis*(second?.48f:0.f);
+    float radius=.36f+fx.sonic.size*(second?.52f:.63f)*t;
+    float depth=(.65f+.45f*t)*(second?.62f:1.f);
+    int n=dt>.033f?12:20;
+    V inner{},outer{};
+    V x=radial(axis,0),y=cross(axis,x);
+    for(int i=0;i<=n;++i){
+        float a=6.2831853f*i/n;
+        V outward=x*cosine(a)+y*sine(a);
+        float turbulence=.06f*sine(a*5+t*9)+.035f*cosine(a*3-t*5);
+        V edge=center+outward*(radius+turbulence);
+        V tail=center-axis*(depth+turbulence)+outward*(radius+.32f+2*turbulence);
+        if(i)mistQuad(inner,edge,tail,outer,int(alpha*(.72f+2*turbulence)));
+        inner=edge;outer=tail;
+    }
+}
 void flightPostFx(Time age){
     auto& c=fx.chase;
     if(!c.id)return;
@@ -58,6 +84,16 @@ void flightPostFx(Time age){
     float impulse=clamp(1-t/110.f,0,1);
     if(cfg.Flight.SonicCameraShake&&impulse>0)
         call(SET_CAM_FOV,c.id,c.view+impulse*1.6f);
+    if(t>=60&&t<300){
+        float focus=clamp(1-float(fabs(t-135))/100,0,1)*clamp(cfg.Effects.PulseBlur,0,1);
+        if(focus>0){
+            call(0x16A96863A17552BBULL,c.id,1); // shallow depth of field
+            call(0x3FA4BF0A7AB7DE2CULL,c.id,.5f);
+            call(0xEDD91296CD01AEE0ULL,c.id,c.range+2.f);
+            call(0x5EE29B4D7D5DF897ULL,c.id,focus);
+            call(0xA13B0222F3D94A94ULL); // high quality focus for this frame
+        }
+    }
     if(t>=60){
         float blur=clamp((t-60)/60,0,1)*fade;
         call(0x6F0F77FBA9A8F2E6ULL,c.id,clamp(c.blur+cfg.Effects.PulseBlur*blur,0,1));
@@ -65,6 +101,7 @@ void flightPostFx(Time age){
     // A brief warm wash approximates the exposure flash without a global timecycle override.
     float flash=clamp(1-float(fabs(t-120))/60.f,0,1);
     int alpha=int(flash*clamp(cfg.Effects.FlashAlpha,0,100));
+    if(alpha)call(DRAW_LIGHT_WITH_RANGE,frame.pos+up*.5f,230,245,255,4.5f,alpha*.10f);
     if(alpha)call(DRAW_RECT,.5f,.5f,1.f,1.f,255,248,235,alpha,0);
 }
 void superboost(bool active,V axis,float speed){
@@ -83,8 +120,13 @@ void superboost(bool active,V axis,float speed){
     Time age=now-fx.sonic.start;
     if(!fx.sonic.live()){fx.ring.stop();fx.echo.stop();fx.slowWave.stop();return;}
     flightPostFx(age);
-    if(speed>1)fx.sonic.normal=axis;
-    fx.sonic.origin=frame.pos+fx.sonic.normal*(.65f-.85f*fx.sonic.phase());
+    float phase=fx.sonic.phase();
+    if(phase<.78f){
+        if(speed>1)fx.sonic.normal=axis;
+        fx.sonic.origin=frame.pos+fx.sonic.normal*(.48f-5.8f*phase*phase);
+    }
+    condensation(age,e.RingDelayMs,false);
+    condensation(age,e.SecondRingDelayMs,true);
     auto layer=[&](Loop& loop,bool& attempted,int delay,float gain){
         Time start=Time(clamp(delay,0,1000));
         if(age>=start)wave(loop,attempted,age-start,gain);

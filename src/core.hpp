@@ -94,8 +94,8 @@ void shove(int e,V v){
     move(e,v);
 }
 struct Contact {V point;int object;bool hit;};
-Contact trace(V from,V to){
-    int ticket=call(PROBE,from,to,511,frame.hero,7),hit=0,object=0;
+Contact trace(V from,V to,int mask=511){
+    int ticket=call(PROBE,from,to,mask,frame.hero,7),hit=0,object=0;
     Slots p{},normal{};
     int done=call(_GET_RAYCAST_RESULT,ticket,&hit,&p,&normal,&object);
     if(done==2&&hit)return {p.xyz(),object,true};

@@ -75,7 +75,7 @@ void report(Text effect,int id,Text slot){
 }
 struct Chase {
     int id;
-    float range,view,lift,measured,blur;
+    float range,view,lift,blur;
     void close(){
         if(id){
             if(!senses.camera)call(RENDER_SCRIPT_CAMS,0,0,0,1,0,0);
@@ -89,20 +89,17 @@ struct Chase {
            input.down[Telescope]||cfg.Reticle.FollowMouse||(frame.cam-frame.pos).length()<1){
             close();return;
         }
-        // Previous FX sample includes the distance covered by SpeedAssist.
-        float speed=measured;
-        float boost=clamp(cfg.Boost.SpeedKmh/3.6f,81,2000);
-        float top=clamp(cfg.SuperBoost.SpeedKmh/3.6f,boost+1,2001);
-        float forward=clamp(speed/80.f,0,1);
-        float b=active?clamp((speed-80)/(boost-80),0,1):0;
-        float high=super?clamp((speed-boost)/(top-boost),0,1):0;
+        // Mode changes drive the lens. One dropped physics sample cannot pump the zoom.
+        if(flight.current==State::BoostExit&&flight.secondShift.busy()&&input.y>.15f)active=true;
+        float forward=active||input.y>.15f||cruising(flight.current)?1.f:0.f;
+        float b=active?1.f:0.f,high=super?1.f:0.f;
         auto profile=[&](float idle,float cruise,float fast,float peak){
-            return idle+(cruise-idle)*forward+(fast-cruise)*b+(peak-fast)*high;
+            return super?peak:active?fast:forward?cruise:idle;
         };
         float target=clamp(profile(c.HoverRange,c.ForwardRange,c.BoostRange,c.SuperBoostRange),2,12);
         float angle=clamp(profile(c.HoverView,c.ForwardView,c.BoostView,c.SuperBoostView),40,85);
         if(!id){range=clamp((frame.cam-frame.pos).length(),2,12);view=real(GET_GAMEPLAY_CAM_FOV);}
-        float seconds=target<range?c.ReturnSeconds:super?c.SuperSeconds:c.BoostSeconds;
+        float seconds=target<range?(active&&!super?c.SuperReturnSeconds:c.ReturnSeconds):super?c.SuperSeconds:c.BoostSeconds;
         float gain=filterGain(2.302585f/clamp(seconds,.03f,3));
         range+=(target-range)*gain;
         view+=(angle-view)*gain;
@@ -118,7 +115,8 @@ struct Chase {
         lift+=(desired-lift)*filterGain(10);
         camera=camera+frame.vertical*(lift+high*clamp(c.Vibration,0,.03f)*sine(float(now%1000)*.024f*3.141593f));
         V ray=camera-frame.pos;
-        Contact wall=trace(frame.pos,camera);
+        // Exclude river surfaces from camera collisions, retain solid obstacles.
+        Contact wall=trace(frame.pos,camera,511 & ~128);
         if(wall.hit){
             float available=clamp((wall.point-frame.pos).dot(ray.normal())-.25f,0,ray.length());
             if(available<1){close();return;}
@@ -132,6 +130,7 @@ struct Chase {
         call(SET_CAM_COORD,id,camera);
         call(SET_CAM_ROT,id,frame.rotation,2);
         call(SET_CAM_FOV,id,fov);
+        call(0x16A96863A17552BBULL,id,0); // Clear any previous sonic focus pulse.
         blur=clamp(c.BoostBlur,0,1)*b*(.45f+.55f*high);
         call(0x6F0F77FBA9A8F2E6ULL,id,blur);
         if(start)call(RENDER_SCRIPT_CAMS,1,0,0,1,0,0);
@@ -152,6 +151,13 @@ struct Runtime {
     bool attemptedEcho;
     bool loaded,attemptedRing; int requests;
     Timer preload;
+    struct Track {V feet[2],axis;};
+    Track history[12];
+    int samples;
+    float trailGain;
+    bool submerged,waterKnown;
+    float lastGap;
+    Timer splash;
     WakePoint foam[28];
     int foamCount;
     Budget budget;

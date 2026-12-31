@@ -24,6 +24,7 @@ void tick(){
     bool stopping=state==State::BoostExit||state==State::Brake||state==State::AirStop;
     bool jump=fx.sampled&&(now-fx.sample>180||(frame.pos-fx.lastPos).length()>5+2*dt*(speed+fx.speed));
     if(jump||events.launch||!air){
+        fx.samples=0;fx.trailGain=0;
         fx.axis={};fx.side={};fx.bend=fx.speed=fx.compression=0;
         fx.brake={};fx.wasPowered=false;
         stopFeet();
@@ -42,7 +43,8 @@ void tick(){
         arc(fx.ripple.origin,up,fx.ripple.size*t,int(65*(1-t)));
     }
     if(e.Sprint)sprint();
-    bool passing=moving&&!jump&&!fx.launch.pulse.live();
+    crossing(air&&e.LowPass,jump);
+    bool passing=!fx.submerged&&moving&&!jump&&!fx.launch.pulse.live();
     if(!passing||!e.LowPass)fx.foamCount=0;
     if(passing){
         if(e.LowPass&&V{frame.actual.x,frame.actual.y,0}.length()>=12)lowPass(frame.actual,!plainForward);
@@ -52,18 +54,20 @@ void tick(){
     fx.compression+=((fast?1.f:0.f)-fx.compression)*filterGain(17);
     if(e.Brake)brake(air&&!plainForward&&(moving||stopping),fast,stopping,speed);
     bool trails=sonic?e.SuperBoost:e.Boost;
-    if(!air||!trails)stopFeet();
+    if(!air||!trails||fx.submerged)stopFeet();
     else if(!fast||speed<=1)fadeFeet();
     if(moving&&!plainForward&&speed>1){
         V side=lateral(axis);
         if(e.Flight&&!fast)flow(axis,side,speed);
         if(e.Turns)turns(axis);
-        if(fast&&trails)boost(speed,sonic);
+        if(fast&&trails&&!fx.submerged)boost(speed,sonic);
         fx.side=side;
     }else{fx.bend=0;}
+    bool drawFast=fast&&trails&&speed>1&&(sonic?e.SuperBoostTrailMax>0:e.BoostTrailMax>0&&e.BoostTrailAlpha>0);
+    if(air&&!jump)footWake(axis,speed,drawFast,sonic,plainForward&&e.Flight);
     if(!air)fx.chase.close();
-    else fx.chase.measured=speed;
-    superboost(e.SuperBoost&&sonic&&cfg.Flight.SonicBoom,axis,speed);
+
+    superboost(!fx.submerged&&e.SuperBoost&&sonic&&cfg.Flight.SonicBoom,axis,speed);
     wind(sonic&&e.SuperBoost?2:fast&&e.Boost?1:0);
     fx.wasPowered=fast;fx.axis=axis;fx.speed=speed;
     fx.lastPos=frame.pos;fx.sample=now;fx.sampled=true;

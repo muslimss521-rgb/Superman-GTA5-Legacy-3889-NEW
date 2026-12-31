@@ -116,11 +116,12 @@ struct Vision {
     Mesh mesh[3];
     Fx::RedEyes eyes;
     Fx::BeamContact flare;
-    Fx::PowerLoop beams[2],haze;
+    Fx::PowerLoop haze;
+    Timer afterglow;
+    V hotPoint;
     Timer vapor;
     int firstTarget;
     void clearEmitter(){
-        for(auto& beam:beams)beam.stop();
         haze.stop();flare.stop();
     }
     Contact impact;
@@ -144,7 +145,7 @@ struct Vision {
         int next=index;
         if(input.tap[LaserCycle])next=(index+1)%5;
         for(int i=0;i<5;i++)if(input.tap[Laser1+i])next=i;
-        if(next!=index){stop();index=next;flash={};if(cfg.laser[index].Mode==2)clearFires();}
+        if(next!=index){afterglow={};stop();index=next;flash={};if(cfg.laser[index].Mode==2)clearFires();}
     }
     Contact aim(int lock){
         V origin=head(frame.hero);
@@ -394,12 +395,19 @@ struct Vision {
         for(auto& s:effects)if(s.id&&s.id!=heating&&s.heat>0)
             s.heat=clamp(s.heat-seconds*1400,0,1000000);
         if(!allowed){
+            bool cooling=!down&&index==0&&cfg.Effects.Lasers;
+            if(active&&cooling&&impact.hit){hotPoint=impact.point;afterglow.set(140);}
+            if(cooling&&afterglow.busy()){
+                float fade=float(afterglow.end-now)/140.f;
+                call(DRAW_LIGHT_WITH_RANGE,hotPoint+up*.06f,255,90,25,1.3f,fade*2.f);
+            }
             stop();
             if(!down&&cfg.laser[index].Mode==1&&flash.busy()&&!*cfg.laser[index].BeamModel)
                 Fx::drawBeam(mesh[0],impact.hit,head(frame.hero),impact.point,cfg.laser[index],int((flash.end-now)*255/90),index==0);
             return;
         }
         auto& l=cfg.laser[index];
+        afterglow={};
         bool bolt=l.Mode==1;
         if(!active){
             if(!shot.busy())shot={};
@@ -435,10 +443,18 @@ struct Vision {
         V center=eye+dir*l.EyeForward+up*.03f;
         V right=eyeAxis(dir);
         V offset=right*(l.EyeSeparation*.5f);
+        V left=center-offset,rightEye=center+offset;
+        if(call(GET_PED_BONE_INDEX,frame.hero,25260)>=0&&call(GET_PED_BONE_INDEX,frame.hero,27474)>=0){
+            V a=vector(GET_PED_BONE_COORDS,frame.hero,25260,0.f,0.f,0.f);
+            V b=vector(GET_PED_BONE_COORDS,frame.hero,27474,0.f,0.f,0.f);
+            if((a-b).length()>.01f&&(a-b).length()<.2f&&(a-eye).length()<.3f){
+                left=a+dir*.012f;rightEye=b+dir*.012f;
+            }
+        }
         float gain=clamp((now-started)/140.f,0,1);
         int opacity=int(255*gain*(.9f+random(100)*.001f));
         for(int i=0;i<2;++i){
-            V a=center+offset*(i?1.f:-1.f);
+            V a=i?rightEye:left;
             float length=(impact.point-a).length();
             V b=impact.point;
             if(!bolt&&!l.Converge)b=a+dir*length;
@@ -446,16 +462,14 @@ struct Vision {
                 V focus=impact.point+dir*l.ConvergeDistance;
                 b=a+(focus-a).normal()*length;
             }
-            if(cfg.Effects.Lasers&&index!=4){
-                Text rule=index==0?"laserfxv2":index==1?"laserfxv2_t":index==2?"solar_beam_inner":"laserfxv2_50fps";
-                beams[i].follow(rule,a,(b-a).normal(),index==3?.394f:.5f);
-            }else beams[i].stop();
+            // Only the endpoint-bounded renderer draws the two rays.
             Fx::drawBeam(mesh[i],impact.hit,a,b,l,opacity,index==0);
         }
         if(!bolt&&l.CameraShake>0&&!call(IS_GAMEPLAY_CAM_SHAKING))shake(l.CameraShake);
         if(index!=0&&impact.hit)halo(impact.point,l.Spread,l.ColorR,l.ColorG,l.ColorB,opacity*120/255);
         if(index!=0&&impact.hit)call(DRAW_LIGHT_WITH_RANGE,impact.point+up*.15f,l.ColorR,l.ColorG,l.ColorB,7.f,gain*3);
         if(impact.hit){
+            if(index==0&&cfg.Effects.Lasers)call(DRAW_LIGHT_WITH_RANGE,impact.point-dir*.08f,255,85,20,1.3f,gain*2.f);
             bool custom=cfg.Effects.Lasers&&index!=4&&haze.follow("laser_hit_haze",impact.point,dir,.42f);
             if(custom&&vapor.every(175))Fx::powerFx("eyes_smoke",center,.12f);
             if(!custom&&(index==0||index==2)&&cfg.Effects.Lasers){
@@ -463,7 +477,7 @@ struct Vision {
                 flare.update(index,impact.object,impact.point-dir*.035f,scale);
             }else flare.stop();
             if(index!=0)mesh[2].place(l.BlastModel,impact.point,dir,1,1);
-            if(fire)contact(l,center-offset,center+offset);
+            if(fire)contact(l,left,rightEye);
         }else{firstTarget=0;haze.stop();flare.stop();if(mesh[2].entity)mesh[2].reset();}
     }
 } vision;

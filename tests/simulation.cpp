@@ -336,7 +336,7 @@ int main(){
     assert(configure("BlackWhite-Reference.ini")&&!settings.hidden);
     assert(cfg.Speedometer.Enabled&&cfg.Effects.Hover&&cfg.Effects.CrackMs==4500);
     assert(!configure("README.md")&&!settings.hidden);
-    save(path,"BlackWhite.ini");assert(configure(path));assert(count==691&&cfg.Effects.SonicBoomFXAlpha==.5f);
+    save(path,"BlackWhite.ini");assert(configure(path));assert(count==694&&cfg.Effects.SonicBoomFXAlpha==.85f);
     assert(settings.hidden&&settings.unlimited&&settings.interval==100);
     assert(is(cfg.Reticle.Style,"shield")&&cfg.Overheat.LaserMaxMs==5000&&cfg.Overheat.LaserCooldownMs==4000);
     press(121);assert(enabled&&invincible);
@@ -374,7 +374,7 @@ int main(){
     firstBeam.TargetFire=firstBeam.StartFires=true;firstBeam.FireIntervalMs=1;
     press(97);current=33;int sparksBefore=heatSparks,lightBefore=screenLights;
     held['R']=true;step(100);step(100);held['R']=false;step();
-    assert(heatSparks==sparksBefore&&!heatFlames&&!hitMarkers&&lightBefore==screenLights);
+    assert(heatSparks==sparksBefore&&!heatFlames&&!hitMarkers&&lightBefore+3==screenLights&&vision.afterglow.busy());
     assert(offsetCalls&&starts[0]==4&&stops[0]==4);
     held['R']=true;step();hitWorld=false;step();assert(stops[0]==5);
     hitWorld=true;held['R']=false;step();
@@ -461,7 +461,7 @@ int main(){
     assert(vision.active);step(10);assert(!vision.active);
     step(3999);assert(!vision.active);step(1);assert(vision.active);
     held['R']=false;step();
-    puts("PASS 691 options, heat carryover, 5 s limit, 4 s cooldown");
+    puts("PASS 694 options, heat carryover, 5 s limit, 4 s cooldown");
     held[32]=true;step();assert(is(lastAnim,"charge"));held[32]=false;step(249);
     assert(!flight.air&&is(lastAnim,"launch"));step(700);
     #include "flight.inc"
@@ -528,7 +528,7 @@ int main(){
     packReady=true;hitWorld=true;current=12;
     for(int i=0;i<4;i++){
         vision.index=i;vision.tick(true,0,false);
-        assert(powerLoops-powerEnds==3);
+        assert(powerLoops-powerEnds==1);
         vision.stop();assert(powerLoops==powerEnds);
     }
     for(int action:{int(FreezeBreath),int(SuperBreath),int(TornadoSpin)}){
@@ -537,7 +537,7 @@ int main(){
         input.down[action]=false;powers.tick(true);assert(powerLoops==powerEnds);
     }
     packReady=false;vision.index=0;
-    puts("PASS native laser, haze, freeze, wind and tornado handles released");
+    puts("PASS single bounded laser renderer, impact haze, freeze, wind and tornado handles released");
     #include "impacts.inc"
     flight={};frame.hero=player;meters=0;
     drawHud();assert(!meters);

@@ -435,7 +435,8 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         if(y>.15f&&!advancing)forwardStart=now;
         advancing=y>.15f;
         bool cruise=advancing&&now-forwardStart>=Time(cfg.Hover.ForwardHoldMs);
-        bool slowMode=!shift&&!cruise;
+        bool coast=!shift&&secondShift.busy()&&y>.15f&&!z&&!brake;
+        bool slowMode=!shift&&!cruise&&!coast;
         V aim=camera.forward(z,slowMode);
         float side=camera.steering(x);
         locomotion(shift,cruise,brake,side,y,z);
@@ -470,6 +471,11 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         float normal=desired.length()*speedScale();
         float climb=hyperTarget(normal,travel.z,z>0&&shift&&!stopping);
         if(climb>normal&&normal>0)desired=desired*(climb/normal);
+        // A brief release between Shift taps must not pull the speed down to cruise.
+        if(coast&&!stopping&&travel.length()>.01f){
+            float carry=velocity.length()/speedScale();
+            if(carry>desired.length())desired=travel.normal()*carry;
+        }
         if(stopping)desired={};
         float gain=stopping?f.BrakeDrag:desired.length()<.01f?f.HoverDrag:
                    fast?clamp(cfg.SuperBoost.Acceleration*1.6f,.001f,.99f):shift?cfg.Boost.Acceleration:f.Acceleration;

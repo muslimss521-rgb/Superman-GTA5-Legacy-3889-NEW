@@ -1,6 +1,14 @@
 #pragma once
 namespace BW::Fx {
 void hover(){
+    // Two faint, descending eddies. Surface wash below has an independent cooldown.
+    for(int i=0;i<2;++i){
+        float t=float((now+i*290)%580)/580.f;
+        V a=frame.pos-up*(.55f+t*.8f)+frame.right*((i?1.f:-1.f)*(.14f+.26f*t));
+        V b=a-up*.33f+frame.right*((i?1.f:-1.f)*.095f);
+        V w=frame.right*(.035f+.055f*t);
+        mistQuad(a-w,a+w,b+w*1.6f,b-w*1.6f,int(23*sine(t*3.141593f)));
+    }
     if(fx.wash.busy()||fx.launch.pulse.live())return;
     float range=clamp(cfg.Effects.HoverRange,0,12);
     if(range<=0)return;
@@ -24,7 +32,7 @@ void waterWake(V p,V side,float speed,float proximity){
     auto& points=fx.foam;
     int& count=fx.foamCount;
     if(count&&(now-points[0].time>140||points[0].side.dot(side)<.25f||
-               (p-points[0].pos).length()>25.f))count=0;
+               (p-points[0].pos).length()>clamp(speed*dt*1.6f,25,120)))count=0;
     if(!count||(p-points[0].pos).length()>.65f){
         if(count<28)++count;
         for(int i=count-1;i>0;i--)points[i]=points[i-1];
@@ -76,8 +84,9 @@ void waterWake(V p,V side,float speed,float proximity){
 void lowPass(V velocity,bool dry){
     velocity.z=0;
     float speed=velocity.length(),z=0;
-    float height=cfg.Landing.ContactHeight+3.5f;
-    bool water=call(waveHeight,frame.pos,&z)||call(waterHeight,frame.pos,&z);
+    float height=cfg.Landing.ContactHeight+3.5f+clamp((speed-310)*.007f,0,3);
+    bool water=fx.waterKnown;
+    if(water)z=frame.pos.z-fx.lastGap;
     float gap=frame.pos.z-z;
     if(water&&gap>=0&&gap<height){
         // Confirm an unobstructed path to the water. Unknown probe results
@@ -95,5 +104,36 @@ void lowPass(V velocity,bool dry){
     if(!dry||!fx.pass.every(95))return;
     Surface s=below(frame.pos-velocity.normal()*1.35f,height);
     if(s.valid&&!s.water)dust(kind(s),s.at,.44f*clamp((height-frame.pos.z+s.at.z)/3.5f,0,1));
+}
+}
+
+namespace BW::Fx {
+void crossing(bool active,bool jump){
+    if(!active||jump){fx.waterKnown=fx.submerged=false;return;}
+    float z=0;
+    if(!call(waveHeight,frame.pos,&z)&&!call(waterHeight,frame.pos,&z)){
+        fx.waterKnown=fx.submerged=false;return;
+    }
+    float gap=frame.pos.z-z;
+    bool wet=gap<(fx.submerged?.18f:-.18f);
+    if(fx.waterKnown&&wet!=fx.submerged&&fx.splash.every(190)){
+        float travel=fx.lastGap-gap;
+        float t=fabs(travel)>.001f?clamp(fx.lastGap/travel,0,1):1;
+        V p=fx.lastPos+(frame.pos-fx.lastPos)*t;
+        p.z=z+.06f;
+        float scale=clamp(frame.actual.length()/180.f,.6f,2.2f);
+        dust(Kind::Water,p,scale,true);
+        for(int sign=-1;sign<=1;sign+=2)dust(Kind::Water,p+frame.right*(sign*.65f),scale*.7f);
+        fx.ripple.set(p,up,scale*4,380);
+    }
+    fx.lastGap=gap;fx.waterKnown=true;fx.submerged=wet;
+    if(wet){
+        V axis=frame.actual.normal();
+        for(int i=0;i<6;i++){
+            float t=float((now+i*57)%340)/340.f;
+            V p=frame.pos-axis*(.8f+2.6f*t)+up*(.4f*t*t)+frame.right*(.24f*sine(i*2.f+5*t));
+            halo(p,.035f+.055f*t,184,225,249,int(118*(1-t)));
+        }
+    }
 }
 }

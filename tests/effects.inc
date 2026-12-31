@@ -11,6 +11,7 @@
     assert(Fx::fx.ripple.live()&&is(lastParticle,"water_splash_ped_wade"));
     fxWater=false;now+=500;Fx::tick();Fx::tick();assert(is(lastParticle,"ent_dst_dust"));
     frame.actual={0,42,0};flight.current=State::FlightNormal;altitude=20;
+    cfg.Effects.BoostTrailAlpha=0;
     int base=lines;input.y=1;Fx::tick();assert(lines==base&&!Fx::fx.feet[0].id&&!Fx::fx.feet[1].id);
     input.x=1;Fx::tick();assert(!Fx::fx.bend);input.x=0;
     frame.actual={30,30,0};Fx::tick();assert(!Fx::fx.bend&&lines==base);
@@ -25,7 +26,7 @@
     assets=true;now+=1001;Fx::tick();assert(Fx::fx.feet[0].id&&Fx::fx.feet[1].id);
     Fx::reset();assert(footStarts==footStops);
     puts("PASS missing vapor fallback, delayed loading and sole emitter cleanup");
-    // A late dictionary replaces both legacy loops, without drawing synthetic beams.
+    // A late dictionary replaces both legacy loops.
     assert(is(Fx::pack,"blackwhitefx")&&is(Fx::vapor,"blackwhite_fx"));
     assert(Fx::trailScale(0)==1&&fabs(Fx::trailScale(250)-3.5f)<.001f&&Fx::trailScale(600)==6.f);
     Fx::tick();assert(Fx::fx.loaded&&!Fx::fx.custom);
@@ -34,10 +35,10 @@
     assert(Fx::fx.custom&&packFeet==2&&footStops==priorStops+2&&!triangles);
     cfg.Effects.BoostTrailAlpha=0;
     flight.current=State::SuperBoost;frame.actual={0,400,0};
-    triangles=0;now+=16;Fx::tick();assert(!packStarts[0]&&!packStarts[1]&&!triangles);
+    triangles=0;now+=16;Fx::tick();assert(!packStarts[0]&&!packStarts[1]&&triangles>0);
     now+=30;Fx::tick();assert(packStarts[1]==1&&!packStarts[0]);
     now+=60;Fx::tick();assert(packStarts[0]==1&&!packStarts[3]);
-    now+=60;Fx::tick();assert(packStarts[3]==1&&!triangles);
+    now+=100;Fx::tick();assert(packStarts[3]==1&&triangles>0);
     for(int i=0;i<55;i++){now+=16;Fx::tick();}
     for(int i:{0,1,3})assert(packStarts[i]==1&&packStops[i]==1);
     assert(packFeet==2&&!mistStarts);
@@ -47,7 +48,7 @@
     fxWater=false;altitude=20;Fx::reset();
     assert(footStarts==footStops);
     packAccept=false;triangles=0;now+=16;Fx::tick();
-    assert(!Fx::fx.ring.id&&!Fx::fx.feet[0].id&&!triangles);
+    assert(!Fx::fx.ring.id&&!Fx::fx.feet[0].id&&triangles>0);
     Fx::reset();packAccept=true;
     cfg.Effects.AirDistortion=false;
     now+=16;Fx::tick();now+=100;Fx::tick();
@@ -67,7 +68,7 @@
         hitWorld=false;dt=.016f;
         frame.vertical=up;frame.eye={0,0,.8f};
         auto settle=[&](bool fast,bool super,float distance){
-            Fx::fx.chase.measured=super?750:fast?300:0;
+            frame.actual=frame.dir*(super?750.f:fast?300.f:0.f);
             for(int i=0;i<270;i++){
                 frame.cam={-.4f,-distance,.4f};
                 Fx::fx.chase.update(fast,super);
@@ -76,19 +77,29 @@
         settle(false,false,4);
         assert(Fx::fx.chase.id&&fabs(frame.cam.z-(.8f-.152f*float(tan(50*rad*.5f))))<.002f);
         settle(true,false,10);
-        assert(fabs(chaseFov-55)<.01f&&fabs(frame.cam.y+5.8f)<.01f&&chaseBlur>0);
+        assert(fabs(chaseFov-53)<.01f&&fabs(frame.cam.y+4.8f)<.01f&&chaseBlur>0);
         input.down[HeatVision]=true;settle(true,true,23);
-        assert(Fx::fx.chase.id&&fabs(chaseFov-57)<.01f&&fabs(frame.cam.y+6.5f)<.01f);
+        assert(Fx::fx.chase.id&&fabs(chaseFov-55)<.01f&&fabs(frame.cam.y+5.3f)<.01f);
+        frame.actual={};Fx::fx.chase.update(true,true);
+        assert(fabs(frame.cam.y+5.3f)<.01f);
         input.down[HeatVision]=false;
         input.down[Telescope]=true;Fx::fx.chase.update(false,false);assert(!Fx::fx.chase.id);
         input.down[Telescope]=false;hitWorld=true;frame=saved;
-        puts("PASS hover eye framing, speed-dependent ranges, laser alignment and telescope handoff");
+        puts("PASS hover eye framing, mode-dependent ranges, laser alignment and telescope handoff");
     }
     Fx::superboost(true,up,350);
     Fx::superboost(true,up,340);Fx::superboost(true,up,350);
     assert(Fx::fx.fronts==1);
     Fx::superboost(true,up,310);Fx::superboost(true,up,350);
     assert(Fx::fx.fronts==2);
+    now+=230;Fx::superboost(true,up,400);
+    assert((Fx::fx.sonic.origin-frame.pos).dot(up)<0);
+    now+=210;Fx::superboost(true,up,400);
+    V detached=Fx::fx.sonic.origin;
+    frame.pos.y+=12;now+=40;Fx::superboost(true,up,400);
+    assert((Fx::fx.sonic.origin-detached).length()==0);
+    frame.pos.y-=12;
+    puts("PASS detached pressure front and stable superboost framing");
     puts("PASS no persistent steam, camera handoff and Mach rearm");
     int ratesFx[]={30,60,90,120,144};
     for(int fps:ratesFx){
@@ -98,7 +109,7 @@
         int rings=starts[1],feet=footStarts,ends=stops[1];
         frame.actual=up*343;
         triangles=peakOpacity=0;update();
-        assert(!triangles&&!Fx::fx.echo.id&&Fx::fx.wind==2&&Fx::fx.ring.id==11);
+        assert(triangles>0&&!Fx::fx.echo.id&&Fx::fx.wind==2&&Fx::fx.ring.id==11);
         Time emitted=Fx::fx.sonic.start;
         for(int i=0;i<fps/6;i++){
             frame.pos=frame.pos+frame.actual*dt;update();
@@ -132,12 +143,16 @@
     assert(Fx::fx.foam[0].power>low);
     altitude=.6f;now+=16;Fx::tick();assert(!Fx::fx.foamCount);
     altitude=12;waterLevel=-8;now+=16;Fx::tick();assert(!Fx::fx.foamCount);
+    waterLevel=2;now+=200;Fx::crossing(true,false);
+    assert(Fx::fx.submerged&&Fx::fx.ripple.live());
+    waterLevel=-2;now+=200;Fx::crossing(true,false);
+    assert(!Fx::fx.submerged&&Fx::fx.ripple.start==now);
     fxWater=false;input.y=0;frame.pos={};
     puts("PASS water wake on W, speed scaling, bridge and altitude cutoff");
     Fx::reset();triangles=peakOpacity=0;
     Fx::superboost(true,up,400);
     assert(!Fx::fx.ring.id&&!triangles);
-    now+=80;Fx::superboost(true,up,400);assert(!triangles);
+    now+=80;Fx::superboost(true,up,400);assert(triangles>0);triangles=0;
     Fx::reset();Fx::loadVapor();Fx::superboost(true,up,400);
     assert(!triangles);frame.cam=oldCam;frame.dir=oldDir;
     now+=79;Fx::superboost(true,up,400);assert(!Fx::fx.echo.id);

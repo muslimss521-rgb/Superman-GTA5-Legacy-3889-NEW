@@ -133,7 +133,8 @@ struct FlightRotation {
             target=clamp(target,-limit,limit);
         }
         float gain=filterGain(r.TiltResponse);
-        pitch+=(target-pitch)*gain;roll+=((level?0:clamp(bank,-cap,cap))-roll)*gain;
+        float rollGain=filterGain(r.TiltResponse*(fabs(bank)<fabs(roll)?.78f:1.f));
+        pitch+=(target-pitch)*gain;roll+=((level?0:clamp(bank,-cap,cap))-roll)*rollGain;
         // Pitch, bank and course are already filtered. A second yaw filter
         // would leave the body facing away from the actual travel direction.
         q=Quaternion::angles(yaw,pitch,roll);
