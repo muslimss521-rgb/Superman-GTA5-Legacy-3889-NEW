@@ -84,8 +84,8 @@ void tick(){
         int trailsLive=0;
         for(auto& trail:fx.trails)if(trail.id)++trailsLive;
         char summary[112];
-        sprintf(summary,"YPT %s  Trails %d/4  Feet %s/%s  Ring %d",
-            fx.custom?"OK":"missing",trailsLive,
+        sprintf(summary,"YPT %s  Trails %d/%d  Feet %s/%s  Ring %d",
+            fx.custom?"OK":"missing",trailsLive,(e.FootTrailAlpha>0?2:0)+(e.HandTrailAlpha>0?2:0),
             fx.trails[0].id?"bone":"-",fx.trails[1].id?"bone":"-",int(fx.ring.id!=0));
         label(summary,.32f,.16f,.34f);
     }

@@ -1110,7 +1110,7 @@ struct EffectsOptions {
         optional(s,"AirTrailAlpha",AirTrailAlpha,1.0f);
         optional(s,"BoostTrailAlpha",BoostTrailAlpha,0.55f);
         optional(s,"FootTrailAlpha",FootTrailAlpha,1.0f);
-        optional(s,"HandTrailAlpha",HandTrailAlpha,1.0f);
+        optional(s,"HandTrailAlpha",HandTrailAlpha,0.0f);
         optional(s,"TrailFadeMs",TrailFadeMs,180);
         optional(s,"AirTrailSize",AirTrailSize,1.0f);
         optional(s,"AirTrailDynamicSizeMaxSpeed",AirTrailDynamicSizeMaxSpeed,500.0f);
