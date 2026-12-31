@@ -4,7 +4,9 @@ V particleRotation(V axis){
     return {float(asin(clamp(axis.z,-1,1)))/rad-90.f,0,float(atan2(-axis.x,axis.y))/rad};
 }
 void wave(Loop& loop,bool& attempted,Time age,float gain){
-    float t=clamp(float(age)/fx.sonic.duration,0,1);
+    // Delayed layers finish together, including when a custom delay is configured.
+    Time delay=now-fx.sonic.start-age;
+    float t=clamp(float(age)/(fx.sonic.duration-delay),0,1);
     float radius=.78f+fx.sonic.size*(.26f*t+.74f*t*t);
     float fade=gain*(1-t*t)*(1-t*t);
     V axis=fx.sonic.normal;
@@ -72,11 +74,10 @@ void flightPostFx(Time age){
         float blur=clamp((t-60)/60,0,1)*fade;
         call(0x6F0F77FBA9A8F2E6ULL,c.id,clamp(c.blur+cfg.Effects.PulseBlur*blur,0,1));
     }
-    // A brief warm wash approximates the exposure flash without a global timecycle override.
+    // Illuminate the player locally without tinting the screen.
     float flash=clamp(1-float(fabs(t-120))/60.f,0,1);
     int alpha=int(flash*clamp(cfg.Effects.FlashAlpha,0,100));
     if(alpha)call(DRAW_LIGHT_WITH_RANGE,frame.pos+up*.5f,230,245,255,4.5f,alpha*.10f);
-    if(alpha)call(DRAW_RECT,.5f,.5f,1.f,1.f,255,248,235,alpha,0);
 }
 void superboost(bool active,V axis,float speed){
     auto& e=cfg.Effects;
@@ -95,7 +96,14 @@ void superboost(bool active,V axis,float speed){
     if(!fx.sonic.live()){fx.ring.stop();fx.echo.stop();fx.slowWave.stop();return;}
     flightPostFx(age);
     float phase=fx.sonic.phase();
-    if(phase<.78f){
+    if(fx.customFront){
+        // A world-fixed origin would fall behind the camera in a single frame.
+        if(speed>1)fx.sonic.normal=axis;
+        V head=frame.eye-frame.pos;
+        if(head.length()>2.f||head.length()<.05f)head=fx.sonic.normal*.65f;
+        float sweep=phase*phase*(3.f-2.f*phase);
+        fx.sonic.origin=frame.pos+head*(1.f-sweep)-fx.sonic.normal*(3.6f*sweep);
+    }else if(phase<.78f){
         if(speed>1)fx.sonic.normal=axis;
         fx.sonic.origin=frame.pos+fx.sonic.normal*(.48f-5.8f*phase*phase);
     }

@@ -1038,6 +1038,8 @@ struct EffectsOptions {
     bool AirTrailPedBone;
     float AirTrailAlpha;
     float BoostTrailAlpha;
+    float FootTrailAlpha;
+    float HandTrailAlpha;
     int TrailFadeMs;
     float AirTrailSize;
     float AirTrailDynamicSizeMaxSpeed;
@@ -1087,9 +1089,9 @@ struct EffectsOptions {
         optional(s,"LandingDustTailMs",LandingDustTailMs,1100);
         optional(s,"SoftDustScale",SoftDustScale,0.28f);
         optional(s,"HardDustScale",HardDustScale,1.5f);
-        optional(s,"SuperBoostConeMs",SuperBoostConeMs,350);
+        optional(s,"SuperBoostConeMs",SuperBoostConeMs,400);
         optional(s,"DistortionDelayMs",DistortionDelayMs,30);
-        optional(s,"RingDelayMs",RingDelayMs,90);
+        optional(s,"RingDelayMs",RingDelayMs,0);
         optional(s,"SecondRingDelayMs",SecondRingDelayMs,150);
         optional(s,"SonicBoomFXAlpha",SonicBoomFXAlpha,1.0f);
         optional(s,"PulseBlur",PulseBlur,0.85f);
@@ -1098,7 +1100,9 @@ struct EffectsOptions {
         optional(s,"AirTrailPedBone",AirTrailPedBone,true);
         optional(s,"AirTrailAlpha",AirTrailAlpha,1.0f);
         optional(s,"BoostTrailAlpha",BoostTrailAlpha,0.0f);
-        optional(s,"TrailFadeMs",TrailFadeMs,400);
+        optional(s,"FootTrailAlpha",FootTrailAlpha,0.90f);
+        optional(s,"HandTrailAlpha",HandTrailAlpha,0.75f);
+        optional(s,"TrailFadeMs",TrailFadeMs,180);
         optional(s,"AirTrailSize",AirTrailSize,1.0f);
         optional(s,"AirTrailDynamicSizeMaxSpeed",AirTrailDynamicSizeMaxSpeed,500.0f);
         optional(s,"AirTrailDynamicSizeMultiplier",AirTrailDynamicSizeMultiplier,6.0f);

@@ -33,6 +33,7 @@ char selectedAsset[90];
 int mistStarts,mistStops;float chaseBlur,chaseFov;
 bool packReady=false,packAccept=true;
 int powerLoops,powerEnds,groundBreaks,shockwaves;
+float trailOpacity[21];int screenRects;
 bool rejectPed=false;int pedCalls,entityCalls,whiteTrails;
 int packStarts[4],packStops[4],packFeet;
 bool fxWater,fxGrass,assets=true,particleOK=true;
@@ -114,6 +115,10 @@ Word* finish(){
         assert(is(selectedAsset,"core")&&is(Text(args[0]),mode?"proj_flare_fuse":"proj_flare_trail"));
         ++starts[mode];response[0]=10+mode;break;
     }
+    case DRAW_RECT:++screenRects;break;
+    case Fx::loopAlpha:
+        if(args[0]<=20)trailOpacity[args[0]]=value(args[1]);
+        break;
     case Fx::loopOffsets:assert(argc==7);++offsetCalls;break;
     case GET_PED_BONE_INDEX:response[0]=args[1];break;
     case Fx::loopColour:
@@ -129,14 +134,14 @@ Word* finish(){
             if(!packAccept)break;
             ++packFeet;
         }else assert(is(selectedAsset,Fx::vapor)&&is(Text(args[0]),"bw_condensation"));
-        assert(args[8]==14201||args[8]==52301);
-        ++footStarts;response[0]=args[8]==14201?13:14;break;
+        assert(args[8]==14201||args[8]==52301||args[8]==18905||args[8]==57005);
+        ++footStarts;response[0]=args[8]==14201?13:args[8]==52301?14:args[8]==18905?19:20;break;
     case Fx::loopScale:assert(argc==2&&value(args[1])>0);break;
     case Fx::loopStop:
         if(args[0]>=30&&args[0]<90){++powerEnds;break;}
         if(args[0]>=100){++mistStops;break;}
         if(args[0]>=15&&args[0]<=18){++packStops[args[0]-15];break;}
-        if(args[0]==13||args[0]==14){++footStops;break;}
+        if(args[0]==13||args[0]==14||args[0]==19||args[0]==20){++footStops;break;}
         assert(args[0]>=10&&args[0]<=12);++stops[args[0]-10];break;
     case Fx::loopAlive:response[0]=1;break;
     case Fx::waveHeight:
@@ -343,7 +348,7 @@ int main(){
     assert(configure("BlackWhite-Reference.ini")&&!settings.hidden);
     assert(cfg.Speedometer.Enabled&&cfg.Effects.Hover&&cfg.Effects.CrackMs==4500);
     assert(!configure("README.md")&&!settings.hidden);
-    save(path,"BlackWhite.ini");assert(configure(path));assert(count==694&&cfg.Effects.SonicBoomFXAlpha==1.f);
+    save(path,"BlackWhite.ini");assert(configure(path));assert(count==696&&cfg.Effects.SonicBoomFXAlpha==1.f);
     assert(settings.hidden&&settings.unlimited&&settings.interval==100);
     assert(is(cfg.Reticle.Style,"shield")&&cfg.Overheat.LaserMaxMs==5000&&cfg.Overheat.LaserCooldownMs==4000);
     press(121);assert(enabled&&invincible);
@@ -468,7 +473,7 @@ int main(){
     assert(vision.active);step(10);assert(!vision.active);
     step(3999);assert(!vision.active);step(1);assert(vision.active);
     held['R']=false;step();
-    puts("PASS 694 options, heat carryover, 5 s limit, 4 s cooldown");
+    puts("PASS 696 options, heat carryover, 5 s limit, 4 s cooldown");
     held[32]=true;step();assert(is(lastAnim,"charge"));held[32]=false;step(249);
     assert(!flight.air&&is(lastAnim,"launch"));step(700);
     #include "flight.inc"

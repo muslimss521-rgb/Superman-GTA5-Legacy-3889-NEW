@@ -26,7 +26,7 @@ void tick(){
     if(jump||events.launch||!air){
         fx.axis={};fx.side={};fx.bend=fx.speed=0;
         fx.brake={};fx.wasPowered=false;
-        stopFeet();
+        stopTrails();
         if(jump){fx.sonic={};fx.pass.set(100);}
     }
     fx.budget.begin();
@@ -52,8 +52,8 @@ void tick(){
     if(!fx.foamCount){fx.spray.stop();fx.sprayRetry={};}
     if(e.Brake)brake(air&&!plainForward&&(moving||stopping),fast,stopping,speed);
     bool trails=sonic?e.SuperBoost:e.Boost;
-    if(!air||!trails||fx.submerged)stopFeet();
-    else if(!fast||speed<=1)fadeFeet();
+    if(!air||!trails||fx.submerged)stopTrails();
+    else if(!fast||speed<=1)fadeTrails();
     if(moving&&!plainForward&&speed>1){
         V side=lateral(axis);
         if(e.Flight&&!fast)flow(axis,side,speed);
@@ -72,8 +72,8 @@ void tick(){
         sprintf(msg,"FX %d/frame %d/s   Fronts %u   Brakes %u   X/Ctrl/Hard %u/%u/%u",
             fx.budget.used,fx.budget.count,fx.fronts,fx.stops,fx.landings[1],fx.landings[2],fx.landings[3]);
         label(msg,.025f,.045f,.32f);
-        sprintf(msg,"YPT %s  L/R %d/%d A%.2f x%.1f  Slow %d  Sonic %d  Refraction %d",
-            fx.custom?"OK":fx.loaded?"legacy":"missing",fx.feet[0].id,fx.feet[1].id,
+        sprintf(msg,"YPT %s  Feet %d/%d Hands %d/%d A%.2f x%.1f  Slow %d  Sonic %d  Refraction %d",
+            fx.custom?"OK":fx.loaded?"legacy":"missing",fx.trails[0].id,fx.trails[1].id,fx.trails[2].id,fx.trails[3].id,
             fx.fading?0.f:fx.lastAlpha,trailScale(speed),fx.slowWave.id,
             fx.ring.id,fx.echo.id);
         label(msg,.025f,.07f,.32f);

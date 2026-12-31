@@ -142,7 +142,7 @@ struct Runtime {
     bool custom,requestedPack,customFront;
     Loop spray;
     Timer sprayRetry;
-    Loop feet[2],ring,echo; Timer retry[2];
+    Loop trails[4],ring,echo; Timer retry[4];
     Chase chase;
     Loop slowWave;
     bool attemptedSlow,fading;
@@ -212,7 +212,7 @@ void reset(){
     audio(4);
     fx.chase.close();
     fx.slowWave.stop();
-    for(auto& foot:fx.feet)foot.stop();
+    for(auto& trail:fx.trails)trail.stop();
     fx.ring.stop();fx.echo.stop();fx.spray.stop();
     if(fx.requestedPack)call(unloadPack,pack);
     if(fx.requests)call(unloadPack,vapor);
