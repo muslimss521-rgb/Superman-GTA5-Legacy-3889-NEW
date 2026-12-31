@@ -30,7 +30,7 @@ int heatSparks,heatFlames,hitMarkers;
 int particles,triangles,peakOpacity;
 int starts[3],stops[3],footStarts,footStops,soilHits,offsetCalls;
 char selectedAsset[90];
-int mistStarts,mistStops;float chaseBlur,chaseFov;
+bool isFlightTest;int mistStarts,mistStops;float chaseBlur,chaseFov;
 bool packReady=false,packAccept=true;
 int powerLoops,powerEnds,groundBreaks,shockwaves;
 float trailOpacity[21];int screenRects;
@@ -92,6 +92,20 @@ Word* finish(){
     case SELECT_PARTICLE:save(selectedAsset,Text(args[0]));break;
     case SET_CAM_FOV:chaseFov=value(args[1]);break;
     case 0x6F0F77FBA9A8F2E6ULL:chaseBlur=value(args[1]);break;
+    case Fx::loopEntity:{
+        assert(argc==12&&args[1]==Word(frame.hero)&&value(args[8])>0);
+        if(is(selectedAsset,"core")){
+            assert(is(Text(args[0]),"ent_amb_steam"));
+            response[0]=100+mistStarts++;
+        }else{
+            assert(is(selectedAsset,Fx::pack));
+            Text name=Text(args[0]);
+            int index=is(name,"sonic_boom")?0:is(name,"air_distortion")?1:3;
+            assert(index!=3||is(name,"air_distortion_slower"));
+            if(packAccept){++packStarts[index];response[0]=15+index;}
+        }
+        break;
+    }
     case Fx::loopAt:{
         if(is(selectedAsset,"core")&&is(Text(args[0]),"ent_amb_steam")){
             assert(argc==12&&assets&&value(args[7])>0);
@@ -209,6 +223,10 @@ Word* finish(){
         if(args[0]==Word(impactTarget)){fp(targetVelocity.x);fp(targetVelocity.y,1);fp(targetVelocity.z,2);}
         break;
     case GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS:
+        if(args[0]==Word(frame.hero)){
+            fp(value(args[1])-frame.pos.x);fp(value(args[2])-frame.pos.y,1);fp(value(args[3])-frame.pos.z,2);
+            break;
+        }
         if(impactTarget){assert(value(args[1])==7&&value(args[2])==8);fp(-.92f);fp(1.3f,1);fp(.24f,2);}
         break;
     case Fx::RedEyes::getColor:response[0]=eyeColor;break;
@@ -225,6 +243,9 @@ Word* finish(){
     case SET_VEHICLE_DAMAGE:
         dent={value(args[1]),value(args[2]),value(args[3])};dentPower=value(args[4]);++carDents;break;
     case GET_PED_BONE_COORDS:
+        if(args[0]==Word(frame.hero)&&isFlightTest){
+            fp(frame.pos.x);fp(frame.pos.y,1);fp(frame.pos.z,2);break;
+        }
         if(args[1]==14201||args[1]==52301)fp(args[1]==14201?-.16f:.16f);
         if(args[0]!=1)fp(5,1);
         break;

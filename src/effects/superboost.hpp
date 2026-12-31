@@ -16,7 +16,8 @@ void wave(Loop& loop,bool& attempted,Time age,float gain){
         // Keep native particles small and align their local Z with velocity.
         if(echo&&!cfg.Effects.AirDistortion)return;
         float scale=(echo?.24f:1.f)*clamp(cfg.Effects.SonicBoomFXSize,.05f,4);
-        V rotation=particleRotation(axis);
+        V offset=localFx(center);
+        V rotation=particleRotation((localFx(center+axis)-offset).normal());
         // Retry only the missing main emitter, without replaying camera or audio.
         float depth=(center-frame.cam).dot(frame.dir);
         if(!echo&&loop.id&&!call(loopAlive,loop.id))loop.id=0;
@@ -26,11 +27,12 @@ void wave(Loop& loop,bool& attempted,Time age,float gain){
             attempted=true;
             Text name=!echo?"sonic_boom":&loop==&fx.echo?"air_distortion":"air_distortion_slower";
             call(SELECT_PARTICLE,pack);
-            loop.id=call(loopAt,name,center,rotation,scale,0,0,0,0);
+            loop.id=call(loopEntity,name,frame.hero,offset,rotation,scale,0,0,0);
             report(name,loop.id,"wave");
         }
         if(loop.id&&(!echo||call(loopAlive,loop.id))){
-            call(loopOffsets,loop.id,center,rotation);
+            call(loopOffsets,loop.id,offset,rotation);
+            if(!echo)fx.gotRing=true;
             float opacity=echo?fade*.28f:clamp(cfg.Effects.SonicBoomFXAlpha,0,1)*clamp(1.f+depth,0,1);
             call(loopAlpha,loop.id,opacity);
             return;
@@ -54,7 +56,25 @@ void wave(Loop& loop,bool& attempted,Time age,float gain){
         loop.id=0;
     }
 }
+void vaporCloud(float phase){
+    if(!fx.budget.ready||cfg.Effects.SonicBoomFXAlpha<=0)return;
+    V center=localFx(fx.sonic.origin);
+    V axis=(localFx(fx.sonic.origin+fx.sonic.normal)-center).normal();
+    float depth=(fx.sonic.origin-frame.cam).dot(frame.dir);
+    float alpha=clamp(cfg.Effects.SonicBoomFXAlpha,0,1)*clamp(1+depth,0,1);
+    float radius=(.32f+1.25f*phase)*clamp(cfg.Effects.SonicBoomFXSize,.05f,4);
+    int live=0;
+    for(int i=0;i<12;i++){
+        V dir=radial(axis,i*(2*3.141593f/12));
+        float wobble=sine(i*2.39f+phase*3);
+        V at=center+dir*(radius*(1+.07f*wobble))+axis*(.12f*wobble);
+        fx.halo[i].follow(at,particleRotation(dir),radius*(.47f+.06f*wobble),alpha*(fx.ring.id?.55f:.9f));
+        if(fx.halo[i].emitter.id)++live;
+    }
+    if(live>fx.peakCloud)fx.peakCloud=live;
+}
 void clearWave(){
+    for(auto& puff:fx.halo)puff.stop();
     fx.ring.stop();fx.echo.stop();fx.slowWave.stop();
     fx.sonic={};
 }
@@ -92,12 +112,13 @@ void superboost(bool active,V axis,float speed){
         fx.customFront=true;
         fx.attemptedEcho=false;
     }
-    bool passing=fx.customFront&&fx.sonic.live();
+    bool passing=(fx.customFront||(!fx.loaded&&fx.budget.ready))&&fx.sonic.live();
     if(passing&&active&&speed>=343.f)fx.wasSuper=true;
     if(!active&&!passing){clearWave();return;}
     if(active&&!passing&&!fx.wasSuper&&speed>=343.f){
         clearWave();
         fx.customFront=fx.custom;fx.ringRetry={};
+        fx.peakCloud=0;fx.gotRing=false;fx.status.set(2200);
         fx.sonic.set(frame.pos,axis,(3.2f+clamp(speed/modeSpeed(true),0,1))*clamp(e.SonicBoomFXSize,.1f,2),
                      Time(clamp(e.SuperBoostConeMs,0,1000)));
         fx.wasSuper=true;fx.attemptedRing=fx.attemptedEcho=fx.attemptedSlow=false;++fx.fronts;
@@ -105,10 +126,10 @@ void superboost(bool active,V axis,float speed){
         if(cfg.Flight.SonicCameraShake&&!fx.chase.id)shake(.2f);
     }
     Time age=now-fx.sonic.start;
-    if(!fx.sonic.live()){fx.ring.stop();fx.echo.stop();fx.slowWave.stop();return;}
+    if(!fx.sonic.live()){for(auto& puff:fx.halo)puff.stop();fx.ring.stop();fx.echo.stop();fx.slowWave.stop();return;}
     flightPostFx(age);
     float phase=fx.sonic.phase();
-    if(fx.customFront){
+    if(fx.customFront||(!fx.loaded&&fx.budget.ready)){
         // A world-fixed origin would fall behind the camera in a single frame.
         if(active&&speed>1)fx.sonic.normal=axis;
         V head=frame.eye-frame.pos;
@@ -137,5 +158,7 @@ void superboost(bool active,V axis,float speed){
         layer(fx.ring,fx.attemptedRing,0,1);
         layer(fx.echo,fx.attemptedEcho,80,.83f);
     }
+    if((fx.customFront||(!fx.loaded&&fx.budget.ready))&&age>=Time(clamp(e.RingDelayMs,0,1000)))
+        vaporCloud(phase);
 }
 }

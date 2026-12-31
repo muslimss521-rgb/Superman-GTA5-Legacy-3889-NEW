@@ -27,12 +27,13 @@ void loadVapor(){
         call(REQUEST_NAMED_PTFX_ASSET,vapor);
         ++fx.requests;
     }else if(!ready&&fx.requests==4){
-        logLine("blackwhitefx and blackwhite_fx unavailable, limb trails and pressure wave disabled");
+        logLine("blackwhitefx and blackwhite_fx unavailable, using core vapor only");
         ++fx.requests;
     }
 }
 void stopTrails(){
     fx.fading=false;fx.lastAlpha=0;fx.trailHold={};fx.trailSpeed=0;
+    for(auto& jet:fx.jets)jet.stop();
     for(auto& trail:fx.trails)trail.stop();
     for(auto& retry:fx.retry)retry={};
 }
@@ -46,12 +47,19 @@ float limbAlpha(int i){
     return clamp(i<2?cfg.Effects.FootTrailAlpha:cfg.Effects.HandTrailAlpha,0,1);
 }
 void fadeTrails(){
-    if(!fx.trails[0].id&&!fx.trails[1].id&&!fx.trails[2].id&&!fx.trails[3].id)return;
+    bool live=false;
+    for(int i=0;i<4;i++)if(fx.trails[i].id||fx.jets[i].emitter.id)live=true;
+    if(!live)return;
     if(!fx.fading){fx.fadeStart=now;fx.fading=true;}
     float t=float(now-fx.fadeStart)/clamp(cfg.Effects.TrailFadeMs,1,1000);
     if(t>=1){stopTrails();return;}
-    for(int i=0;i<4;i++)if(fx.trails[i].id)call(loopAlpha,fx.trails[i].id,fx.lastAlpha*limbAlpha(i)*(1-t));
+    for(int i=0;i<4;i++){
+        float alpha=fx.lastAlpha*limbAlpha(i)*(1-t);
+        if(fx.trails[i].id)call(loopAlpha,fx.trails[i].id,alpha);
+        if(fx.jets[i].emitter.id)call(loopAlpha,fx.jets[i].emitter.id,alpha*(fx.trails[i].id?.5f:.95f));
+    }
 }
+V particleRotation(V axis);
 void boost(float speed,bool super){
     constexpr int bones[]={14201,52301,18905,57005};
     constexpr Text labels[]={"left foot","right foot","left hand","right hand"};
@@ -66,7 +74,19 @@ void boost(float speed,bool super){
     if(cfg.Effects.AirTrailAlpha<=0){stopTrails();return;}
     fx.lastAlpha=clamp(strength,0,1);
     float scale=clamp((fx.custom?trailScale(speed):1.f)*size,.05f,10);
+    // Keep a short independent vapor stream even when an air_trail handle
+    // exists. A valid handle alone says nothing about pixels on screen.
+    bool vaporOn=super&&fx.budget.ready;
+    V rear=frame.actual.length()>1?frame.actual.normal()*-1.f:fx.axis*-1.f;
+    V angle=vaporOn?particleRotation((localFx(frame.pos+rear)-localFx(frame.pos)).normal()):V{};
     for(int i=0;i<4;i++){
+        if(vaporOn&&limbAlpha(i)>0){
+            V point=vector(GET_PED_BONE_COORDS,frame.hero,bones[i],0.f,0.f,0.f);
+            if((point-frame.pos).length()<3.f){
+                float alpha=fx.lastAlpha*limbAlpha(i)*(fx.trails[i].id?.5f:.95f);
+                fx.jets[i].follow(localFx(point+rear*.12f),angle,(.16f+.12f*fraction)*(i<2?1.f:.8f),alpha);
+            }else fx.jets[i].stop();
+        }else fx.jets[i].stop();
         auto& trail=fx.trails[i];
         if((!fx.custom&&(i>=2||!fx.loaded))||limbAlpha(i)<=0){trail.stop();continue;}
         if(trail.id&&!call(loopAlive,trail.id)){

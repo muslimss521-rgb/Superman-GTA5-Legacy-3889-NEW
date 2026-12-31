@@ -26,6 +26,7 @@
     assets=true;now+=1001;Fx::tick();assert(Fx::fx.trails[0].id&&Fx::fx.trails[1].id);
     Fx::reset();assert(footStarts==footStops);
     puts("PASS missing vapor fallback, delayed loading and sole emitter cleanup");
+    isFlightTest=true;int beforeMist=mistStarts;
     // A late dictionary replaces both legacy loops.
     assert(is(Fx::pack,"blackwhitefx")&&is(Fx::vapor,"blackwhite_fx"));
     assert(Fx::trailScale(0)==1&&fabs(Fx::trailScale(250)-3.5f)<.001f&&Fx::trailScale(600)==6.f);
@@ -54,7 +55,7 @@
     now+=10;Fx::tick();assert(!Fx::fx.ring.id);
     frame.pos={};frame.eye={};frame.cam={0,-7,1};Fx::fx.lastPos={};
     for(int i:{0,1,3})assert(packStarts[i]==1&&packStops[i]==1);
-    assert(packFeet==4&&!mistStarts&&pedCalls==4&&whiteTrails==4&&!triangles);
+    assert(packFeet==4&&mistStarts==beforeMist+16&&pedCalls==4&&whiteTrails==4&&!triangles);
     assert(Fx::fx.lastAlpha==1.f);
     int priorEntity=entityCalls;
     rejectPed=true;Fx::stopTrails();now+=16;Fx::tick();
@@ -73,6 +74,9 @@
     assert(footStarts==footStops);
     packAccept=false;triangles=0;now+=16;Fx::tick();now+=95;Fx::tick();
     assert(!Fx::fx.ring.id&&!Fx::fx.trails[0].id&&!triangles);
+    assert(Fx::fx.peakCloud==12&&Fx::fx.jets[3].emitter.id);
+    assert(mistStarts-mistStops==16);
+    puts("PASS independent native vapor when all YPT starts are rejected");
     Fx::reset();packAccept=true;
     cfg.Effects.AirDistortion=false;
     now+=16;Fx::tick();now+=100;Fx::tick();
@@ -120,7 +124,12 @@
     now+=20;flight.air=false;Fx::tick();assert(!Fx::fx.ring.id);
     Fx::reset();assert(footStarts==footStops);
     puts("PASS expired trail and ring recovery, release and landing cleanup");
-    flight={};altitude=1;frame.actual={};
+    packReady=false;flight.air=true;flight.current=State::SuperBoost;
+    Fx::fx.preload.set(500);now+=16;Fx::tick();
+    assert(!Fx::fx.custom&&!Fx::fx.loaded&&Fx::fx.peakCloud==12&&mistStarts-mistStops==16);
+    Fx::reset();packReady=true;assert(mistStarts==mistStops);
+    puts("PASS all 16 core emitters without either external dictionary");
+    isFlightTest=false;flight={};altitude=1;frame.actual={};
     Fx::events.contact={Fx::Landing::Hard,Fx::solidBelow(frame.pos,3),100,up*(-100)};
     int breaks=groundBreaks,waves=shockwaves;
     now+=16;Fx::tick();assert(groundBreaks==breaks+1&&shockwaves==waves+1);
@@ -152,6 +161,7 @@
         input.down[Telescope]=false;hitWorld=true;frame=saved;
         puts("PASS hover eye framing, mode-dependent ranges, laser alignment and telescope handoff");
     }
+    Fx::loadVapor();assert(Fx::fx.loaded);
     Fx::superboost(true,up,350);
     Fx::superboost(true,up,340);Fx::superboost(true,up,350);
     assert(Fx::fx.fronts==1);

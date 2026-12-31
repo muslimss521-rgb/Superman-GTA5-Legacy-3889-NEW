@@ -81,6 +81,17 @@ void tick(){
     wind(sonic&&e.SuperBoost?2:fast&&e.Boost?1:0);
     fx.wasPowered=fast;fx.axis=axis;fx.speed=speed;
     fx.lastPos=frame.pos;fx.sample=now;fx.sampled=true;
+    if(air&&fx.status.busy()){
+        int trailsLive=0,jetsLive=0;
+        for(int i=0;i<4;i++){
+            if(fx.trails[i].id)++trailsLive;
+            if(fx.jets[i].emitter.id)++jetsLive;
+        }
+        char summary[112];
+        sprintf(summary,"YPT %s  Trails %d/4  Ring %d  Core %d/4 + %d/12",
+            fx.custom?"OK":fx.loaded?"legacy":"missing",trailsLive,int(fx.gotRing),jetsLive,fx.peakCloud);
+        label(summary,.32f,.16f,.34f);
+    }
     if(e.DebugFx){
         char msg[160];
         sprintf(msg,"FX %d/frame %d/s   Fronts %u   Brakes %u   X/Ctrl/Hard %u/%u/%u",
