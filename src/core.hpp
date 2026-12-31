@@ -145,7 +145,7 @@ bool audio(int channel,Text file=nullptr,float level=1){
     if(mciSendStringA(command,nullptr,0,nullptr))return false;
     sprintf(command,"setaudio bw%d volume to %d",channel,int(clamp(level*cfg.Sound.MasterVolume,0,1)*1000));
     mciSendStringA(command,nullptr,0,nullptr);
-    sprintf(command,"play bw%d%s",channel,channel?" repeat":"");
+    sprintf(command,"play bw%d%s",channel,channel>0&&channel<4?" repeat":"");
     return !mciSendStringA(command,nullptr,0,nullptr);
 }
 void sound(Text file){audio(0,file,cfg.Sound.EffectVolume);}

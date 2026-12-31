@@ -870,6 +870,10 @@ struct HoverOptions {
     }
 };
 struct FlightRotationOptions {
+    float IdlePitch;
+    float SlowPitch;
+    float BoostPitch;
+    float SuperPitch;
     float HoverMaxRoll;
     float FlightMaxRoll;
     float BoostMaxRoll;
@@ -880,6 +884,10 @@ struct FlightRotationOptions {
     float MaxPitch;
     float TurnBank;
     void load(const char* s){
+        optional(s,"IdlePitch",IdlePitch,20.0f);
+        optional(s,"SlowPitch",SlowPitch,48.0f);
+        optional(s,"BoostPitch",BoostPitch,89.0f);
+        optional(s,"SuperPitch",SuperPitch,89.0f);
         optional(s,"HoverMaxRoll",HoverMaxRoll,12.0f);
         optional(s,"FlightMaxRoll",FlightMaxRoll,35.0f);
         optional(s,"BoostMaxRoll",BoostMaxRoll,45.0f);
@@ -902,6 +910,13 @@ struct BoostOptions {
     }
 };
 struct SuperBoostOptions {
+    float HyperUpBaseMps;
+    float HyperUpMaxMps;
+    float HyperUpMinZ;
+    float HyperUpRampMps2;
+    float FlightHitMinMps;
+    int FlightHitDamage;
+    int DirectHitDamage;
     float StepKmh;
     int StepIntervalMs;
     float SpeedKmh;
@@ -909,6 +924,13 @@ struct SuperBoostOptions {
     int HoldMs;
     float Acceleration;
     void load(const char* s){
+        optional(s,"HyperUpBaseMps",HyperUpBaseMps,200.0f);
+        optional(s,"HyperUpMaxMps",HyperUpMaxMps,3000.0f);
+        optional(s,"HyperUpMinZ",HyperUpMinZ,0.45f);
+        optional(s,"HyperUpRampMps2",HyperUpRampMps2,333.333333f);
+        optional(s,"FlightHitMinMps",FlightHitMinMps,50.0f);
+        optional(s,"FlightHitDamage",FlightHitDamage,200);
+        optional(s,"DirectHitDamage",DirectHitDamage,400);
         optional(s,"StepKmh",StepKmh,540.0f);
         optional(s,"StepIntervalMs",StepIntervalMs,450);
         optional(s,"SpeedKmh",SpeedKmh,0.f);
@@ -968,6 +990,19 @@ struct DebugOptions {
     }
 };
 struct EffectsOptions {
+    bool PowerParticles;
+    int HeatFirstHit;
+    int SliceDamage;
+    int BlastFirstHit;
+    float BlastMultiplier;
+    int GroundStrikeDamage;
+    int LandingDamage;
+    int TornadoDamage;
+    int TornadoReleaseDamage;
+    int FreezeDamage;
+    int HeroHealth;
+    int RegenIntervalMs;
+    int RegenAmount;
     bool Takeoff;
     bool Hover;
     bool Flight;
@@ -1013,6 +1048,19 @@ struct EffectsOptions {
     int MaxParticleBurstsPerSecond;
     bool DebugFx;
     void load(const char* s){
+        optional(s,"PowerParticles",PowerParticles,true);
+        optional(s,"HeatFirstHit",HeatFirstHit,150);
+        optional(s,"SliceDamage",SliceDamage,550);
+        optional(s,"BlastFirstHit",BlastFirstHit,350);
+        optional(s,"BlastMultiplier",BlastMultiplier,1.25f);
+        optional(s,"GroundStrikeDamage",GroundStrikeDamage,500);
+        optional(s,"LandingDamage",LandingDamage,450);
+        optional(s,"TornadoDamage",TornadoDamage,200);
+        optional(s,"TornadoReleaseDamage",TornadoReleaseDamage,600);
+        optional(s,"FreezeDamage",FreezeDamage,500);
+        optional(s,"HeroHealth",HeroHealth,6000);
+        optional(s,"RegenIntervalMs",RegenIntervalMs,100);
+        optional(s,"RegenAmount",RegenAmount,10);
         optional(s,"Takeoff",Takeoff,true);
         optional(s,"Hover",Hover,true);
         optional(s,"Flight",Flight,true);
@@ -1043,7 +1091,7 @@ struct EffectsOptions {
         optional(s,"PulseBlur",PulseBlur,0.85f);
         optional(s,"FlashAlpha",FlashAlpha,36);
         optional(s,"TrailDensity",TrailDensity,1.0f);
-        optional(s,"BoostTrailAlpha",BoostTrailAlpha,0.32f);
+        optional(s,"BoostTrailAlpha",BoostTrailAlpha,0.0f);
         optional(s,"TrailFadeMs",TrailFadeMs,240);
         optional(s,"AirTrailSize",AirTrailSize,1.0f);
         optional(s,"AirTrailDynamicSizeMaxSpeed",AirTrailDynamicSizeMaxSpeed,500.0f);

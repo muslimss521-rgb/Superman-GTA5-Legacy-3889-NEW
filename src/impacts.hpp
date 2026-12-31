@@ -59,6 +59,12 @@ struct BodyImpacts {
             return;
         }
         if(!car){
+            auto& profile=cfg.SuperBoost;
+            if(flight.air&&closing>=clamp(profile.FlightHitMinMps,1,3000)){
+                bool direct=powered(flight.current)&&approach>=.95f*velocity.length();
+                int damage=int(clamp(direct?profile.DirectHitDamage:profile.FlightHitDamage,0,10000));
+                if(damage)call(APPLY_DAMAGE_TO_PED,id,damage,0);
+            }
             float delta=clamp(.72f*closing/(1+closing*.004f),0,150);
             int ms=int(clamp(550+closing*12,650,2500));
             call(SET_PED_TO_RAGDOLL,id,ms,ms+250,0,0,0,0);
@@ -87,7 +93,7 @@ struct BodyImpacts {
         // Probe the next physics step plus the leading edge of the body.
         float seconds=real(GET_FRAME_TIME);
         if(seconds<=0)seconds=dt;
-        V travel=axis*((speed<8?.65f:.36f)+clamp(speed*seconds,0,60));
+        V travel=axis*((speed<8?.65f:.36f)+clamp(speed*seconds,0,120));
         float width=clamp(cfg.Flight.FlightKnockRadius,.06f,.30f);
         V offsets[]={V{},side*width,side*(-width),vertical*(-.52f)};
         int seen[4]={},count=0;

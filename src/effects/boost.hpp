@@ -49,12 +49,13 @@ void fadeFeet(){
     for(auto& foot:fx.feet)if(foot.id)call(loopAlpha,foot.id,clamp(fx.lastAlpha*(1-t),0,1));
 }
 void boost(float speed,bool super){
-    fx.fading=false;
     constexpr int soles[]={14201,52301};
     float fraction=clamp(speed/modeSpeed(super),0,1);
     float size=super?cfg.Effects.SuperBoostTrailMax/14.f:cfg.Effects.BoostTrailMax/6.f;
     float density=clamp(cfg.Effects.TrailDensity,0,2);
     if(size<=0||!density){stopFeet();return;}
+    if(!super&&cfg.Effects.BoostTrailAlpha<=0){fadeFeet();return;}
+    fx.fading=false;
     float strength=density*fx.compression*(super?clamp(speed/500.f,0,1):
         clamp(cfg.Effects.BoostTrailAlpha,0,1)*clamp((fraction-.45f)/.55f,0,1));
     fx.lastAlpha=strength;

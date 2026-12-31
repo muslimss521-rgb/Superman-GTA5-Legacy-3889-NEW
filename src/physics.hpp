@@ -112,9 +112,7 @@ struct FlightRotation {
         float target=level?0:clamp(angle*cfg.Flight.PitchScale-offset,-maxPitch,maxPitch);
         if(v4Active()){
             // Keep the tilt relative to the pose already supplied by the clip.
-            // Keep the stationary pose upright. Forward and reverse clips
-            // use the configured pitch range without a separate 35 degree cap.
-            if(is(pose,"Levitate_Idle"))target=clamp(target,-35,35);
+
             if(strstr(pose,"_Turn_"))bank=0;
             if(!level&&!hover&&strstr(pose,"Flying_")){
                 float vertical=clamp((fabs(angle)-55.f)/34.9f,0,1);
@@ -126,6 +124,13 @@ struct FlightRotation {
         if(!level&&!hover&&custom&&strstr(pose,"dive")){
             float residual=is(pose,"superboost_dive")?-64.f:is(pose,"boost_dive")?-68.f:-78.f;
             target+=(residual-target)*clamp((-angle-60.f)/29.9f,0,1);
+        }
+        // Preserve the clip and its root correction. Landing uses its own pitch.
+        if(hover||cruising(s)||powered(s)){
+            float limit=supersonic(s)?r.SuperPitch:powered(s)?r.BoostPitch:
+                        s==State::HoverIdle?r.IdlePitch:r.SlowPitch;
+            limit=clamp(limit,1,90);
+            target=clamp(target,-limit,limit);
         }
         float gain=filterGain(r.TiltResponse);
         pitch+=(target-pitch)*gain;roll+=((level?0:clamp(bank,-cap,cap))-roll)*gain;

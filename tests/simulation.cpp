@@ -32,6 +32,7 @@ int starts[3],stops[3],footStarts,footStops,soilHits,offsetCalls;
 char selectedAsset[90];
 int mistStarts,mistStops;float chaseBlur,chaseFov;
 bool packReady=false,packAccept=true;
+int powerLoops,powerEnds,groundBreaks,shockwaves;
 int packStarts[4],packStops[4],packFeet;
 bool fxWater,fxGrass,assets=true,particleOK=true;
 int surfaceStatus=2,supportObject=0;unsigned surfaceMaterial=1001;
@@ -50,6 +51,7 @@ int clipMs(Text name){
     for(auto t:timings)if(is(t.name,name))return t.ms;
     return 0;
 }
+int heroHp=200,heroCap=200;
 int model,player=1,plays,resumes;Time started;
 float cameraPitch,cameraYaw,surfaceNormal=1,phaseOffset;
 bool dead,interrupted,falling,stall;
@@ -94,6 +96,10 @@ Word* finish(){
         }
         if(is(selectedAsset,Fx::pack)){
             Text name=Text(args[0]);
+            if(is(name,"windfx")||is(name,"windfreezefx")||is(name,"laserfxv2")||is(name,"laserfxv2_t")||
+               is(name,"solar_beam_inner")||is(name,"laserfxv2_50fps")||is(name,"laser_hit_haze")){
+                response[0]=30+powerLoops++%60;break;
+            }
             int index=is(name,"sonic_boom")?0:is(name,"air_distortion")?1:is(name,"air_distortion_slower")?3:2;
             assert(argc==12&&value(args[7])>0&&(index!=2||is(name,"water_turbulance")));
             if(packAccept){++packStarts[index];response[0]=15+index;}
@@ -120,6 +126,7 @@ Word* finish(){
         ++footStarts;response[0]=args[8]==14201?13:14;break;
     case Fx::loopScale:assert(argc==2&&value(args[1])>0);break;
     case Fx::loopStop:
+        if(args[0]>=30&&args[0]<90){++powerEnds;break;}
         if(args[0]>=100){++mistStops;break;}
         if(args[0]>=15&&args[0]<=18){++packStops[args[0]-15];break;}
         if(args[0]==13||args[0]==14){++footStops;break;}
@@ -134,6 +141,8 @@ Word* finish(){
            (V{value(args[1]),value(args[2]),value(args[3])}-vision.impact.point).length()<.24f)++hitMarkers;
         break;
     case START_PARTICLE_FX_NON_LOOPED_AT_COORD:
+        if(is(selectedAsset,Fx::pack)&&is(Text(args[0]),"ground_break"))++groundBreaks;
+        if(is(selectedAsset,Fx::pack)&&is(Text(args[0]),"shockwave"))++shockwaves;
         if(vision.active&&vision.index==0){
             if(is(Text(args[0]),"sp_foundry_sparks"))++heatSparks;
             if(is(Text(args[0]),"ent_sht_flame"))++heatFlames;
@@ -231,9 +240,11 @@ Word* finish(){
         ++corrections;break;
     case GET_ASPECT_RATIO:fp(1.7f);break;
     case GET_GAMEPLAY_CAM_FOV:fp(55);break;
-    case GET_ENTITY_HEALTH:response[0]=1000;break;
+    case HeroHealth::getMax:response[0]=heroCap;break;
+    case HeroHealth::setMax:heroCap=int(args[1]);break;
+    case GET_ENTITY_HEALTH:response[0]=args[0]==Word(player)?heroHp:1000;break;
     case IS_ENTITY_AN_OBJECT:response[0]=args[0]==33;break;
-    case SET_ENTITY_HEALTH:if(args[0]==33)objectLoss+=1000-int(args[1]);break;
+    case SET_ENTITY_HEALTH:if(args[0]==Word(player))heroHp=int(args[1]);if(args[0]==33)objectLoss+=1000-int(args[1]);break;
     case SET_VEHICLE_BODY_HEALTH:assert(args[0]==22&&value(args[1])<1000);if(simulateDamage)carBody=value(args[1]);++bodyHits;break;
     case SET_VEHICLE_ENGINE_HEALTH:assert(args[0]==22&&value(args[1])<1000);if(simulateDamage)carEngine=value(args[1]);++engineHits;break;
     case SHAKE_GAMEPLAY_CAM:++shakes;break;
@@ -325,10 +336,15 @@ int main(){
     assert(configure("BlackWhite-Reference.ini")&&!settings.hidden);
     assert(cfg.Speedometer.Enabled&&cfg.Effects.Hover&&cfg.Effects.CrackMs==4500);
     assert(!configure("README.md")&&!settings.hidden);
-    save(path,"BlackWhite.ini");assert(configure(path));assert(count==667&&cfg.Effects.SonicBoomFXAlpha==.5f);
+    save(path,"BlackWhite.ini");assert(configure(path));assert(count==691&&cfg.Effects.SonicBoomFXAlpha==.5f);
     assert(settings.hidden&&settings.unlimited&&settings.interval==100);
     assert(is(cfg.Reticle.Style,"shield")&&cfg.Overheat.LaserMaxMs==5000&&cfg.Overheat.LaserCooldownMs==4000);
     press(121);assert(enabled&&invincible);
+    assert(heroCap==6000&&heroHp==6000);
+    heroHp-=20;step(100);assert(heroHp==5990);
+    step(100);assert(heroHp==6000);
+    press(121);assert(heroCap==200&&heroHp==200);
+    press(121);puts("PASS hero health, regeneration and original health restoration");
     held[117]=true;step();step();assert(!shield&&!invincible);
     held[117]=false;step();press(117);assert(shield&&invincible);
     press(121);assert(!invincible);
@@ -346,7 +362,7 @@ int main(){
         assert(!bullets&&!requests&&!explosions&&!lights);
         assert((pedLoss>ped)==(mode<4)&&(objectLoss>obj)==(mode<4));
         assert(bodyHits-body==(mode<4)&&engineHits-engine==(mode<4));
-        if(mode==3)assert(pedLoss-ped==320);
+        if(mode==3)assert(pedLoss-ped==750);
     }
     puts("PASS shipped profile: direct ped, prop, body and engine damage, no shots/explosions, cryo safe");
     assert(!heatSparks&&!heatFlames&&!hitMarkers);
@@ -445,7 +461,7 @@ int main(){
     assert(vision.active);step(10);assert(!vision.active);
     step(3999);assert(!vision.active);step(1);assert(vision.active);
     held['R']=false;step();
-    puts("PASS 667 options, heat carryover, 5 s limit, 4 s cooldown");
+    puts("PASS 691 options, heat carryover, 5 s limit, 4 s cooldown");
     held[32]=true;step();assert(is(lastAnim,"charge"));held[32]=false;step(249);
     assert(!flight.air&&is(lastAnim,"launch"));step(700);
     #include "flight.inc"
@@ -454,7 +470,12 @@ int main(){
     #include "flight_v4.inc"
     applySimLimit=false;measured={};assert(simLimit==150.f);
     puts("PASS simulated 150 m/s cap: measured boost, superboost and landing reset");
-    press('F');assert(carry.id==22);press('F');step(520);assert(!carry.id);
+    current=22;press('F');assert(carry.id==22);press('F');step(520);assert(!carry.id);
+    current=12;press('F');assert(carry.id==12);press('F');step(520);
+    assert(!carry.id&&carry.projectile==12);int thrownPrior=pedLoss;
+    collided=true;step();step();collided=false;
+    assert(!carry.projectile&&pedLoss-thrownPrior==300);
+    puts("PASS targeted NPC throw and one contact per projectile");
     press('N');press('P');press('Y');assert(senses.xray&&senses.hearing&&slow);
     press('Y');assert(!slow);press('V');step(600);assert(cooldown[ThunderClap].busy());
     press(2);assert(combat.target);press('L');assert(combat.phase==CombatState::Rise);
@@ -497,13 +518,26 @@ int main(){
         for(int i=0;i<3*fps;i++){
             int t=i*1000/fps;step(i?t-previous:16);previous=t;
         }
-        assert(pedLoss-start>=740&&pedLoss-start<=755);
+        assert(pedLoss-start>=1290&&pedLoss-start<=1305);
         held['R']=false;step();press(121);
     }
     puts("PASS reload, 249/250 ms, single landing wave, fallback, 15 s eyes, 30/60/120 FPS");
     puts("PASS telescope, breath heat, wind, tornado, pound, burst, takedown, uppercut");
     puts("PASS carry, sight, hearing, time, clap, lock, piledrive, cleanup and timer rollover");
     #include "effects.inc"
+    packReady=true;hitWorld=true;current=12;
+    for(int i=0;i<4;i++){
+        vision.index=i;vision.tick(true,0,false);
+        assert(powerLoops-powerEnds==3);
+        vision.stop();assert(powerLoops==powerEnds);
+    }
+    for(int action:{int(FreezeBreath),int(SuperBreath),int(TornadoSpin)}){
+        powers.breath={};input.down[action]=true;powers.tick(true);
+        assert(powerLoops-powerEnds==1);
+        input.down[action]=false;powers.tick(true);assert(powerLoops==powerEnds);
+    }
+    packReady=false;vision.index=0;
+    puts("PASS native laser, haze, freeze, wind and tornado handles released");
     #include "impacts.inc"
     flight={};frame.hero=player;meters=0;
     drawHud();assert(!meters);

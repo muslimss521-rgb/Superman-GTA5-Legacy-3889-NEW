@@ -12,12 +12,41 @@
 
 namespace BW {
 int heroModel;
+struct HeroHealth {
+    static constexpr Word getMax=0x15D757606D170C3CULL,setMax=0x166E7CF68597D8B5ULL;
+    int original,limit;
+    Timer next;
+    void start(){
+        original=call(getMax,frame.hero);
+        if(original<=100||cfg.Effects.HeroHealth<=0)return;
+        limit=int(clamp(cfg.Effects.HeroHealth,original,50000));
+        int hp=call(GET_ENTITY_HEALTH,frame.hero);
+        call(setMax,frame.hero,limit);
+        if(hp>100)call(SET_ENTITY_HEALTH,frame.hero,int(clamp(hp+limit-original,101,limit)),0,0);
+        next.set(cfg.Effects.RegenIntervalMs);
+    }
+    void tick(){
+        if(!limit||cfg.Effects.RegenAmount<=0||!next.every(int(clamp(cfg.Effects.RegenIntervalMs,20,60000))))return;
+        int hp=call(GET_ENTITY_HEALTH,frame.hero);
+        if(hp>100&&hp<limit&&call(getMax,frame.hero)==limit)
+            call(SET_ENTITY_HEALTH,frame.hero,int(clamp(hp+clamp(cfg.Effects.RegenAmount,0,50000),101,limit)),0,0);
+    }
+    void restore(){
+        if(limit&&exists(frame.hero)&&call(GET_ENTITY_MODEL,frame.hero)==heroModel&&call(getMax,frame.hero)==limit){
+            int hp=call(GET_ENTITY_HEALTH,frame.hero);
+            call(setMax,frame.hero,original);
+            if(hp>100)call(SET_ENTITY_HEALTH,frame.hero,int(clamp(hp-(limit-original),101,original)),0,0);
+        }
+        *this={};
+    }
+} heroHealth;
 bool enabled,wasInvincible,wasRagdoll;
 char path[610];
 void disable(){
     if(!enabled)return;
-    Fx::reset();impacts={};
-    vision.stop();vision.clearFires();powers.change(0);carry.drop();combat.cancel();flight.stop();senses.reset();
+    heroHealth.restore();
+    vision.stop();vision.clearFires();powers.change(0);
+    Fx::reset();impacts={};carry.drop();carry={};combat.cancel();flight.stop();senses.reset();
     animations.clearUpper();
     for(auto& s:effects)if(s.id)s.release(true);
     for(int i=0;i<4;i++)audio(i);
@@ -31,6 +60,7 @@ void disable(){
 }
 void enable(){
     heroModel=call(GET_ENTITY_MODEL,frame.hero);
+    heroHealth.start();
     wasInvincible=call(GET_PLAYER_INVINCIBLE,frame.player);
     wasRagdoll=call(CAN_PED_RAGDOLL,frame.hero);
     combat={};combat.enabled=true;
@@ -42,7 +72,7 @@ void enable(){
     if(cfg.General.NoRagdoll)call(SET_PED_CAN_RAGDOLL,frame.hero,0);
     for(auto& list:pool)list.loaded=false;
     logLine(call(DOES_ANIM_DICT_EXIST,v4Dict)?"Flight V4 registered":"Flight V4 missing, using legacy",v4Dict);
-    enabled=true;notify("BlackWhite BW43 ON");
+    enabled=true;notify("BlackWhite BW44 ON");
 }
 void updateMod(bool startup){
     int hero=call(PLAYER_PED_ID);
@@ -98,15 +128,16 @@ void updateMod(bool startup){
     }
     if(!focus){
         flight.motion={};flight.resetRun();
-        Fx::reset();
+        vision.stop();powers.change(0);Fx::reset();
         Fx::fx.wasSuper=flight.air&&supersonic(flight.current)&&frame.actual.length()>=343.f;
-        vision.stop();powers.change(0);senses.close();senses.timeMode(false);
+        senses.close();senses.timeMode(false);
         if(flight.charging){flight.charging=false;flight.request(State::Grounded);}
         combat.cancel();
         if(flight.air)move(hero,{});
         return;
     }
 
+    heroHealth.tick();
     for(auto& s:effects)if(s.id)s.release(false);
     if(cfg.General.InfiniteStamina)call(RESTORE_PLAYER_STAMINA,frame.player,1.f);
     if(cfg.General.NoWantedLevel)call(CLEAR_PLAYER_WANTED_LEVEL,frame.player);
@@ -151,7 +182,7 @@ void script(){
         logLine("Missing or incomplete profile:",path);
         do{scriptWait(1500);}while(!configure(path));
     }
-    logLine("BlackWhite BW43 ready. Flight dictionary:",cfg.Flight.HoverDict);
+    logLine("BlackWhite BW44 ready. Flight dictionary:",cfg.Flight.HoverDict);
     logLine("Optional beam pack:",cfg.Lasers.BeamDlcName);
     bool first=true;Time last=GetTickCount();
     for(;;){

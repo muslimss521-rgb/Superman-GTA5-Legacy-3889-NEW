@@ -116,6 +116,13 @@ struct Vision {
     Mesh mesh[3];
     Fx::RedEyes eyes;
     Fx::BeamContact flare;
+    Fx::PowerLoop beams[2],haze;
+    Timer vapor;
+    int firstTarget;
+    void clearEmitter(){
+        for(auto& beam:beams)beam.stop();
+        haze.stop();flare.stop();
+    }
     Contact impact;
     bool active;
     float seconds;
@@ -126,7 +133,7 @@ struct Vision {
     }
     void clearFires(){while(used)call(REMOVE_SCRIPT_FIRE,fires[--used]);}
     void stop(){
-        flare.stop();eyes.restore();
+        clearEmitter();eyes.restore();firstTarget=0;fraction=0;
         if(active){
             for(auto& m:mesh)m.reset();
             post(cfg.laser[index].PostFx,false);audio(2);animations.clearUpper(Layer::Eyes);
@@ -189,7 +196,8 @@ struct Vision {
         if(!ped&&(!call(IS_ENTITY_AN_OBJECT,e)||call(IS_ENTITY_A_MISSION_ENTITY,e)))return;
         if(lastEntity!=e||lastProfile!=index)fraction=0;
         lastEntity=e;lastProfile=index;
-        float budget=clamp(l.PedDamagePerSecond*damageTime(l)+fraction,0,100000);
+        float gain=index==3?clamp(cfg.Effects.BlastMultiplier,0,5):1.f;
+        float budget=clamp(gain*l.PedDamagePerSecond*damageTime(l)+fraction,0,100000);
         int amount=int(budget);
         fraction=budget-amount;
         if(!amount)return;
@@ -340,7 +348,29 @@ struct Vision {
             if(index!=0&&l.ExplosionType>=0&&!is(l.Effect,"explosive")&&
                (l.Mode==1||blast.every(int(clamp(l.ExplosionIntervalMs,30,60000))+1)))
                 call(ADD_OWNED_EXPLOSION,frame.hero,p,l.ExplosionType,l.Mode==1?1.f:.6f,1,0,l.Mode==1?.3f:0.f);
+            // The first hit belongs to one continuous contact, not each render frame.
+            if(e&&person(e)&&index!=4&&e!=firstTarget){
+                auto& fx=cfg.Effects;
+                int bonus=index==0?fx.HeatFirstHit:index==1?fx.SliceDamage:
+                          index==3?fx.BlastFirstHit:0;
+                if(bonus>0)call(APPLY_DAMAGE_TO_PED,e,int(clamp(bonus,0,10000)),1);
+                if(index==1){
+                    Fx::powerFx("laser_hit_haze",p,.55f);
+                    call(SET_PED_TO_RAGDOLL,e,1000,1200,0,0,0,0);
+                    sound("laser_cut");
+                }
+            }
+            firstTarget=e;
             directDamage(e,l);
+            if(index==2&&e&&person(e)&&!living(e)&&!call(IS_PED_A_PLAYER,e)&&
+               !call(IS_ENTITY_A_MISSION_ENTITY,e)){
+                auto s=status(e);
+                if(s&&!s->ash.running){
+                    s->alpha=call(GET_ENTITY_ALPHA,e);s->ash.set(12000);
+                    Fx::powerFx("solar_exp",p,.38f);
+                    call(SET_ENTITY_ALPHA,e,0,0);
+                }
+            }
         }
         if(is(l.Effect,"freeze"))ice(l,e,p);
         else applyLaserEffect(l,e,p);
@@ -394,6 +424,7 @@ struct Vision {
                 flash.set(90);sound("pulse_cannon");shake(l.CameraShake*.5f);
             }
         }else if(!flash.busy()){
+            clearEmitter();firstTarget=0;
             for(auto& m:mesh)if(m.entity)m.reset();
             return;
         }
@@ -415,19 +446,25 @@ struct Vision {
                 V focus=impact.point+dir*l.ConvergeDistance;
                 b=a+(focus-a).normal()*length;
             }
+            if(cfg.Effects.Lasers&&index!=4){
+                Text rule=index==0?"laserfxv2":index==1?"laserfxv2_t":index==2?"solar_beam_inner":"laserfxv2_50fps";
+                beams[i].follow(rule,a,(b-a).normal(),index==3?.394f:.5f);
+            }else beams[i].stop();
             Fx::drawBeam(mesh[i],impact.hit,a,b,l,opacity,index==0);
         }
         if(!bolt&&l.CameraShake>0&&!call(IS_GAMEPLAY_CAM_SHAKING))shake(l.CameraShake);
         if(index!=0&&impact.hit)halo(impact.point,l.Spread,l.ColorR,l.ColorG,l.ColorB,opacity*120/255);
         if(index!=0&&impact.hit)call(DRAW_LIGHT_WITH_RANGE,impact.point+up*.15f,l.ColorR,l.ColorG,l.ColorB,7.f,gain*3);
         if(impact.hit){
-            if((index==0||index==2)&&cfg.Effects.Lasers){
+            bool custom=cfg.Effects.Lasers&&index!=4&&haze.follow("laser_hit_haze",impact.point,dir,.42f);
+            if(custom&&vapor.every(175))Fx::powerFx("eyes_smoke",center,.12f);
+            if(!custom&&(index==0||index==2)&&cfg.Effects.Lasers){
                 float scale=l.PtfxScale>0?clamp(l.PtfxScale,.02f,2.f):(index==0?.30f:.22f);
                 flare.update(index,impact.object,impact.point-dir*.035f,scale);
             }else flare.stop();
             if(index!=0)mesh[2].place(l.BlastModel,impact.point,dir,1,1);
             if(fire)contact(l,center-offset,center+offset);
-        }else{flare.stop();if(mesh[2].entity)mesh[2].reset();}
+        }else{firstTarget=0;haze.stop();flare.stop();if(mesh[2].entity)mesh[2].reset();}
     }
 } vision;
 }

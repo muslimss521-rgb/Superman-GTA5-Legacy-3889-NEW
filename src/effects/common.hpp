@@ -186,6 +186,8 @@ bool dust(Kind k,V p,float scale,bool priority=false){
 }
 void wind(int mode){
     if(flight.air&&cfg.Sound.Enabled&&fx.wind!=mode){
+        if(!mode)audio(4,fx.wind==2?"fasterFlight_fadeoff":"fastFlight_fadeoff",cfg.Sound.FlightVolume);
+        else audio(4,mode==2?"supersonicStart":"fastFlight_start",cfg.Sound.FlightVolume);
         Text file=mode==2?"fasterFlight_loop":"fastFlight_loop";
         if(!mode||!audio(1,file,0))audio(1,"flight_loop",0);
         fx.volume=-1;fx.volumeTick={};
@@ -205,6 +207,7 @@ void reset(){
     if(flight.air&&cfg.Sound.Enabled&&fx.volume){
         mciSendStringA("setaudio bw1 volume to 0",nullptr,0,nullptr);
     }
+    audio(4);
     fx.chase.close();
     fx.slowWave.stop();
     for(auto& foot:fx.feet)foot.stop();

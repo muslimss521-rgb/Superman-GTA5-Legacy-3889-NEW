@@ -31,7 +31,7 @@ void tick(){
     }
     fx.budget.begin();
     if(fx.preload.every(1000)){
-        if(e.Boost||e.SuperBoost||e.LowPass||e.HardLanding)loadVapor();
+        if(e.PowerParticles||e.Lasers||e.Boost||e.SuperBoost||e.LowPass||e.HardLanding)loadVapor();
         if((e.HardLanding||e.SoftLanding)&&!call(HAS_NAMED_PTFX_ASSET_LOADED,burial))call(REQUEST_NAMED_PTFX_ASSET,burial);
     }
     touchdown();drawCloud();

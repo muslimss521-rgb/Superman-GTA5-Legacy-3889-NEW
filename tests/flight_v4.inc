@@ -86,7 +86,7 @@
             else{
                 assert(!flight.holding&&commandedVelocity.z*angle<0);
                 assert(fabs(commandedVelocity.z+50*sine(angle*rad))<.1f);
-                assert(fabs(flight.rotation.pitch-clamp(.95f*angle,-78,78))<.1f);
+                assert(fabs(flight.rotation.pitch-clamp(.95f*angle,-48,48))<.1f);
             }
         }
     }
@@ -110,7 +110,7 @@
         cameraPitch=angle;
         for(int i=0;i<60;++i)step();
         assert(is(lastAnim,"Levitate_Forward")&&plays==wPlays);
-        if(angle)assert(fabs(flight.rotation.pitch-clamp(.95f*angle,-78,78))<.1f);
+        if(angle)assert(fabs(flight.rotation.pitch-clamp(.95f*angle,-48,48))<.1f);
     }
     cameraYaw=-170;check("Levitate_Turn_Right",16);
     assert(flight.rotation.yaw<0&&flight.rotation.yaw> -10);
@@ -209,6 +209,18 @@
     assert(flight.fast&&fabs(frame.speedKmh-524)<.1f&&commandedVelocity.length()>499);
     fixedCap=0;
     cappedTravel(2700);
+    {
+        float oldDt=dt;
+        for(int fps:rates){
+            dt=1.f/fps;
+            assert(flight.hyperTarget(750,.44f,true)==750);
+            for(int i=0;i<fps*10;i++)flight.hyperTarget(750,1,true);
+            assert(flight.hyperTarget(750,1,true)==3000);
+            assert(flight.hyperTarget(750,1,false)==750&&!flight.climbSeconds);
+        }
+        dt=oldDt;
+    }
+    puts("PASS vertical ramp, threshold and release at 30-144 FPS");
     {
         Time saved=flight.superStart;
         flight.superStart=now;

@@ -14,6 +14,26 @@ struct Loop {
         id=0;
     }
 };
+// Shared dictionary, one handle for each continuous source.
+bool powerFx(Text name,V p,float scale){
+    return cfg.Effects.PowerParticles&&call(HAS_NAMED_PTFX_ASSET_LOADED,pack)&&spark(pack,name,p,scale);
+}
+struct PowerLoop {
+    Loop effect;
+    Timer retry;
+    void stop(){effect.stop();retry={};}
+    bool follow(Text name,V p,V dir,float scale){
+        if(!cfg.Effects.PowerParticles||!call(HAS_NAMED_PTFX_ASSET_LOADED,pack)){stop();return false;}
+        V angles={float(asin(clamp(dir.z,-1,1)))/rad,0,float(atan2(-dir.x,dir.y))/rad};
+        if(effect.id&&!call(loopAlive,effect.id))effect.id=0;
+        if(!effect.id&&retry.every(300)){
+            call(SELECT_PARTICLE,pack);
+            effect.id=call(loopAt,name,p,angles,scale,0,0,0,0);
+        }
+        if(effect.id)call(loopOffsets,effect.id,p,angles);
+        return effect.id!=0;
+    }
+};
 struct BeamContact {
     Loop effect;
     Timer retry,burst;

@@ -5,9 +5,11 @@ bool ready(Action a,int delay){
     if(!cfg.Cooldowns.Enabled)return true;
     return cooldown[a].every(delay);
 }
-void wave(V center,float radius,float power,float lift,int kind=-1,float camera=0){
-    around(center,radius,7,[&](int e,V d,int){
+void wave(V center,float radius,float power,float lift,int kind=-1,float camera=0,int damage=0){
+    around(center,radius,7,[&](int e,V d,int type){
         float falloff=clamp(1-d.length()/clamp(radius,.1f,5000),.15f,1);
+        if(damage>0&&!type&&living(e)&&!call(IS_PED_A_PLAYER,e))
+            call(APPLY_DAMAGE_TO_PED,e,int(clamp(damage*falloff,0,10000)),0);
         shove(e,(d.normal()*power+up*lift)*falloff);
     });
     boom(center,kind);shake(camera);
@@ -105,6 +107,16 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         call(DISABLE_CONTROL_ACTION,0,145,1); // parachute detach
     }
     Time superStart;
+    float climbSeconds;
+    float hyperTarget(float normal,float zDir,bool ascending){
+        const auto& c=cfg.SuperBoost;
+        if(!ascending||!fast||zDir<clamp(c.HyperUpMinZ,0,1)||c.HyperUpMaxMps<=0){
+            climbSeconds=0;return normal;
+        }
+        climbSeconds=clamp(climbSeconds+dt,0,3600);
+        float target=clamp(c.HyperUpBaseMps,0,3000)+climbSeconds*clamp(c.HyperUpRampMps2,0,3000);
+        return clamp(target,normal,clamp(c.HyperUpMaxMps,normal,3000));
+    }
     float superTarget()const{
         float limit=clamp(cfg.SuperBoost.SpeedKmh,1,7200);
         float step=clamp(cfg.SuperBoost.StepKmh,0,7200);
@@ -114,7 +126,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
     }
     void sonic(bool active){
         if(fast==active)return;
-        fast=active;
+        fast=active;climbSeconds=0;
         if(active)superStart=now;
         if(!is(cfg.Flight.SupersonicPostFx,"RaceTurbo"))post(cfg.Flight.SupersonicPostFx,fast);
 
@@ -157,7 +169,10 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         releaseLimit();landed=true;fall=0;sonic(false);velocity={};move(frame.hero,{});
         if(hard&&(air||!landing.busy())){
             landing.set(650);
-            wave(frame.pos,l.ShockRadius,l.ShockForce,l.ShockLift);
+            float power=clamp((speed-l.ShockwaveMinSpeed)/clamp(cfg.Effects.LandingFullSpeed-l.ShockwaveMinSpeed,1,10000),0,1);
+            float strength=.5f+.5f*power;
+            wave(frame.pos,l.ShockRadius,l.ShockForce*strength,l.ShockLift*strength,-1,
+                 l.ShockCameraShake*strength,int(cfg.Effects.LandingDamage*strength));
             sound("landing_shockwave");
         }
     }
@@ -452,6 +467,9 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         bool followPitch=reverse&&fabs(camera.pitch)>.1f;
         if(slowMode&&!followPitch)desired.z=z>0&&cfg.Hover.UpMps>0?
             clamp(cfg.Hover.UpMps,1,200)/speedScale():z*f.VerticalSpeed;
+        float normal=desired.length()*speedScale();
+        float climb=hyperTarget(normal,travel.z,z>0&&shift&&!stopping);
+        if(climb>normal&&normal>0)desired=desired*(climb/normal);
         if(stopping)desired={};
         float gain=stopping?f.BrakeDrag:desired.length()<.01f?f.HoverDrag:
                    fast?clamp(cfg.SuperBoost.Acceleration*1.6f,.001f,.99f):shift?cfg.Boost.Acceleration:f.Acceleration;
@@ -476,12 +494,31 @@ void detach(int e){if(exists(e))call(DETACH_ENTITY,e,1,1);}
 struct Carry {
     int id;Timer lift,delay;
     bool throwing;
+    int projectile,projectileModel;
+    Timer tracking;
+    void thrownContact(){
+        if(!projectile)return;
+        if(!tracking.busy()||!exists(projectile)||call(GET_ENTITY_MODEL,projectile)!=projectileModel){
+            projectile=0;return;
+        }
+        if(!call(HAS_ENTITY_COLLIDED_WITH_ANYTHING,projectile))return;
+        int e=projectile;projectile=0;
+        V p=where(e);
+        if(person(e)&&living(e))call(APPLY_DAMAGE_TO_PED,e,300,0);
+        Fx::powerFx("shockwave",p,1);
+        around(p,3,3,[&](int other,V,int type){
+            if(other==e||!call(0x17FFC1B2BA35A494ULL,e,other))return;
+            if(!type&&!call(IS_PED_A_PLAYER,other))call(APPLY_DAMAGE_TO_PED,other,400,0);
+            else if(type==1)call(SET_VEHICLE_DAMAGE,other,vector(GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS,other,p),600.f,90.f,1);
+        });
+    }
     void drop(){
         if(id){detach(id);animations.clearUpper(Layer::Carry);}
         id=0;throwing=false;
     }
     void tick(){
         auto& s=cfg.Strength;auto& a=cfg.Animations;
+        thrownContact();
         if(id&&!exists(id))drop();
         if(input.tap[LiftThrow]&&!throwing){
             if(id){
@@ -489,11 +526,17 @@ struct Carry {
             }else{
                 float best=s.LiftRange;
                 int focused=trace(frame.cam,frame.cam+frame.dir*(best+6)).object;
-                around(frame.pos,best,6,[&](int e,V d,int){
+                // Keep vehicle/prop fallback. Only a directly targeted NPC can be picked up.
+                if(focused&&focused!=frame.hero&&person(focused)&&living(focused)&&
+                   !call(IS_PED_A_PLAYER,focused)&&!call(IS_PED_IN_ANY_VEHICLE,focused,0)&&
+                   !call(IS_ENTITY_A_MISSION_ENTITY,focused)&&(where(focused)-frame.pos).length()<=best)
+                    id=focused;
+                if(!id)around(frame.pos,best,6,[&](int e,V d,int){
                     float distance=focused==e?0:d.length();
                     if(distance<best){best=distance;id=e;}
                 });
                 if(id){
+                    projectile=0;
                     lift.set(clip(a.Lift).impact);animations.spec(Layer::Carry,a.Lift,850);
                     attach(id,{s.CarryOffsetX,s.CarryOffsetY,s.CarryOffsetZ});
                 }
@@ -501,7 +544,12 @@ struct Carry {
         }
         if(!id)return;
         if(throwing){
-            if(!delay.busy()){int e=id;drop();move(e,frame.dir*s.ThrowSpeed+up*3);}
+            if(!delay.busy()){
+                int e=id;drop();
+                if(person(e))call(SET_PED_TO_RAGDOLL,e,1200,1600,0,0,0,0);
+                move(e,frame.dir*s.ThrowSpeed+up*3);
+                projectile=e;projectileModel=call(GET_ENTITY_MODEL,e);tracking.set(3000);
+            }
         }else if(!lift.busy()){
             Text anim=(input.x||input.y)?(input.down[Supersonic]?a.CarryRun:a.CarryWalk):a.CarryIdle;
             if(*anim)animations.spec(Layer::Carry,anim);else animations.secondary(Layer::Carry,s.CarryDict,s.CarryAnim);

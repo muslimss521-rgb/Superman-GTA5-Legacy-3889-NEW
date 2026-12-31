@@ -112,6 +112,11 @@ void hardLanding(const Surface& s,const ContactEvent& contact){
     }
     if(fx.custom&&!s.object&&(a.type==Kind::Road||a.type==Kind::Soil)&&a.power>0)
         fx.budget.emit("ground_break",s.at,scale,true,pack);
+    if(fx.custom&&e.PowerParticles){
+        fx.budget.emit(s.water?"water_rev":"shockwave",s.at,.5f+.5f*a.power,true,pack);
+        if(!s.water&&!s.object&&a.power>.5f&&a.type!=Kind::Road&&a.type!=Kind::Soil)
+            fx.budget.emit("rock_explode",s.at,.35f*a.power,true,pack);
+    }
     crackGround(s,a.power);
 }
 void aftermath(){

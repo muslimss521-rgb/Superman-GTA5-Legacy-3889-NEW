@@ -4,10 +4,21 @@ struct Powers {
     Heat breath;
     Timer puffs,blast,action,spin;
     int mode;
+    Fx::PowerLoop wind;
+    Timer tornadoHit;
+    void scatter(){
+        auto& t=cfg.Tornado;
+        around(frame.pos,t.Radius,7,[&](int id,V d,int type){
+            if(!call(HAS_ENTITY_CLEAR_LOS_TO_ENTITY,frame.hero,id,17))return;
+            shove(id,d.normal()*(1.2f*t.Force)+up*t.Lift);
+            if(!type&&!call(IS_PED_A_PLAYER,id))
+                call(APPLY_DAMAGE_TO_PED,id,int(clamp(cfg.Effects.TornadoReleaseDamage,0,10000)),0);
+        });
+    }
     Action queued;
     void change(int next){
         if(next==mode)return;
-        if(mode){animations.clearUpper(Layer::Power);audio(3);}
+        if(mode){wind.stop();animations.clearUpper(Layer::Power);audio(3);}
         if(next){
             Text names[]={"","freeze_breath","super_breath","tornado_spin"};
             audio(3,names[next],cfg.Sound.EffectVolume);
@@ -28,6 +39,7 @@ struct Powers {
             }
             if(f.Ignite)call(START_ENTITY_FIRE,e);
         });
+        Fx::powerFx("solar_exp",frame.pos,1.f);
         boom(frame.pos,f.ExplosionType);shake(f.CameraShake);sound("solar_flare_emp");
     }
     void tick(bool free){
@@ -43,23 +55,32 @@ struct Powers {
         }
         if(queued!=Actions&&!action.busy()){
             if(queued==ThunderClap){
+                Fx::powerFx("thunderclap_dust",frame.pos,1);
+                Fx::powerFx("shockwave_sphere",frame.pos,1);
                 auto& t=cfg.ThunderClap;wave(frame.pos,t.Radius,t.Force,t.Lift,-1,.7f);sound("thunder_clap");
             }else{
                 auto& l=cfg.Landing;
-                wave(frame.pos,l.ShockRadius*1.35f,l.ShockForce*2,l.ShockLift,l.ShockExplosionType,l.ShockCameraShake);
+                wave(frame.pos,l.ShockRadius*1.35f,l.ShockForce*2,l.ShockLift,l.ShockExplosionType,l.ShockCameraShake,cfg.Effects.GroundStrikeDamage);
+                Fx::powerFx("ground_break",frame.pos-up*.9f,1);
                 sound("ground_pound");
             }
             queued=Actions;
         }
         int next=input.down[TornadoSpin]?3:input.down[FreezeBreath]?1:input.down[SuperBreath]?2:0;
         if(!breath.allow(free&&next!=0,cfg.Overheat.BreathMaxMs,cfg.Overheat.BreathCooldownMs))next=0;
+        if(mode==3&&free&&input.released[TornadoSpin])scatter();
         change(next);
         if(!mode)return;
         if(mode==3){
             auto& t=cfg.Tornado;
             animations.spec(Layer::Power,cfg.Animations.Tornado);
             if(!flight.ownsBody())call(SET_ENTITY_HEADING,frame.hero,real(GET_ENTITY_HEADING,frame.hero)+t.SpinRate*dt*60);
-            if(spin.every(60))around(frame.pos,t.Radius,7,[&](int v,V d,int){
+            wind.follow("windfx",frame.pos,up,1.3f);
+            if(!spin.every(60))return;
+            bool hit=tornadoHit.every(500);
+            around(frame.pos,t.Radius,7,[&](int v,V d,int type){
+                if(hit&&!type&&!call(IS_PED_A_PLAYER,v))
+                    call(APPLY_DAMAGE_TO_PED,v,int(clamp(cfg.Effects.TornadoDamage,0,10000)),0);
                 V tangent={-d.y,d.x,0};shove(v,tangent.normal()*t.Force+up*t.Lift-d*.8f);
             });
             return;
@@ -69,6 +90,7 @@ struct Powers {
         float range=mode==1?f.Range:g.Range;
         float angle=(mode==1?f.ConeAngle:g.ConeAngle)*rad*.5f;
         V origin=frame.eye+frame.dir*.3f;
+        wind.follow(mode==1?"windfreezefx":"windfx",origin,frame.dir,.8f);
         if(mode==1){
             auto stream=[&](int i,int n){
                 float a=i*6.283185f/clamp(n,1,128)+now*.002f;
@@ -86,8 +108,20 @@ struct Powers {
         }
         if(blast.every(65))around(origin,range,7,[&](int e,V d,int kind){
             if(d.normal().dot(frame.dir)<cosine(angle)||!call(HAS_ENTITY_CLEAR_LOS_TO_ENTITY,frame.hero,e,17))return;
-            if(mode==1)freeze(e,false,false,origin+d);
-            else shove(e,frame.dir*(kind==1?g.VehicleForce:g.PedForce)+up*4);
+            if(mode==1){
+                auto s=status(e);
+                if(!kind&&s&&!s->ice.running&&!call(IS_PED_A_PLAYER,e))
+                    call(APPLY_DAMAGE_TO_PED,e,int(clamp(cfg.Effects.FreezeDamage,0,10000)),0);
+                freeze(e,false,false,origin+d);
+            }else{
+                float force=kind==1?g.VehicleForce:g.PedForce;
+                if(!kind&&!call(IS_PED_A_PLAYER,e)){
+                    int hp=call(GET_ENTITY_HEALTH,e);
+                    if(hp<300)force*=.35f;
+                    if(hp>136)call(APPLY_DAMAGE_TO_PED,e,hp<300?1:2,0);
+                }
+                shove(e,frame.dir*force+up*4);
+            }
         });
     }
 } powers;
@@ -167,7 +201,7 @@ struct Perception {
         xray=hearing=false;
     }
     void sight(){
-        if(input.tap[XRayVision]){xray=!xray;post(cfg.XRay.PostFx,xray);}
+        if(input.tap[XRayVision]){xray=!xray;sound(xray?"xvision_start":"xvision_end");post(cfg.XRay.PostFx,xray);}
         if(input.tap[SuperHearing]){
             hearing=!hearing;call(SET_RADAR_ZOOM,hearing?cfg.SuperHearing.RadarZoom:1000);
         }

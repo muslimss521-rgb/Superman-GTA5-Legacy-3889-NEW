@@ -18,7 +18,12 @@
     targetVelocity={};impactTarget=0;impacts.tick();
     impactTarget=22;carry.id=22;impacts.tick();carry.id=0;
     assert(impulses==2);
+    int baseline=pedLoss;
     impactTarget=12;impacts.tick();
+    assert(pedLoss==baseline+200);
+    now+=1000;flight.current=State::SuperBoost;impacts.tick();
+    assert(pedLoss==baseline+600);
+    ++falls;flight.current=State::Grounded;
     assert(ragdolls==falls+1&&pedVelocity.y>0&&pedVelocity.z>0);
     now+=1000;flight.air=false;Fx::events.running=true;Fx::events.along={0,1,0};
     float fast=pedVelocity.y;impacts.tick();

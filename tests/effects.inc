@@ -15,6 +15,8 @@
     input.x=1;Fx::tick();assert(!Fx::fx.bend);input.x=0;
     frame.actual={30,30,0};Fx::tick();assert(!Fx::fx.bend&&lines==base);
     input.y=0;flight.current=State::Boost;frame.actual={0,42,0};Fx::tick();assert(Fx::fx.bend>0);
+    assert(!Fx::fx.feet[0].id&&!Fx::fx.feet[1].id);
+    cfg.Effects.BoostTrailAlpha=.32f;
     flight.current=State::Boost;Fx::tick();assert(Fx::fx.wind==1&&Fx::fx.feet[0].id==13&&Fx::fx.feet[1].id==14);
     assert(Fx::fx.feet[0].id!=Fx::fx.feet[1].id);
     Fx::reset();assets=false;triangles=0;
@@ -30,6 +32,7 @@
     int priorStops=footStops;
     packReady=true;now+=1001;triangles=0;Fx::tick();
     assert(Fx::fx.custom&&packFeet==2&&footStops==priorStops+2&&!triangles);
+    cfg.Effects.BoostTrailAlpha=0;
     flight.current=State::SuperBoost;frame.actual={0,400,0};
     triangles=0;now+=16;Fx::tick();assert(!packStarts[0]&&!packStarts[1]&&!triangles);
     now+=30;Fx::tick();assert(packStarts[1]==1&&!packStarts[0]);
@@ -53,7 +56,8 @@
     cfg.Effects.AirDistortion=true;
     flight={};altitude=1;frame.actual={};
     Fx::events.contact={Fx::Landing::Hard,Fx::solidBelow(frame.pos,3),100,up*(-100)};
-    now+=16;Fx::tick();assert(is(lastParticle,"ground_break")&&is(selectedAsset,Fx::pack));
+    int breaks=groundBreaks,waves=shockwaves;
+    now+=16;Fx::tick();assert(groundBreaks==breaks+1&&shockwaves==waves+1);
     Fx::reset();flight.air=true;packReady=false;
     puts("PASS blackwhitefx handover, dynamic trails, single sonic effect, distortion, water and fallback");
     assert(mistStarts==mistStops);

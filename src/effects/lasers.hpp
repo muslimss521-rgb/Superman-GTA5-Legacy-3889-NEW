@@ -23,7 +23,7 @@ struct RedEyes {
         constexpr int eyes[]={25260,27474};
         for(int eye:eyes)if(call(GET_PED_BONE_INDEX,owner,eye)>=0){
             V iris=vector(GET_PED_BONE_COORDS,owner,eye,0.f,.011f,0.f);
-            call(DRAW_MARKER,28,iris,V{},V{},V{.013f,.013f,.013f},195,0,0,255,0,0,2,0,0,0,0);
+            call(DRAW_MARKER,28,iris,V{},V{},V{.013f,.013f,.013f},255,7,2,255,0,0,2,0,0,0,0);
         }
     }
 };
