@@ -34,7 +34,7 @@ void tick(){
         fx.axis={};fx.side={};fx.bend=fx.speed=0;
         fx.brake={};fx.wasPowered=false;
         stopTrails();
-        if(jump){fx.sonic={};fx.pass.set(100);}
+        if(jump){clearWave();fx.pass.set(100);}
     }
     fx.budget.begin();
     if(fx.preload.every(1000)){

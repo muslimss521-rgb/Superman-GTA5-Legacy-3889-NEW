@@ -37,6 +37,10 @@ float trailOpacity[21];int screenRects;
 int expiredLoop;
 bool rejectPed=false;int pedCalls,entityCalls,whiteTrails;
 int packStarts[4],packStops[4],packFeet;
+Time waveStart[4];
+V wavePosition[4];
+float waveScale[4];
+int rejectWave=-1;
 bool fxWater,fxGrass,assets=true,particleOK=true;
 int surfaceStatus=2,supportObject=0;unsigned surfaceMaterial=1001;
 V rayStart;float waterLevel=-.5f;
@@ -100,7 +104,12 @@ Word* finish(){
             assert(!is(name,"air_trail"));
             int index=is(name,"sonic_boom")?0:is(name,"air_distortion")?1:3;
             assert(index!=3||is(name,"air_distortion_slower"));
-            if(packAccept){++packStarts[index];response[0]=15+index;}
+            if(packAccept&&rejectWave!=index){
+                ++packStarts[index];response[0]=15+index;
+                waveStart[index]=now;
+                wavePosition[index]={value(args[2]),value(args[3]),value(args[4])};
+                waveScale[index]=value(args[8]);
+            }
         }
         break;
     }
@@ -131,6 +140,8 @@ Word* finish(){
     case Fx::loopOffsets:
         assert(argc==7);++offsetCalls;
         assert(args[0]!=13&&args[0]!=14);
+        if(args[0]>=15&&args[0]<=18)
+            wavePosition[args[0]-15]={value(args[1]),value(args[2]),value(args[3])};
         break;
     case GET_PED_BONE_INDEX:response[0]=args[1];break;
     case Fx::loopColour:
@@ -149,7 +160,7 @@ Word* finish(){
         assert(args[8]==14201||args[8]==52301||args[8]==18905||args[8]==57005);
         ++footStarts;response[0]=args[8]==14201?13:args[8]==52301?14:args[8]==18905?19:20;break;
     case Fx::loopScale:
-        assert(args[0]!=16&&args[0]!=18);
+        if(args[0]>=15&&args[0]<=18)waveScale[args[0]-15]=value(args[1]);
         if(args[0]==15)ringScale=value(args[1]);
         assert(argc==2&&value(args[1])>0);break;
     case Fx::loopStop:
@@ -160,7 +171,7 @@ Word* finish(){
         assert(args[0]>=10&&args[0]<=12);++stops[args[0]-10];break;
     case Fx::loopAlive:
         if(expiredLoop&&int(args[0])==expiredLoop){
-            if(expiredLoop==15)++packStops[0];else ++footStops;
+            if(expiredLoop>=15&&expiredLoop<=18)++packStops[expiredLoop-15];else ++footStops;
             expiredLoop=0;
         }else response[0]=1;
         break;

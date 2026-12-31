@@ -36,27 +36,30 @@
     flight.current=State::SuperBoost;frame.actual={0,400,0};
     frame.eye=frame.pos+V{0,.68f,.12f};
     triangles=screenRects=0;now+=16;Fx::tick();
-    assert(packStarts[0]==1&&!packStarts[1]&&!triangles);
+    auto together=[](){
+        assert(Fx::fx.ring.id==15&&Fx::fx.echo.id==16&&Fx::fx.slowWave.id==18);
+        for(int i:{1,3}){
+            assert(waveStart[i]==waveStart[0]);
+            assert((wavePosition[i]-wavePosition[0]).length()<.001f);
+        }
+    };
+    together();
+    assert(waveStart[0]==now&&waveScale[1]==1&&waveScale[3]==1&&!triangles);
     assert((Fx::fx.sonic.origin-frame.eye).length()<.001f);
     assert(trailOpacity[13]==1.f&&trailOpacity[14]==1.f&&!Fx::fx.trails[2].id&&!Fx::fx.trails[3].id);
-    now+=30;Fx::tick();assert(packStarts[1]==1&&packStarts[0]==1);
-    now+=60;Fx::tick();assert(packStarts[0]==1&&!packStarts[3]);
-    now+=30;Fx::tick();assert(!screenRects);
-    now+=29;Fx::tick();assert(!packStarts[3]);
-    now+=1;Fx::tick();assert(packStarts[3]==1&&!triangles);
-    now+=129;Fx::tick();assert(Fx::fx.echo.id&&Fx::fx.slowWave.id);
+    now+=120;Fx::tick();together();assert(!screenRects);
+    now+=129;Fx::tick();together();assert(waveScale[1]>1&&waveScale[1]==waveScale[3]);
     ++now;Fx::tick();assert(!Fx::fx.echo.id&&Fx::fx.slowWave.id);
-    for(int i=0;i<4;i++){
+    for(int i=0;i<6;i++){
         frame.pos.y+=6.4f;frame.eye.y+=6.4f;frame.cam.y+=6.4f;now+=16;Fx::tick();
         if(Fx::fx.sonic.origin.y>=frame.cam.y)assert(trailOpacity[15]==1.f);
     }
     assert(Fx::fx.ring.id&&Fx::fx.sonic.origin.y<frame.cam.y&&!screenRects);
     assert((Fx::fx.sonic.origin-frame.pos).y < -3.5f);
-    now+=6;Fx::tick();assert(!Fx::fx.ring.id&&Fx::fx.slowWave.id);
-    now+=300;Fx::tick();assert(Fx::fx.slowWave.id);
-    now+=249;Fx::tick();assert(Fx::fx.slowWave.id);
+    now+=4;Fx::tick();assert(!Fx::fx.ring.id&&Fx::fx.slowWave.id);
+    now+=399;Fx::tick();assert(Fx::fx.slowWave.id);
     ++now;Fx::tick();assert(!Fx::fx.slowWave.id);
-    puts("PASS independent 350/250/750 ms wave windows with independent ring scale");
+    puts("PASS same-frame ring and refraction starts with 350/250/750 ms lifetimes");
     frame.pos={};frame.eye={};frame.cam={0,-7,1};Fx::fx.lastPos={};
     for(int i:{0,1,3})assert(packStarts[i]==1&&packStops[i]==1);
     assert(packFeet==initialFeet+2&&mistStarts==beforeMist&&pedCalls==initialPed+2&&whiteTrails==initialWhite+2&&!triangles);
@@ -86,7 +89,7 @@
     Fx::reset();packAccept=true;
     cfg.Effects.AirDistortion=false;
     now+=16;Fx::tick();now+=100;Fx::tick();
-    assert(Fx::fx.ring.id&&!Fx::fx.echo.id&&packStarts[1]==1);
+    assert(Fx::fx.ring.id&&!Fx::fx.echo.id&&!Fx::fx.slowWave.id&&packStarts[1]==1&&packStarts[3]==1);
     Fx::reset();assert(packStops[0]==packStarts[0]&&footStarts==footStops);
     cfg.Effects.AirDistortion=true;
     flight.current=State::Boost;frame.actual={0,300,0};triangles=0;
@@ -115,7 +118,9 @@
             assert(Fx::fx.ring.id&&Fx::fx.fronts==1&&!Fx::fx.fading);
             float depth=(Fx::fx.sonic.origin-frame.cam).dot(frame.dir);
             assert(ringScale>=previous&&ringScale<=2.801f);
-            if(i==0)assert(fabs(ringScale-1.45f)<.001f);
+            if(i==0){together();assert(waveStart[0]==now&&fabs(ringScale-1.45f)<.001f);}
+            if(Fx::fx.echo.id)together();
+            assert((wavePosition[3]-wavePosition[0]).length()<.001f);
             previous=ringScale;
             if(depth<0){passed=true;assert(ringScale>2.79f);}else assert(!passed&&trailOpacity[15]==1.f);
         }
@@ -143,8 +148,8 @@
     packReady=false;flight.air=true;flight.current=State::SuperBoost;
     Fx::fx.preload.set(500);now+=16;Fx::tick();
     assert(!Fx::fx.custom&&!Fx::fx.ring.id&&!Fx::fx.trails[0].id&&mistStarts==beforeMist);
-    packReady=true;now+=210;Fx::tick();
-    assert(Fx::fx.ring.id&&Fx::fx.echo.id&&Fx::fx.slowWave.id);
+    packReady=true;now+=310;Fx::tick();
+    together();assert(waveStart[0]==now);
     for(int i=0;i<7;i++){now+=100;Fx::tick();}
     assert(!Fx::fx.ring.id&&!Fx::fx.echo.id&&Fx::fx.slowWave.id);
     now+=49;Fx::tick();assert(Fx::fx.slowWave.id);
@@ -257,7 +262,7 @@
         int rings=packStarts[0],feet=footStarts,ends=packStops[0];
         frame.actual=up*343;
         triangles=peakOpacity=0;update();
-        assert(!triangles&&!Fx::fx.echo.id&&Fx::fx.wind==2&&Fx::fx.ring.id==15);
+        together();assert(waveStart[0]==now&&!triangles&&Fx::fx.wind==2);
         Time emitted=Fx::fx.sonic.start;
         for(int i=0;i<fps/6;i++){
             frame.pos=frame.pos+frame.actual*dt;update();
@@ -308,14 +313,49 @@
     Fx::superboost(true,up,400);
     assert(!Fx::fx.ring.id&&!triangles);
     now+=80;Fx::superboost(true,up,400);assert(!triangles);triangles=0;
-    Fx::reset();packReady=true;Fx::loadVapor();Fx::superboost(true,up,400);
-    assert(!triangles);
-    now+=29;Fx::superboost(true,up,400);assert(!Fx::fx.echo.id);
-    ++now;Fx::superboost(true,up,400);assert(Fx::fx.echo.id);
-    assert(Fx::fx.ring.id);Fx::superboost(false,up,100);
-    assert(Fx::fx.ring.id);
+    Fx::reset();packReady=true;Fx::loadVapor();
+    cfg.Effects.RingDelayMs=30;
+    Fx::superboost(true,up,400);
+    assert(!triangles&&!Fx::fx.ring.id&&!Fx::fx.echo.id&&!Fx::fx.slowWave.id);
+    now+=29;Fx::superboost(true,up,400);
+    assert(!Fx::fx.ring.id&&!Fx::fx.echo.id&&!Fx::fx.slowWave.id);
+    rejectWave=0;
+    ++now;Fx::superboost(true,up,400);
+    assert(!Fx::fx.ring.id&&!Fx::fx.echo.id&&!Fx::fx.slowWave.id);
+    rejectWave=-1;
+    now+=50;Fx::superboost(true,up,400);together();assert(waveStart[0]==now);
+    Fx::superboost(false,up,100);together();
     now+=410;Fx::superboost(false,up,100);
-    assert(!Fx::fx.ring.id&&packStarts[0]==packStops[0]);
+    assert(!Fx::fx.ring.id&&!Fx::fx.echo.id&&Fx::fx.slowWave.id&&packStarts[0]==packStops[0]);
+    now+=340;Fx::superboost(false,up,100);
+    assert(!Fx::fx.slowWave.id);
+    cfg.Effects.RingDelayMs=0;
+    puts("PASS shared delay, rejected ring, same-frame retry and release");
+    {
+        auto saved=frame;
+        Fx::reset();Fx::loadVapor();
+        frame.dir={0,1,0};frame.cam={.48f,-5.3f,-.2f};
+        V turn={.5f,.8660254f,0};frame.eye=turn*.65f;
+        Fx::fx.chase.id=27;Fx::fx.chase.view=80;
+        rejectWave=1;Fx::superboost(true,turn,750);
+        assert(Fx::fx.ring.id&&!Fx::fx.echo.id&&Fx::fx.slowWave.id);
+        rejectWave=-1;
+        int rings=packStarts[0],slowStarts=packStarts[3];
+        now+=50;Fx::superboost(true,turn,750);
+        assert(Fx::fx.echo.id&&packStarts[0]==rings&&packStarts[3]==slowStarts);
+        assert((wavePosition[0]-wavePosition[1]).length()<.001f);
+        now+=200;Fx::superboost(true,turn,750);
+        assert(!Fx::fx.echo.id&&Fx::fx.ring.id&&Fx::fx.slowWave.id);
+        now+=45;Fx::superboost(true,turn,750);
+        V atCamera=Fx::fx.sonic.origin-frame.cam;
+        assert(atCamera.y<0&&fabs(atCamera.x)<.001f&&fabs(atCamera.z)<.001f);
+        assert((wavePosition[0]-wavePosition[3]).length()<.001f);
+        assert(fabs(waveScale[3]-1.25f*tan(40*rad)/tan(27.5f*rad))<.001f);
+        Fx::clearWave();
+        assert(!Fx::fx.waveClock.started&&!Fx::fx.ring.id&&!Fx::fx.echo.id&&!Fx::fx.slowWave.id);
+        frame=saved;
+        puts("PASS missing layer recovers on the original timeline, turn and wide FOV stay centred");
+    }
     packReady=false;frame.cam=oldCam;frame.dir=oldDir;
     flight={};altitude=1;frame.actual={};Fx::reset();
     auto floor=Fx::below(frame.pos,3);

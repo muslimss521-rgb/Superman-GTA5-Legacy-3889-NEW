@@ -180,8 +180,11 @@ struct Runtime {
     bool custom,requestedPack;
     Loop spray;
     Timer sprayRetry,packGrace;
-    struct WaveClock {Timer retry;Time start;bool started;};
-    WaveClock ringClock,echoClock,slowClock;
+    struct WaveClock {
+        Time start;
+        bool started;
+        Timer ringRetry,fastRetry,slowRetry;
+    } waveClock;
     float trailSpeed;
     Loop trails[4],ring,echo; Timer retry[4];
     Chase chase;

@@ -1042,9 +1042,9 @@ struct EffectsOptions {
     int SuperBoostConeMs;
     int DistortionMs;
     int SlowDistortionMs;
-    int DistortionDelayMs;
     int RingDelayMs;
-    int SecondRingDelayMs;
+    float DistortionStartScale;
+    float DistortionCameraScale;
     float SonicBoomFXAlpha;
     float PulseBlur;
     int FlashAlpha;
@@ -1111,9 +1111,9 @@ struct EffectsOptions {
         optional(s,"SuperBoostConeMs",SuperBoostConeMs,350);
         optional(s,"DistortionMs",DistortionMs,250);
         optional(s,"SlowDistortionMs",SlowDistortionMs,750);
-        optional(s,"DistortionDelayMs",DistortionDelayMs,30);
         optional(s,"RingDelayMs",RingDelayMs,0);
-        optional(s,"SecondRingDelayMs",SecondRingDelayMs,150);
+        optional(s,"DistortionStartScale",DistortionStartScale,1.0f);
+        optional(s,"DistortionCameraScale",DistortionCameraScale,1.25f);
         optional(s,"SonicBoomFXAlpha",SonicBoomFXAlpha,1.0f);
         optional(s,"PulseBlur",PulseBlur,0.85f);
         optional(s,"FlashAlpha",FlashAlpha,48);
