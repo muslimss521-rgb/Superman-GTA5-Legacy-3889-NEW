@@ -23,7 +23,7 @@ void loadVapor(){
     fx.packGrace={};
 }
 void stopTrails(){
-    fx.fading=false;fx.lastAlpha=0;fx.trailSpeed=fx.sonicSpeed=0;
+    fx.fading=false;fx.lastAlpha=0;fx.trailSpeed=fx.sonicSpeed=0;fx.trailAxis={};
     for(auto& trail:fx.trails)trail.stop();
     for(auto& retry:fx.retry)retry={};
 }
@@ -70,7 +70,7 @@ void boost(float speed,bool super,V correction={}){
     // Both layers use the same local heel position. A missing layer retries
     // independently without stopping the other foot or its wider trail.
     // A native ribbon is a record of past positions. With a working
-    // renderer, project the current lower legs instead, never double up.
+    // renderer, project the current body axis from both heels just once.
     bool drawFeet=preferScreen()||(cfg.Effects.LegTrails&&screenAllowed()&&!senses.camera);
     for(int i=0;i<trailCount;i++){
         const auto& src=trailSources[i];

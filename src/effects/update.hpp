@@ -95,7 +95,10 @@ void tick(V correction={}){
         if(sonic&&measured)fx.sonicSpeed=speed;
         else if(!sonic)fx.sonicSpeed=0;
         if(measured)fx.trailSpeed=trailMps;
-        if(axis.length()>.5f)fx.trailAxis=axis;
+        // The current body orientation leads the previous physics velocity
+        // through a turn. Save it for both feet and for the release fade.
+        if(e.LegTrails)fx.trailAxis=flight.rotation.forward();
+        else if(axis.length()>.5f)fx.trailAxis=axis;
         // The distance curve fills the path without restarting either layer.
         boost(trailMps,sonic,correction);
     }
@@ -125,8 +128,8 @@ void tick(V correction={}){
         char summary[112];
         Text renderer=fx.usingScreen||(e.ScreenFlightFx&&!Screen::available())?Screen::status():"native";
         if(e.LegTrails&&fx.projectedFeet){
-            sprintf(summary,"YPT %s  Trails DX11 %d/2  Ring %d  Lens %d/2  %s",
-                fx.custom?"loaded":"missing",fx.projectedFeet,int(fx.ring.id!=0),
+            sprintf(summary,"YPT %s  Trails DX11 %d/2  Ring %s  Lens %d/2  %s",
+                fx.custom?"loaded":"missing",fx.projectedFeet,fx.projectedRing?"DX11":fx.ring.id?"1":"0",
                 int(fx.echo.id!=0)+int(fx.slowWave.id!=0),renderer);
         }else sprintf(summary,"YPT %s  Trails %d/%d  Feet %d/%d  Ring %d  Lens %d/2  %s",
             fx.custom?"loaded":"missing",trailsLive,wanted,feet[0],feet[1],int(fx.ring.id!=0),

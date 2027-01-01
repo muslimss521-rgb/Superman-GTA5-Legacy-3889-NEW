@@ -62,7 +62,10 @@ void wave(Time delay,Time ringMs,Time fastMs,Time slowMs){
     float base=clamp(e.SonicBoomFXSize,.05f,4);
     float start=clamp(e.RingStartScale,.1f,4);
     float end=clamp(e.RingCameraScale,start,6);
-    layer(fx.ring,clock.ringRetry,"bw_ring",ringMs,clamp(base*(start+(end-start)*blend),.05f,8));
+    // Only the cloud switches to the embedded pass. Keep the two lenses
+    // alive on their original clock even when DX11 becomes available late.
+    bool cloud=e.CloudRing&&screenAllowed()&&!senses.camera;
+    layer(fx.ring,clock.ringRetry,"bw_ring",cloud?0:ringMs,clamp(base*(start+(end-start)*blend),.05f,8));
     if(fx.ring.id)call(loopAlpha,fx.ring.id,ringOpacity(phase)*clamp(1+depth,0,1));
     if(!fastMs&&!slowMs){fx.echo.stop();fx.slowWave.stop();return;}
 

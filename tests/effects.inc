@@ -3,7 +3,7 @@
     auto shippedEffects=cfg.Effects;
     assert(!cfg.Effects.BoostBodyCloud&&cfg.Effects.LegTrails);
     // Keep regression coverage for explicitly enabled legacy layers.
-    cfg.Effects.BoostBodyCloud=true;cfg.Effects.LegTrails=false;
+    cfg.Effects.BoostBodyCloud=true;cfg.Effects.LegTrails=false;cfg.Effects.CloudRing=false;
     V oldCam=frame.cam,oldDir=frame.dir;
     frame.cam={0,-7,1};frame.dir={0,1,0};frame.actual={};frame.right={1,0,0};altitude=1;
     int before=particles,shots=bullets,expl=explosions,anim=plays;
@@ -288,23 +288,44 @@
         assert(fabs(chaseFov-51)<.01f&&chaseBlur<.0001f);
         settle(200);assert(fabs(chaseFov-52.23077f)<.01f);
         gameplayRange=10;settle(300);
-        assert(fabs(chaseFov-61.3333f)<.01f&&fabs(frame.cam.y+5.3f)<.01f&&chaseBlur>0);
-        assert(fabs(cam.lift-1)<.01f&&fabs(frame.cam.x)<.001f);
+        assert(fabs(chaseFov-61.3333f)<.01f&&fabs(frame.cam.y+6.5f)<.01f&&chaseBlur>0);
+        assert(fabs(cam.lift-.58585f)<.001f&&fabs(frame.cam.x-.34689f)<.001f);
         frame.eye={0,.72f,-.5f};
         settle(300);
-        assert(fabs(cam.lift-1)<.01f&&fabs(frame.cam.x)<.001f);
+        assert(fabs(cam.lift-.58585f)<.001f&&fabs(frame.cam.x-.34689f)<.001f);
         float boostBlur=chaseBlur;
         flight.current=State::SuperBoost;settle(300);
         assert(fabs(chaseFov-61.3333f)<.01f&&fabs(chaseBlur-boostBlur)<.0001f);
         settle(450);
         assert(fabs(chaseFov-74.5f)<.01f&&chaseBlur>boostBlur&&chaseBlur<.28f);
         input.down[HeatVision]=true;gameplayRange=23;settle(750);
-        assert(cam.id&&fabs(chaseFov-80)<.01f&&fabs(frame.cam.y+8.05f)<.01f);
-        assert(fabs(cam.lift-1)<.01f&&fabs(frame.cam.x)<.001f);
+        assert(cam.id&&fabs(chaseFov-80)<.01f&&fabs(frame.cam.y+7.4f)<.01f);
+        assert(fabs(cam.lift-.94382f)<.001f&&fabs(frame.cam.x-.55884f)<.001f);
         assert(fabs(chaseBlur-.28f)<.0001f&&fabs(cam.vibration-.009f)<.00001f);
         cameraStep(0);
-        assert(fabs(chaseFov-80)<.01f&&fabs(frame.cam.y+8.05f)<.01f);
+        assert(fabs(chaseFov-80)<.01f&&fabs(frame.cam.y+7.4f)<.01f);
         input.down[HeatVision]=false;
+        // Express the offset in frame heights, relative to the reticle.
+        // Look almost straight up and down and cross the yaw seam.
+        for(float pitch:{-87.f,0.f,87.f})for(float yaw:{-179.f,179.f,67.f}){
+            for(int n=0;n<65;++n){
+                frame.aim({pitch,0,yaw});
+                cameraStep(750);
+            }
+            V offset=frame.cam-frame.pos;
+            assert(fabs(offset.dot(frame.dir)+7.4f)<.001f&&offset.dot(frame.right)>.55f);
+            for(float ratio:{1.33333f,1.77778f,2.4f}){
+                Fx::FlightView shot{ratio,.5f/float(tan(chaseFov*rad*.5f))};
+                float x=0,y=0;
+                assert(shot.point(frame.pos,x,y));
+                assert(fabs((.5f-x)*ratio-.045f)<.0002f&&fabs(y-.576f)<.001f);
+            }
+        }
+        cfg.Camera.FastFrameSide=0;cfg.Camera.FastFrameDrop=0;
+        for(int n=0;n<120;++n){frame.aim({});cameraStep(750);}
+        assert(fabs(frame.cam.x)<.001f&&fabs(cam.lift-1)<.001f);
+        cfg.Camera=cameraConfig;settle(750);
+        puts("PASS BW64 right shoulder framing at 4:3, 16:9 and ultrawide through steep pitch and yaw wrap");
         V cameraDelta=frame.cam-frame.pos;
         V correction=frame.dir*13.8f;
         frame.pos=frame.pos+correction;

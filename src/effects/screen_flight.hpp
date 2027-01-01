@@ -51,10 +51,11 @@ void screenFeet(Screen::Packet& p,const FlightView& view,V correction){
         V heel{};
         if(!heelPoint(i,correction,heel))continue;
         Screen::Strip s{};
-        V direction=legAxis(i,correction,backward);
-        if(!projectWake(view,heel,direction,s)&&!projectWake(view,heel,backward,s))continue;
+        if(!projectWake(view,heel,backward,s))continue;
         float depth=clamp((heel-frame.cam).dot(frame.dir),.25f,16);
-        s.width=clamp((.009f+.0026f*fx.trailSize)*clamp(6.f/depth,.7f,1.4f),.006f,.038f);
+        // Project a physical width at the heel. The shader expands its
+        // diffuse edge toward the camera without moving either origin.
+        s.width=clamp((.095f+.018f*fx.trailSize)*view.focus/depth,.012f,.035f);
         s.outer=outer;s.inner=inner;s.coreScale=clamp(e.FootTrailInnerScale,.1f,1);
         p.foot[i]=s;
     }
@@ -66,13 +67,25 @@ void screenWave(Screen::Packet& p,const FlightView& view){
     float t=clamp(ms/clamp(e.SuperBoostConeMs,1,1000),0,1);
     float x=.5f,y=.5f;
     if(!view.point(frame.pos,x,y))return;
-    float sweep=t*(.4f+.6f*t);
+    // Let the billows form close to the heels before the front overtakes
+    // the camera. The two refraction radii still use their own clocks.
+    float sweep=t*(.14f+.86f*t*t);
     p.x=x+(.5f-x)*sweep;p.y=y+(.5f-y)*sweep;
+    // A passing ring trails the body briefly. Do not bend the aim ray or
+    // leave the refraction centre offset at the end of the pulse.
+    V back=fx.trailAxis.length()>.5f?fx.trailAxis:fx.sonic.normal;
+    float bx=0,by=0;
+    float z=(frame.pos-frame.cam).dot(frame.dir);
+    if(z>0&&view.point(frame.pos-back*(.36f*z),bx,by)){
+        float drift=4.f*t*(1.f-t);
+        p.x+=clamp(bx-x,-.08f/view.aspect,.08f/view.aspect)*drift;
+        p.y+=clamp(by-y,-.08f,.08f)*drift;
+    }
     // The front grows from the actor to the viewport corners, including
     // ultrawide screens. The two refractions have independent lifetimes.
     float corner=.5f*float(sqrt(1+view.aspect*view.aspect));
     float size=clamp(e.SonicBoomFXSize,.05f,4);
-    float start=.056f*clamp(e.RingStartScale,.1f,4)*size;
+    float start=.038f*clamp(e.RingStartScale,.1f,4)*size;
     float end=corner*clamp(e.RingCameraScale/2.8f,.3f,2)*clamp(size,.5f,1.5f);
     p.radius=start+(end-start)*sweep;
     if(!fx.ring.id&&t<1)p.ring=ringOpacity(t)*clamp((1-t)*5,0,1);
@@ -80,7 +93,7 @@ void screenWave(Screen::Packet& p,const FlightView& view){
     auto lens=[&](int duration,int id,float strength,float& radius,float& amount){
         if(id||duration<=0||ms>=duration)return;
         float u=ms/clamp(duration,1,2000);
-        float a=start*clamp(e.DistortionStartScale,.1f,4);
+        float a=.056f*clamp(e.RingStartScale,.1f,4)*size*clamp(e.DistortionStartScale,.1f,4);
         float b=corner*clamp(e.DistortionCameraScale/1.25f,.2f,2);
         radius=a+(b-a)*u*(.42f+.58f*u);
         amount=strength*clamp((1-u)*4,0,1);
@@ -106,6 +119,7 @@ void screenFlight(bool air,V correction={}){
         screenFeet(p,view,correction);
         screenWave(p,view);
     }
+    fx.projectedRing=p.ring>0;
     fx.projectedFeet=0;
     for(const auto& foot:p.foot)if(foot.inner>0||foot.outer>0)++fx.projectedFeet;
     if(p.live()!=fx.usingScreen){

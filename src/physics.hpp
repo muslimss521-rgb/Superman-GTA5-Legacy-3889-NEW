@@ -92,6 +92,9 @@ struct FlightRotation {
         return rootYaw;
     }
     Quaternion q;
+    // Longitudinal axis of the pose sent to GTA. Roll rotates the heel
+    // positions about this axis. Root yaw compensation belongs to the clip.
+    V forward()const{return course(yaw)*cosine(pitch*rad)+up*sine(pitch*rad);}
     void start(){turning=false;rootYaw=releaseYaw=0;guide=yaw=real(GET_ENTITY_HEADING,frame.hero);pitch=roll=0;q=Quaternion::angles(yaw,0,0);}
     void update(State s,float x,float angle,float headingOffset=0){
         auto& r=cfg.FlightRotation;

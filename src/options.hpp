@@ -950,6 +950,8 @@ struct CameraOptions {
     float MaxPitch;
     float PitchResponse;
     bool FlightFraming;
+    float FastFrameSide;
+    float FastFrameDrop;
     float FastHeight;
     float MaxRange;
     float SpeedRangeGain;
@@ -980,9 +982,11 @@ struct CameraOptions {
         optional(s,"MaxPitch",MaxPitch,89.9f);
         optional(s,"PitchResponse",PitchResponse,10.0f);
         optional(s,"FlightFraming",FlightFraming,true);
+        optional(s,"FastFrameSide",FastFrameSide,0.045f);
+        optional(s,"FastFrameDrop",FastFrameDrop,0.076f);
         optional(s,"FastHeight",FastHeight,1.0f);
         optional(s,"MaxRange",MaxRange,10.0f);
-        optional(s,"SpeedRangeGain",SpeedRangeGain,1.0f);
+        optional(s,"SpeedRangeGain",SpeedRangeGain,0.4f);
         optional(s,"RotationAdapt",RotationAdapt,0.65f);
         optional(s,"PoseBlendMs",PoseBlendMs,500);
         optional(s,"HoverRange",HoverRange,3.8f);
@@ -994,8 +998,8 @@ struct CameraOptions {
         optional(s,"ReturnSeconds",ReturnSeconds,0.9f);
         optional(s,"SuperReturnSeconds",SuperReturnSeconds,0.75f);
         optional(s,"Vibration",Vibration,0.006f);
-        optional(s,"BoostRange",BoostRange,4.8f);
-        optional(s,"SuperBoostRange",SuperBoostRange,5.3f);
+        optional(s,"BoostRange",BoostRange,6.3f);
+        optional(s,"SuperBoostRange",SuperBoostRange,6.3f);
         optional(s,"BoostView",BoostView,53.0f);
         optional(s,"SuperBoostView",SuperBoostView,55.0f);
         optional(s,"BoostBlur",BoostBlur,0.28f);
@@ -1068,6 +1072,7 @@ struct EffectsOptions {
     int FlashAlpha;
     bool BoostBodyCloud;
     bool LegTrails;
+    bool CloudRing;
     float CloudAlpha;
     float VaporOpacity;
     float TrailDensity;
@@ -1146,6 +1151,7 @@ struct EffectsOptions {
         optional(s,"FlashAlpha",FlashAlpha,48);
         optional(s,"BoostBodyCloud",BoostBodyCloud,false);
         optional(s,"LegTrails",LegTrails,true);
+        optional(s,"CloudRing",CloudRing,true);
         optional(s,"CloudAlpha",CloudAlpha,0.48f);
         optional(s,"VaporOpacity",VaporOpacity,0.78f);
         optional(s,"TrailDensity",TrailDensity,1.0f);

@@ -134,8 +134,18 @@ bool prepare(Text path){
     candidate.load();
     // Upgrade the unmodified BW60/61 speed defaults in memory only. Explicit
     // values in the new profile and custom values in old profiles win.
-    bool legacy=true;
-    for(int i=0;i<count;++i)if(is(fields[i].section,"Hover")&&is(fields[i].key,"TakeoffHeight"))legacy=false;
+    bool legacy=true,legacyCamera=true;
+    for(int i=0;i<count;++i){
+        if(is(fields[i].section,"Hover")&&is(fields[i].key,"TakeoffHeight"))legacy=false;
+        if(is(fields[i].section,"Camera")&&(is(fields[i].key,"FastFrameSide")||
+                                           is(fields[i].key,"FastFrameDrop")))legacyCamera=false;
+    }
+    // Upgrade the stock BW63 distance curve together. Keep custom ranges intact.
+    auto& camera=candidate.Camera;
+    if(legacyCamera&&camera.BoostRange==4.8f&&camera.SuperBoostRange==5.3f&&camera.SpeedRangeGain==1.f){
+        camera.BoostRange=camera.SuperBoostRange=6.3f;
+        camera.SpeedRangeGain=.4f;
+    }
     if(legacy){
         auto& h=candidate.Hover;
         if(candidate.Flight.CruiseSpeed==53.333333f)candidate.Flight.CruiseSpeed=26.666667f;

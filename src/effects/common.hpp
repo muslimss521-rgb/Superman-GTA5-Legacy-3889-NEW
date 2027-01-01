@@ -205,18 +205,22 @@ struct Chase {
         vibration+=(clamp(c.Vibration*shake,0,.03f)-vibration)*fxGain;
         blur+=(clamp(c.BoostBlur,0,1)*intensity-blur)*fxGain;
         float fov=view;
-        // A prone character's head can drop below the centre of the body.
-        // Move smoothly above the body and centre the two heels in fast flight.
+        // The aim ray stays fixed. Offset the camera in its own basis so a
+        // change in pitch, FOV or display aspect never swaps shoulders.
         float weight=powered(flight.current)?1.f:0.f;
         float adapt=filterGain(2302.585f/clamp(c.PoseBlendMs,100,2000));
         fastWeight+=(weight-fastWeight)*adapt;
-        V camera=frame.pos-frame.dir*range+frame.right*(.48f*(1-fastWeight));
+        float span=2.f*range*float(tan(fov*rad*.5f));
+        float side=span*clamp(c.FastFrameSide,-.16f,.16f);
+        V camera=frame.pos-frame.dir*range+frame.right*(.48f+(side-.48f)*fastWeight);
         V eye=frame.eye-camera;
         float depth=eye.dot(frame.dir);
         float desired=0;
         if(depth>0&&(frame.eye-frame.pos).length()<1.6f)
             desired=clamp(eye.dot(frame.vertical)-.04f*depth*float(tan(fov*rad*.5f)),-.85f,.85f);
-        desired+=(clamp(c.FastHeight,0,2.5f)-desired)*fastWeight;
+        float height=clamp(c.FastHeight,0,2.5f);
+        if(c.FastFrameDrop>0)height=clamp(span*clamp(c.FastFrameDrop,0,.2f),0,height);
+        desired+=(height-desired)*fastWeight;
         lift+=(desired-lift)*filterGain(10);
         camera=camera+frame.vertical*(lift+vibration*sine(float(now%1000)*.024f*3.141593f));
         if(!clipCamera(camera))return;
@@ -256,18 +260,6 @@ bool legPoint(int bone,float localZ,V correction,V& pos){
 bool heelPoint(int i,V correction,V& heel){
     return legPoint(trailSources[i].bone,-.055f,correction,heel);
 }
-V legAxis(int i,V correction,V fallBack){
-    // Use bone centres for the axis. The heel offset is for emission only.
-    constexpr int calf[2]={63931,36864};
-    V knee{},ankle{};
-    if(!cfg.Effects.LegTrails||!legPoint(calf[i],0,correction,knee)||
-       !legPoint(trailSources[i].bone,0,correction,ankle))return fallBack;
-    V lower=ankle-knee;
-    float length=lower.length();
-    if(length<.16f||length>1.1f)return fallBack;
-    V axis=lower*(1.f/length);
-    return axis.dot(fallBack)>0?axis:fallBack;
-}
 struct Runtime {
     Timer status;
     bool custom,requestedPack;
@@ -289,7 +281,7 @@ struct Runtime {
     Time fadeStart;
     float lastAlpha,trailSize;
     V trailAxis;
-    bool usingScreen;
+    bool usingScreen,projectedRing;
     int projectedFeet;
     Timer logRetry;
     unsigned lostFeet[2],failedStarts;

@@ -31,22 +31,56 @@ float trail(float2 uv,float4 path,float4 layer,float2 metric,float seed) {
     if(t<0||t>1)return 0;
     float side=dot(q,float2(-v.y,v.x))*rsqrt(length2);
     if(abs(side)>2.4*layer.x)return 0;
-    // The projected leg fixes the centreline. Let only the fringes disperse.
-    float swell=sin(16*t-11*view.z+seed);
-    float curl=sin(28*t-17*view.z-seed);
-    float width=layer.x*(.72+1.15*t)*(1+t*(.07*curl+.045*swell));
-    float y=side/max(width,.0001);
-    if(abs(y)>1)return 0;
-    float u=frac(1.7*t-view.y+seed+.032*curl);
-    float soft=ribbonMap.SampleLevel(linearClamp,float2(u,.5+.5*y),0).a;
-    float core=ribbonMap.SampleLevel(linearClamp,float2(u,.5+.5*y/max(layer.w,.1)),0).a;
-    // Stay continuous behind the feet. Break up and vanish at the camera.
-    float evaporate=smoothstep(.43,1,t);
-    float breakup=1-evaporate*(.29+.17*curl+.12*swell);
-    float envelope=smoothstep(0,.012,t)*(1-evaporate)*breakup;
-    float body=core*layer.z*.88;
-    float fringe=soft*layer.y*.82*(1-.18*evaporate);
-    return (body+(1-body)*fringe)*envelope*(.96+.04*swell);
+    // Each plume widens from a small heel source. Mirror the inner part of
+    // the mist map so fast advection does not expose a hard tile boundary.
+    float2 flow=float2(t*2.9-view.y+seed,side/layer.x*.55+seed);
+    float2 tex=.22+.56*abs(frac(flow)*2-1);
+    float puff=mistMap.SampleLevel(linearClamp,tex,0).a;
+    float curl=sin(21*t-13*view.z+seed);
+    float sway=sin(12*t-7*view.z-seed);
+    float width=layer.x*(.39+1.84*t)*(1+t*(.16*(puff-.4)+.04*sway));
+    float y=side/max(width,.0001)-t*(.09*curl+.15*(puff-.4));
+    if(abs(y)>1.3)return 0;
+    float u=frac(1.7*t-view.y+seed+.028*curl);
+    float filaments=ribbonMap.SampleLevel(linearClamp,float2(u,.5+.42*y),0).a;
+    float detail=mistMap.SampleLevel(linearClamp,
+        .5+float2(.26*sin(31*t-23*view.z+seed),.38*y+.055*curl),0).a;
+    // The thin ribbon contributes texture, never an opaque line. Keep
+    // the centre connected even where consecutive puffs are thin.
+    float spread=y/max(.10,layer.w);
+    float core=layer.z*(.44*exp2(-1.30*spread*spread)+.12*filaments);
+    float fringe=layer.y*exp2(-2.2*y*y)*(.51+.29*detail+.24*puff);
+    float tail=1-smoothstep(.57,1,t);
+    float fade=smoothstep(0,.016,t)*tail*(1-smoothstep(.8,1.3,abs(y)));
+    return (core+(1-core)*fringe)*fade*(.85+.11*puff+.09*detail+.025*sway);
+}
+// Circular rows of overlapping mist puffs. Each row wraps an integer
+// number of times, so the join across atan2's branch cut stays invisible.
+float puffs(float turn,float count,float offset,float radial) {
+    float2 uv=float2(frac(turn*count+offset),.5+radial);
+    return mistMap.SampleLevel(linearClamp,uv,0).a;
+}
+float cloudFront(float2 d) {
+    float2 q=d/max(.001,front.z);
+    float r=length(q);
+    if(r<=.47||r>=1.47)return 0;
+    float turn=atan2(q.y,q.x)*.159154943;
+    float roll=.12*sin(5*view.z)+.49*front.z;
+    float2 dir=q/r;
+    float2 side=float2(-dir.y,dir.x);
+    float a=mistMap.SampleLevel(linearClamp,.5+.23*dir+.09*roll*side,0).a;
+    float b=mistMap.SampleLevel(linearClamp,.5+.24*side+.04*dir,0).a;
+    float offset=r-.95-.14*(a-.4)-.12*(b-.4);
+    float outer=puffs(turn,16,roll,(offset-.07)*1.48);
+    float inner=puffs(turn,21,.58-roll,(offset+.09)*1.72);
+    float flecks=puffs(turn,36,roll*1.6+.31,offset*2.07);
+    float2 local=.3555*(dir*(1+offset)+side*.08*roll);
+    float rim=ringMap.SampleLevel(linearClamp,.5+local,0).a;
+    // Keep an open centre. The two soft pressure bands share a turbulent
+    // edge but shear independently as their projected radius grows.
+    float fog=exp2(-28*offset*offset)*(.14+.12*a+.09*b);
+    float mask=smoothstep(.47,.67,r)*(1-smoothstep(1.21,1.47,r));
+    return mask*min(.83,fog+.41*outer+.38*inner+.19*flecks+.085*rim);
 }
 float2 refractOffset(float2 d,float radius,float gain) {
     if(gain<=0)return 0;
@@ -59,15 +93,7 @@ float4 PSMain(Pixel p):SV_TARGET {
     float2 d=(p.uv-front.xy)*metric;
     float feet=max(trail(p.uv,leftPath,leftLayer,metric,0),trail(p.uv,rightPath,rightLayer,metric,2.35));
     float vapor=0;
-    if(front.w>0) {
-        float2 local=d*(.3555/max(front.z,.001));
-        // The two rims shear in opposite directions as the front expands.
-        float2 swirl=float2(-local.y,local.x);
-        float shift=.11*saturate(front.z)+.035*sin(5*view.z);
-        float outside=ringMap.SampleLevel(linearClamp,.5+local+shift*swirl,0).a;
-        float inside=ringMap.SampleLevel(linearClamp,.5+swirl*1.20+shift*local,0).a;
-        vapor=saturate(outside*.92+inside*.63)*front.w;
-    }
+    if(front.w>0)vapor=cloudFront(d)*front.w;
     float mist=0;
     if(cloud.w>0) {
         float2 q=(p.uv-cloud.xy)*metric/max(.001,cloud.z);
@@ -82,9 +108,8 @@ float4 PSMain(Pixel p):SV_TARGET {
         }
     }
     float opacity=1-(1-feet)*(1-vapor)*(1-mist);
-    // Give the thin condensation fringe a blue-grey edge so the white
-    // centre remains distinct even on a bright overcast sky.
-    float3 tint=lerp(float3(.48,.60,.69),float3(.97,.99,1),smoothstep(.10,.60,opacity));
+    // Neutral vapour with a grey fringe for contrast against bright skies.
+    float3 tint=lerp(float3(.58,.61,.65),float3(.94,.93,.91),smoothstep(.06,.48,opacity));
     if(lenses.y+lenses.w>0) {
         float2 delta=refractOffset(d,lenses.x,lenses.y)+refractOffset(d,lenses.z,lenses.w);
         float3 rgb=scene.SampleLevel(linearClamp,p.uv+delta/metric,0).rgb;

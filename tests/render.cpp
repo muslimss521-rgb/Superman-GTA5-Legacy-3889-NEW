@@ -57,6 +57,9 @@ int main(){
             check(SUCCEEDED(immediate->Map(cpu.Get(),0,D3D11_MAP_READ,0,&read)),"read pixels");
             int left=0,right=0,tailLeft=0,tailRight=0;
             unsigned long long diff=0;
+            int innerCloud=0,outerCloud=0,baseWidth=0,nearWidth=0;
+            bool shoulder=wake&&p.foot[1].dx<0;
+            bool ringOnly=p.ring>0&&!p.fast&&!p.slow;
             for(unsigned y=0;y<h;++y){
                 auto row=reinterpret_cast<unsigned*>(static_cast<unsigned char*>(read.pData)+read.RowPitch*y);
                 for(unsigned x=0;x<w;++x){
@@ -66,9 +69,24 @@ int main(){
                     if(std::abs(int(sample&255)-int(original[y*w+x]&255))<4)continue;
                     check(x>2&&y>2&&x<w-3&&y<h-3,"screen corner changed");
                     if(x<w/2)++left;else ++right;
+                    if(ringOnly){
+                        float dx=x+.5f-w*p.x,dy=y+.5f-h*p.y;
+                        float r2=(dx*dx+dy*dy)/(h*h*p.radius*p.radius);
+                        check(r2>.46f*.46f,"ring painted inside its open centre");
+                        if(r2<.85f*.85f)++innerCloud;
+                        if(r2>1.09f*1.09f)++outerCloud;
+                    }
                     if(wake){
                         check(y<h-4,"wake failed to evaporate at the camera");
-                        if(y>h*.87f){
+                        if(shoulder){
+                            if(y>h*.60f&&y<h*.65f)++baseWidth;
+                            if(y>h*.76f&&y<h*.81f)++nearWidth;
+                            if(y>h*.87f){
+                                float t=(y+.5f-h*p.foot[0].y)/(h*p.foot[0].dy);
+                                float split=.5f*w*(p.foot[0].x+p.foot[1].x+t*(p.foot[0].dx+p.foot[1].dx));
+                                if(x<split)++tailLeft;else ++tailRight;
+                            }
+                        }else if(y>h*.87f){
                             if(x<w/2)++tailLeft;else ++tailRight;
                         }
                     }
@@ -81,9 +99,11 @@ int main(){
             }
             immediate->Unmap(cpu.Get(),0);
             std::printf("WARP %ux%u %s: %d / %d changed pixels\n",w,h,name,left,right);
-            if(p.live())check(left>100&&right>100,"missing effect on one side");
+            if(shoulder)check(left>100&&right==0&&baseWidth>0&&nearWidth>baseWidth,"shoulder wake shape");
+            else if(p.live())check(left>100&&right>100,"missing effect on one side");
             else check(!left&&!right,"inactive shader");
             if(wake)check(tailLeft>20&&tailRight>20,"wake disappeared too early");
+            if(ringOnly)check(innerCloud>280&&outerCloud>280,"missing soft ring shoulders");
             return diff;
         };
         Packet p{};
@@ -100,6 +120,12 @@ int main(){
         nearView.foot[0]={.48f,.59f,-.062f,.41f,.021f,.41f,.75f,.5f};
         nearView.foot[1]={.52f,.59f,.068f,.41f,.021f,.41f,.75f,.5f};
         test(nearView,"both legs to camera with soft ends",false,true);
+        // Both actual BW64 wakes drift left in straight flight. Verify the
+        // width grows and the tips evaporate on the same side of the view.
+        Packet rear{};
+        rear.foot[0]={.461f,.586f,-.185f,.414f,.018f,.41f,.75f,.5f};
+        rear.foot[1]={.475f,.586f,-.121f,.414f,.018f,.41f,.75f,.5f};
+        test(rear,"right shoulder view",false,true);
         Packet mist{};mist.mistX=mist.mistY=.5f;mist.mistRadius=.13f;mist.mist=.35f;
         auto cloud=test(mist,"mist");
         mist.angle=.72f;
@@ -112,7 +138,7 @@ int main(){
         p={};p.x=p.y=.5f;p.radius=.25f;p.ring=.78f;
         test(p,"rings against bright sky");
         original=checker;
-        auto rings=test(p,"rings");
+        auto rings=test(p,"open billowing front");
         p.angle=.3f;
         check(test(p,"moving rims")!=rings,"static rings");
         p.ring=0;p.fastRadius=.26f;p.fast=.027f;
