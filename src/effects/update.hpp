@@ -71,6 +71,7 @@ void tick(V correction={}){
     if(e.Sprint)sprint();
     crossing(air&&e.LowPass,jump);
     bool passing=!fx.submerged&&moving&&!jump&&!fx.launch.pulse.live();
+    fx.hadWake=fx.wakePower>0&&e.WaterSprayScale>0;
     fx.wakePower=0;
     V flat={frame.actual.x,frame.actual.y,0};
     float horizontal=flat.length();
@@ -133,8 +134,8 @@ void tick(V correction={}){
         char summary[112];
         Text renderer=fx.usingScreen||(e.ScreenFlightFx&&!Screen::available())?Screen::status():"native";
         if(e.LegTrails&&fx.projectedFeet){
-            sprintf(summary,"YPT %s  Trails DX11 %d/2  Ring %s  Lens %d/2  %s",
-                fx.custom?"loaded":"missing",fx.projectedFeet,fx.projectedRing?"DX11":fx.ring.id?"1":"0",
+            sprintf(summary,"YPT %s  Trails DX11 %d/2  Ring %s  Hands %d/2  Lens %d/2  %s",
+                fx.custom?"loaded":"missing",fx.projectedFeet,fx.projectedRing?"DX11":fx.ring.id?"1":"0",fx.projectedHands,
                 int(fx.echo.id!=0)+int(fx.slowWave.id!=0),renderer);
         }else sprintf(summary,"YPT %s  Trails %d/%d  Feet %d/%d  Ring %d  Lens %d/2  %s",
             fx.custom?"loaded":"missing",trailsLive,wanted,feet[0],feet[1],int(fx.ring.id!=0),

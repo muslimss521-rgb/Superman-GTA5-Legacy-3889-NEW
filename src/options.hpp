@@ -810,7 +810,7 @@ struct AnimationBlendingOptions {
     int SecondaryMs;
     float SpeedScale;
     void load(const char* s){
-        optional(s,"GroundTakeOff",GroundTakeOff,200);
+        optional(s,"GroundTakeOff",GroundTakeOff,360);
         optional(s,"TakeOffHover",TakeOffHover,300);
         optional(s,"HoverForward",HoverForward,200);
         optional(s,"HoverBackward",HoverBackward,200);
@@ -908,10 +908,12 @@ struct FlightRotationOptions {
     }
 };
 struct BoostOptions {
+    bool Toggle;
     float SpeedKmh;
     float Speed;
     float Acceleration;
     void load(const char* s){
+        optional(s,"Toggle",Toggle,true);
         optional(s,"SpeedKmh",SpeedKmh,0.f);
         optional(s,"Speed",Speed,105.0f);
         optional(s,"Acceleration",Acceleration,0.055f);
@@ -1167,7 +1169,7 @@ struct EffectsOptions {
         optional(s,"FootTrailOuterAlpha",FootTrailOuterAlpha,0.55f);
         optional(s,"FootTrailInnerAlpha",FootTrailInnerAlpha,1.0f);
         optional(s,"FootTrailInnerScale",FootTrailInnerScale,0.50f);
-        optional(s,"HandTrailAlpha",HandTrailAlpha,0.0f);
+        optional(s,"HandTrailAlpha",HandTrailAlpha,0.68f);
         optional(s,"TrailFadeMs",TrailFadeMs,180);
         optional(s,"AirTrailSize",AirTrailSize,1.0f);
         optional(s,"AirTrailDynamicSizeMaxSpeed",AirTrailDynamicSizeMaxSpeed,500.0f);
@@ -1179,7 +1181,7 @@ struct EffectsOptions {
         optional(s,"WaterSprayScale",WaterSprayScale,1.0f);
         optional(s,"WaterMinSpeed",WaterMinSpeed,12.0f);
         optional(s,"WaterFullSpeed",WaterFullSpeed,200.0f);
-        optional(s,"WaterMaxHeight",WaterMaxHeight,1.0f);
+        optional(s,"WaterMaxHeight",WaterMaxHeight,3.0f);
         optional(s,"WaterEdgeStrength",WaterEdgeStrength,0.5f);
         optional(s,"BoostTrailMax",BoostTrailMax,6.0f);
         optional(s,"SuperBoostTrailMax",SuperBoostTrailMax,14.0f);

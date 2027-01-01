@@ -71,13 +71,14 @@ void boost(float speed,bool super,V correction={}){
     // independently without stopping the other foot or its wider trail.
     // A native ribbon is a record of past positions. With a working
     // renderer, project the current body axis from both heels just once.
-    bool drawFeet=preferScreen()||(cfg.Effects.LegTrails&&screenAllowed()&&!senses.camera);
+    bool drawLimbs=preferScreen()||(cfg.Effects.LegTrails&&screenAllowed()&&!senses.camera);
     for(int i=0;i<trailCount;i++){
         const auto& src=trailSources[i];
         auto& trail=fx.trails[i];
         float alpha=limbAlpha(i);
-        if(alpha<=0||(src.foot>=0&&drawFeet)){trail.stop();fx.retry[i]={};continue;}
+        if(alpha<=0||drawLimbs){trail.stop();fx.retry[i]={};continue;}
         float scale=src.inner?clamp(fullScale*clamp(cfg.Effects.FootTrailInnerScale,.1f,1),.05f,10):fullScale;
+        if(src.foot<0)scale*=.68f;
         if(trail.id&&!call(loopAlive,trail.id)){
             if(cfg.Effects.DebugFx)logLine("Trail expired",src.label);
             trail.id=0;
@@ -101,7 +102,7 @@ void boost(float speed,bool super,V correction={}){
             if(!trail.id)trail.id=attach(loopBone);
             // Without a Present callback, try the same YPT rule in world space.
             V heel{};
-            if(!trail.id&&src.foot>=0&&!screenAllowed()&&heelPoint(i,correction,heel)){
+            if(!trail.id&&!screenAllowed()&&limbPoint(i,correction,heel)){
                 call(SELECT_PARTICLE,pack);
                 trail.id=uniqueId(call(loopAt,name,heel,V{},scale,0,0,0,0));
                 trail.world=trail.id!=0;
@@ -114,7 +115,7 @@ void boost(float speed,bool super,V correction={}){
         if(trail.id){
             if(trail.world){
                 V heel{};
-                if(!heelPoint(i,correction,heel)){trail.stop();continue;}
+                if(!limbPoint(i,correction,heel)){trail.stop();continue;}
                 call(loopOffsets,trail.id,heel,V{});
             }
             call(loopAlpha,trail.id,fx.lastAlpha*alpha);

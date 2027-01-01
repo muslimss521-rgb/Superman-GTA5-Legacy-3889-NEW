@@ -48,6 +48,10 @@ bool landingBurst(Kind k,V p,float scale){
     if(k==Kind::Grass)fx.budget.emit("ent_amb_wind_grass_dir",p,scale*.65f,true);
     return started;
 }
+void crackBurst(V point,float scale){
+    if(!fx.custom)return; // The surface mark is independent of particle streaming.
+    fx.budget.emit("bw_crack",point,scale,true,pack);
+}
 // A punch samples the lower hand at the clip's impact time. Probe from
 // above the wrist in case the animation has already moved it below the floor.
 Surface punchContact(){

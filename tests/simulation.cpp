@@ -7,7 +7,7 @@ V simPos;
 int corrections;
 bool movingSim,blocked,cameraDrop;
 int createdCameras,idleSamples;
-int landingSounds,vehicleWaves;
+int landingSounds,vehicleWaves,sonicSounds;
 int roadMade,roadLive,roadCleared;
 bool roadHandle[13];
 float roadWidth,roadSeconds;
@@ -18,7 +18,7 @@ unsigned GetCurrentProcessId(){return 100;}
 void* GetForegroundWindow(){return nullptr;}
 unsigned GetWindowThreadProcessId(void*,unsigned* n){*n=100;return 0;}
 short GetAsyncKeyState(int k){return held[k]?-32768:0;}
-unsigned mciSendStringA(Text cmd,char*,unsigned,void*){if(strstr(cmd,"landing_shockwave.wav"))++landingSounds;return 0;}
+unsigned mciSendStringA(Text cmd,char*,unsigned,void*){if(strstr(cmd,"landing_shockwave.wav"))++landingSounds;if(strstr(cmd,"sonic_boom_v2.wav"))++sonicSounds;return 0;}
 }
 namespace BW {
 Word code,args[40],response[4];
@@ -50,6 +50,8 @@ float waveScale[4];
 int rejectWave=-1;
 bool fxWater,fxGrass,assets=true,particleOK=true;
 int surfaceStatus=2,supportObject=0;unsigned surfaceMaterial=1001;
+int waterEdits,crackStarts;
+float lastWaterHeight;
 V rayStart;float waterLevel=-.5f;
 struct SimMark {
     int model,opacity;
@@ -246,6 +248,9 @@ Word* finish(){
             expiredLoop=0;
         }else response[0]=1;
         break;
+    case Fx::modifyWater:
+        assert(argc==4&&fxWater&&value(args[3])>0&&value(args[3])<3.3f);
+        ++waterEdits;lastWaterHeight=value(args[2]);break;
     case Fx::waveHeight:
     case Fx::waterHeight:
         if(fxWater){*reinterpret_cast<float*>(args[3])=waterLevel;response[0]=1;}
@@ -255,6 +260,10 @@ Word* finish(){
            (V{value(args[1]),value(args[2]),value(args[3])}-vision.impact.point).length()<.24f)++hitMarkers;
         break;
     case START_PARTICLE_FX_NON_LOOPED_AT_COORD:
+        if(is(Text(args[0]),"bw_crack")){
+            assert(is(selectedAsset,Fx::pack)&&packReady&&value(args[7])>0);
+            ++crackStarts;
+        }
         if(is(Text(args[0]),"bw_dust")){assert(is(selectedAsset,Fx::pack));++customDust;}
         if(is(selectedAsset,Fx::pack)&&is(Text(args[0]),"bw_debris")){
             ++groundBreaks;lastGround={value(args[1]),value(args[2]),value(args[3])};
@@ -539,7 +548,7 @@ int main(){
     assert(cfg.Camera.SpeedFovGain==25&&cfg.Camera.MaxFlightFov==80);
     assert(cfg.Speedometer.Enabled&&cfg.Effects.Hover&&cfg.Effects.CrackMs==4500);
     assert(!configure("README.md")&&!settings.hidden);
-    save(path,"BlackWhite.ini");assert(configure(path));assert(count==732&&cfg.Effects.SonicBoomFXAlpha==1.f);
+    save(path,"BlackWhite.ini");assert(configure(path));assert(count==733&&cfg.Effects.SonicBoomFXAlpha==1.f);
     assert(settings.hidden&&settings.unlimited&&settings.interval==100);
     assert(is(cfg.Reticle.Style,"shield")&&cfg.Overheat.LaserMaxMs==5000&&cfg.Overheat.LaserCooldownMs==4000);
     press(121);assert(enabled&&invincible);
@@ -664,15 +673,19 @@ int main(){
     assert(vision.active);step(10);assert(!vision.active);
     step(3999);assert(!vision.active);step(1);assert(vision.active);
     held['R']=false;step();
-    puts("PASS 732 options, heat carryover, 5 s limit, 4 s cooldown");
+    puts("PASS 733 options, heat carryover, 5 s limit, 4 s cooldown");
     held[32]=true;step();assert(is(lastAnim,"charge"));held[32]=false;step(249);
     assert(!flight.air&&is(lastAnim,"launch"));step(700);
+    // Retain full regression coverage for the optional hold controls.
+    assert(cfg.Boost.Toggle);cfg.Boost.Toggle=false;
     #include "flight.inc"
     #include "landing_fx.inc"
     #include "ground_break.inc"
     applySimLimit=true;
+    cfg.Boost.Toggle=false;
     #include "flight_v4.inc"
     #include "flight_control.inc"
+    #include "boost_toggle.inc"
     applySimLimit=false;measured={};assert(simLimit==150.f);
     puts("PASS simulated 150 m/s cap: measured boost, superboost and landing reset");
     current=22;press('F');assert(carry.id==22);press('F');step(520);assert(!carry.id);

@@ -24,7 +24,7 @@ struct Heat {
     }
 };
 struct Input {
-    bool down[Actions],tap[Actions],released[Actions],mouse,attack;
+    bool down[Actions],tap[Actions],released[Actions],mouse,attack,back,backTap;
     float x,y;
     bool key(int k){return k>0&&k<256&&(GetAsyncKeyState(k)&0x8000);}
     void poll(bool focused,bool enabled,bool airborne){
@@ -46,6 +46,9 @@ struct Input {
         Word axis=airborne?GET_DISABLED_CONTROL_NORMAL:GET_CONTROL_NORMAL;
         x=focused?(pad?real(axis,0,30):float(key('D')-key('A'))):0;
         y=focused?(pad?-real(axis,0,31):float(key('W')-key('S'))):0;
+        // A separate edge survives W+S cancellation. Hysteresis filters stick noise.
+        bool reverse=focused&&(key('S')||(pad&&y<(back?-.25f:-.55f)));
+        backTap=reverse&&!back;back=reverse;
         if(pad&&airborne){
             if(fabs(x)<cfg.Animation.DeadZone)x=0;
             if(fabs(y)<cfg.Animation.DeadZone)y=0;

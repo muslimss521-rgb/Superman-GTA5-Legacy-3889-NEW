@@ -33,6 +33,37 @@ void hover(){
     spark(pack,"bw_gust",p,.12f*intensity);
 }
 constexpr Word waveHeight=0xF6829842C06AE524ULL;
+constexpr Word modifyWater=0xC443FD757C3BA637ULL;
+bool openWater(V pos,float z){
+    // A bridge, pier or boat between the player and the wave blocks the wind.
+    int ticket=call(PROBE,pos+up*.035f,V{pos.x,pos.y,z},19,frame.hero,7),hit=0,id=0;
+    alignas(8) Slots point{},normal{};
+    return ticket&&call(_GET_RAYCAST_RESULT,ticket,&hit,&point,&normal,&id)==2&&
+           (!hit||point.z<z);
+}
+void waterPressure(float scale){
+    // Depress a narrow patch relative to the local unmodified water level.
+    // Sample at most two extra points when a fast step skips the camera.
+    if(scale<=.025f)return;
+    V delta=frame.pos-fx.lastPos;
+    int samples=1;
+    if(fx.hadWake&&delta.length()<55.f)samples=int(clamp(1+delta.length()/4.f,1,3));
+    for(int i=0;i<samples;++i){
+        V pos=frame.pos-delta*(float(i)/samples);
+        float still=0;
+        if(!call(waterHeight,pos,&still))continue;
+        float force=clamp(scale,0,1.5f);
+        if(i){
+            float z=still;
+            if(!call(waveHeight,pos,&z))z=still;
+            float proximity=waterProximity(pos.z-z);
+            if(proximity<=0||!openWater(pos,z))continue;
+            force=clamp(force,0,proximity);
+        }
+        // Height precedes radius (citizenfx/natives #535).
+        call(modifyWater,pos.x,pos.y,still-.18f*force,.65f+1.75f*force);
+    }
+}
 void waterWake(V p,V side,float speed,float proximity){
     float minimum=clamp(cfg.Effects.WaterMinSpeed,12,1999);
     float full=clamp(cfg.Effects.WaterFullSpeed,minimum+1,2000);
@@ -41,6 +72,7 @@ void waterWake(V p,V side,float speed,float proximity){
     fx.wakePower=power;
     // Keep one wake source on the water even as the hero moves between frames.
     float scale=clamp(cfg.Effects.WaterSprayScale,0,3)*power;
+    waterPressure(scale);
     if(fx.custom&&scale>.025f){
         V rotation={0,0,float(atan2(side.y,side.x))/rad};
         auto& spray=fx.spray;
@@ -63,12 +95,7 @@ bool waterPass(V flat,float speed){
     float proximity=fx.waterKnown?waterProximity(fx.lastGap):0;
     if(proximity<=0)return false;
     float z=frame.pos.z-fx.lastGap;
-    // Never spray through a deck or a vehicle. Use a short non-degenerate
-    // ray even when the actor's origin is exactly on the wave.
-    int ticket=call(PROBE,frame.pos+up*.035f,frame.pos-up*fx.lastGap,19,frame.hero,7),hit=0,id=0;
-    alignas(8) Slots point{},normal{};
-    if(!ticket||call(_GET_RAYCAST_RESULT,ticket,&hit,&point,&normal,&id)!=2||
-       (hit&&point.z>=z))return false;
+    if(!openWater(frame.pos,z))return false;
     V p={frame.pos.x,frame.pos.y,z+.055f};
     if(speed>=clamp(cfg.Effects.WaterMinSpeed,12,1999)){
         waterWake(p,cross(flat.normal(),up),speed,proximity);

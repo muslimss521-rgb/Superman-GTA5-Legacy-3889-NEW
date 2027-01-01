@@ -104,7 +104,10 @@ struct AnimationStateMachine {
             if(current==s&&loop&&!animations.main.same(dict,name)&&int(now-changed)<cfg.Animation.DirectionHoldMs)return false;
             bool different=!animations.main.same(dict,name);
             const bool flightClip=(s>=S::TakeOff&&s<=S::SoftDescent)||s==S::LandingPrepare||s==S::Interrupted||s==S::Recovery;
-            if(!animations.request(dict,name,loop,flightClip,current==s?cfg.AnimationBlending.DefaultMs:blendTime(current,s))){
+            // GTAXDEV timeline 0..72 at 24 fps. Only a fresh normal boost
+            // starts at frame 20. A turn exit or a recovery keeps its own phase.
+            float entry=s==S::BoostStart&&is(dict,v4Dict)&&is(name,"Flying_Accelerate")?20.f/72.f:0;
+            if(!animations.request(dict,name,loop,flightClip,current==s?cfg.AnimationBlending.DefaultMs:blendTime(current,s),entry)){
                 if(!animations.missing)return false;
                 if(loop){
                     Text base=hovering(s)?cfg.Flight.HoverAnim:supersonic(s)?cfg.Flight.SupersonicAnim:cfg.Flight.FlyAnim;

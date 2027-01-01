@@ -3,7 +3,9 @@
 namespace BW::Fx {
 constexpr Word drawPoly=0xAC26716048436851ULL;
 
-// A small, depth-tested mark in world space. Sample the floor once per
+void crackBurst(V point,float scale);
+
+// A depth-tested mark in world space. Sample the floor once per
 // joint, then reuse the vertices even when the camera or player moves.
 struct LandingCracks {
     struct Branch {
@@ -20,6 +22,7 @@ struct LandingCracks {
         Branch arms[11];
         Cut cuts[47]; // seven main paths of five cuts and four forks of three
         int branches,count,stage;
+        float particleSize,clearance;
         float noise(){
             seed=1664525u*seed+1013904223u;
             return float(seed>>8)*(2.f/16777216.f)-1.f;
@@ -30,8 +33,15 @@ struct LandingCracks {
             bool hard=mode==Landing::Hard,soft=mode==Landing::Soft;
             int steps=hard?5:soft?3:4;
             int paths=hard?7:soft?4:5;
-            float radius=hard?2.15f+1.05f*strength:soft?.84f:1.55f;
-            float width=hard?.053f+.027f*strength:soft?.020f:.037f;
+            // Extend beyond the landing pose so the cape and dust do not
+            // hide the entire fracture from a low trailing camera.
+            float radius=hard?2.75f+1.25f*strength:soft?1.32f:2.1f;
+            float width=hard?.078f+.038f*strength:soft?.033f:.055f;
+            // The rendered sand and turf can sit above the collision plane.
+            bool loose=s.match("sand_loose")||s.match("sand_compact")||s.match("sand_dry_deep")||
+                       s.match("sand_wet")||s.match("sand_track")||s.match("grass")||s.match("soil");
+            clearance=loose?.042f:.013f;
+            particleSize=hard?.83f+.35f*strength:soft?.38f:.64f;
             V x=cross({0,1,0},normal).normal(),y=cross(normal,x);
             float angle=noise()*3.141593f;
             for(int i=0;i<paths;++i){
@@ -57,7 +67,7 @@ struct LandingCracks {
             }
             float w=arm.left==1?.0015f:arm.width*(.78f+.13f*noise());
             V edge=cross(floor.normal,step.normal()).normal()*w;
-            V a=arm.tip+normal*.013f,b=floor.at+normal*.013f;
+            V a=arm.tip+normal*clearance,b=floor.at+normal*clearance;
             cuts[count++]={a-arm.edge,a+arm.edge,b-edge,b+edge,arm.width>.024f&&noise()>.05f};
             arm.tip=floor.at;arm.edge=edge;arm.width=w;
             --arm.left;
@@ -74,9 +84,19 @@ struct LandingCracks {
             if(age>=life){life=0;return;}
             // Grow all arms together over a few frames. No repeated probes
             // once the paths have been laid out.
-            if(stage<5&&age>=Time(stage*20)){
-                int active=branches;
+            if(stage<5&&age>=Time(stage*36)){
+                int active=branches,first=count;
                 for(int i=0;i<active;++i)extend(arms[i]);
+                // Emit on new, verified tips only. Rotate the selected arm
+                // as the fissure grows. Never emit again on an old segment.
+                int added=count-first;
+                if(added&&age<260){
+                    int jets=particleSize>.8f&&added>=2?2:1;
+                    for(int i=0;i<jets;++i){
+                        const auto& c=cuts[first+(stage*3+i*added/jets)%added];
+                        crackBurst((c.c+c.d)*.5f+normal*.028f,particleSize);
+                    }
+                }
                 ++stage;
             }
             float distance=(frame.cam-centre).length();
@@ -90,8 +110,8 @@ struct LandingCracks {
             };
             for(int i=0;i<count;++i){
                 const auto& c=cuts[i];
-                face(c.a,c.b,c.c,24,21,19,220);
-                face(c.b,c.d,c.c,24,21,19,220);
+                face(c.a,c.b,c.c,17,14,12,242);
+                face(c.b,c.d,c.c,17,14,12,242);
                 if(c.lip&&distance<14)
                     face(c.b,c.b+(c.b-c.a)*.36f,c.d,187,172,147,120);
             }

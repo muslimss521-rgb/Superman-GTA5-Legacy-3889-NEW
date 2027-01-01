@@ -25,7 +25,7 @@ struct ContactEvent {
     V incoming;
 };
 struct Events {
-    bool launch,running;
+    bool launch,running,repeatSonic;
     V along;
     ContactEvent contact;
     Surface punch;

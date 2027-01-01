@@ -24,7 +24,7 @@
         return n;
     };
     auto completeMark=[](){
-        for(int i=1;i<6;++i){now+=22;Fx::tick();}
+        for(int i=1;i<6;++i){now+=40;Fx::tick();}
     };
     int shock=shockwaves;
     for(Mode mode:{Mode::Soft,Mode::Normal,Mode::Hard}){
@@ -50,17 +50,34 @@
     assert(shockwaves==shock);
     puts("PASS BW65 soft, normal and hard cracks follow slopes without YDR, decal or YPT, fade and expire across timer wrap");
 
+    surfaceMaterial=1004; // beach sand
+    packReady=true;
+    for(Mode mode:{Mode::Soft,Mode::Normal,Mode::Hard}){
+        Fx::reset();int before=crackStarts;
+        contact(mode);completeMark();
+        int jets=crackStarts-before;
+        assert(live()==1);
+        for(auto& m:Fx::fx.cracks.marks)if(m.life)
+            assert(m.count>0&&fabs((m.cuts[0].a-m.centre).dot(m.normal)-.042f)<.002f);
+        // Hard impact reserves three of the four slots on the initial tick.
+        assert(jets==(mode==Mode::Hard?9:mode==Mode::Normal?4:3));
+        now+=800;Fx::tick();assert(crackStarts==before+jets);
+    }
+    int dryStarts=crackStarts;
     grade=0;surfaceMaterial=1003;missingEdge=true;
     Fx::reset();contact(Mode::Hard);completeMark();
     for(auto& m:Fx::fx.cracks.marks)if(m.life){
         assert(m.count>0&&m.count<47);
         for(int i=0;i<m.count;++i)assert((m.cuts[i].c.x+m.cuts[i].d.x)*.5f<=1.f);
     }
+    assert(crackStarts>dryStarts);dryStarts=crackStarts;
     missingEdge=false;Fx::reset();
     fxWater=true;waterLevel=-.65f;contact(Mode::Hard);assert(!live());
     fxWater=false;supportObject=22;contact(Mode::Hard);assert(!live());
     supportObject=0;surfaceMaterial=1005;contact(Mode::Normal);assert(!live());
     surfaceMaterial=1001;cfg.Effects.LandingCrackMs=0;contact(Mode::Soft);assert(!live());
+    assert(crackStarts==dryStarts);
+    puts("PASS BW67 crack particles follow growing branches once, no jets on wet, moving or disabled surfaces");
     cfg.Effects.LandingCrackMs=20000;
     for(int i=0;i<5;++i){
         now+=50;frame.pos.x=i*4.f;contact(Mode::Hard);

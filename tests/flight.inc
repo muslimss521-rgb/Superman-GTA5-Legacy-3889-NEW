@@ -8,7 +8,7 @@
         altitude=15;held[32]=true;step();check("takeoff",250);
         assert(flight.air&&!gravity);held[32]=false;check("hover",1500);
     };
-    auto stopAir=[](){press(121);assert(gravity&&!enabled);press(121);assert(enabled);};
+    auto stopAir=[](){press(121);assert(gravity&&!enabled);press(121);assert(enabled);cfg.Boost.Toggle=false;};
     loadedDict=false;held[32]=true;step();step(250);assert(!flight.air&&gravity);
     loadedDict=true;check("takeoff");held[32]=false;check("hover",1500);
     assert(flight.current==S::HoverIdle&&flight.blend==300);
@@ -170,9 +170,9 @@
     for(int i=0;i<60&&flight.air;i++)step(100);
     assert(!flight.air&&gravity);
     loadedDict=true;step();takeoff();
-    model++;step();assert(!enabled&&gravity&&!Fx::fx.sampled&&!Fx::fx.sonic.live());press(121);
-    takeoff();dead=true;step();assert(!enabled&&gravity&&!Fx::fx.sampled&&!Fx::fx.sonic.live());dead=false;step();press(121);
-    takeoff();player=2;step();assert(!enabled&&gravity&&!Fx::fx.sampled&&!Fx::fx.sonic.live());player=1;step();press(121);
+    model++;step();assert(!enabled&&gravity&&!Fx::fx.sampled&&!Fx::fx.sonic.live());press(121);cfg.Boost.Toggle=false;
+    takeoff();dead=true;step();assert(!enabled&&gravity&&!Fx::fx.sampled&&!Fx::fx.sonic.live());dead=false;step();press(121);cfg.Boost.Toggle=false;
+    takeoff();player=2;step();assert(!enabled&&gravity&&!Fx::fx.sampled&&!Fx::fx.sonic.live());player=1;step();press(121);cfg.Boost.Toggle=false;
     puts("PASS interruption debounce, phase recovery, stalled playback, freefall, retry limit, unloaded dictionary, death, respawn, ped/model replacement");
     takeoff();
     missingClip=true;held['D']=true;step(150);step();

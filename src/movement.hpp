@@ -25,7 +25,45 @@ float smoothGain(float factor,float seconds){
 #include "physics.hpp"
 #include "high_speed.hpp"
 namespace BW {
+// Flight-only toggle. The first tap starts immediately. A possible exit
+// waits for both release and the double-tap window, never cutting power
+// between two taps or while a sonic pulse is being requested.
+struct BoostControl {
+    Timer nextShift,nextBack,hold;
+    bool active,exitPending,enterSuper,braking,consumeBack;
+    void update(State state,bool rising){
+        if(!input.back)consumeBack=false;
+        if(braking)return;
+        if(input.backTap&&active){
+            if(nextBack.busy()){
+                *this={};braking=consumeBack=true;return;
+            }
+            nextBack.set(cfg.Keys.TapHoldMs);
+        }
+        // Include the release sample if the threshold fell between frames.
+        if(!rising&&supersonic(state)&&hold.running&&!hold.busy()){
+            hold=nextShift={};exitPending=false;
+            Fx::events.repeatSonic=true;
+        }
+        if(exitPending&&!nextShift.busy()&&(!input.down[Supersonic]||input.tap[Supersonic])){
+            *this={};
+        }
+        if(input.tap[Supersonic]){
+            if(nextShift.busy()){
+                nextShift={};exitPending=false;enterSuper=!supersonic(state);
+            }else{
+                nextShift.set(cfg.Keys.TapHoldMs);
+                exitPending=active;
+            }
+            active=true;
+            if(enterSuper||supersonic(state))hold.set(int(clamp(cfg.SuperBoost.HoldMs,250,5000)));
+        }
+        if(!input.down[Supersonic])hold={};
+    }
+};
 struct FlightController:FlightPhysics,AnimationStateMachine {
+    BoostControl boost;
+    bool thrust()const{return cfg.Boost.Toggle?boost.active:input.down[Supersonic]&&input.y>.15f;}
     FlightRotation rotation;
     FlightCamera camera;
     LandingController ground;
@@ -46,7 +84,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         pending=false;
         if(free&&sonicRun&&Fx::events.running)
             motion.advance(Fx::events.along*runSpeed,true);
-        else if(free&&air&&powered(current)&&input.down[Supersonic]&&input.y>.15f&&!landed)
+        else if(free&&air&&powered(current)&&thrust()&&!landed)
             motion.advance(pendingVelocity,false);
         else motion={};
         move(frame.hero,pendingVelocity);
@@ -81,7 +119,9 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         // An airborne activation must never pull the hero down to the ground.
         anchor=launchZ+height-clamp(distance-contact,0,height);
         holding=true;
-        velocity={};
+        // Blend out an ordinary walk/run, without inheriting a fall or a sonic sprint.
+        V drift={frame.actual.x,frame.actual.y,0};
+        velocity=v4Active()?drift.normal()*clamp(drift.length(),0,8):V{};
     }
     Timer grace,landing,secondShift;
     float fall;
@@ -171,13 +211,14 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         }
         resetRun();motion={};
         air=charging=advancing=holding=launchHeld=false;
-        velocity={};camera={};ground={};secondShift={};fall=0;
+        velocity={};camera={};ground={};secondShift={};boost={};fall=0;
     }
     void stop(){
         restore();
         request(S::Disabled);
     }
     void start(){
+        entered=now; // lift clock starts with the accepted task, even after a streaming delay
         resetRun();motion={};Fx::events.launch=true;
         air=true;charging=landed=false;rotation.start();
         call(SET_RUN_SPRINT_MULTIPLIER_FOR_PLAYER,frame.player,1.f);
@@ -192,8 +233,14 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         if(super)request(S::LandingSuperBoost,"superboost_to_land");
         else one(hard?S::LandingHard:S::LandingSoft,cfg.Animations.Landing);
         if(!landingState(current)||current==S::LandingPrepare)return;
+        boost={};
         if(air){
             Fx::events.contact={hard?Fx::Landing::Hard:Fx::Landing::Normal,ground.support,speed,ground.incoming};
+        }else if(hard&&!landing.busy()){
+            // A fall after a jump can also end in a knee landing. Never
+            // reuse the previous flight's support or mark an unconfirmed floor.
+            auto floor=Fx::solidBelow(frame.pos,cfg.Landing.ContactHeight+.35f);
+            if(floor.valid)Fx::events.contact={Fx::Landing::Hard,floor,speed,up*(-speed)};
         }
         releaseLimit();landed=true;fall=0;sonic(false);velocity={};move(frame.hero,{});
         if(hard&&(air||!landing.busy())){
@@ -217,6 +264,12 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
     }
     void onGround(){
         int h=frame.hero;
+        if(current==S::TakeOff){
+            // Do not advance the height curve under a ground locomotion task.
+            // AnimationManager handles rejected or interrupted tasks without a blocking wait.
+            if(animations.main.playing)start();
+            return;
+        }
         float vz=vector(GET_ENTITY_VELOCITY,h).z;
         if(frame.height>1.3f){landed=false;if(-vz>fall)fall=-vz;}
         else if(!landed&&fall>=cfg.Landing.ShockwaveMinSpeed){touch(fall);return;}
@@ -233,7 +286,11 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
             if(now-pressed>=Time(clamp(hold,0,2000))){
                 bool accepted=idle?request(S::TakeOff,cfg.Flight.HoverAnim,true):
                                    one(S::TakeOff,cfg.Animations.Takeoff);
-                if(accepted){start();return;}
+                if(accepted){
+                    charging=false;
+                    if(!idle||animations.main.active())start();
+                    return;
+                }
             }
         }
         if(charging&&input.released[Fly]){
@@ -330,8 +387,12 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
     void locomotion(bool shift,bool cruise,bool brake,float x,float y,float z){
         bool useV4=call(HAS_ANIM_DICT_LOADED,v4Dict)&&is(cfg.Flight.HoverDict,originalDict)&&
                    is(cfg.Flight.FlyDict,originalDict)&&is(cfg.Flight.SupersonicDict,originalDict);
-        // Both presses must occur during one continuous forward input.
-        if(shift&&input.tap[Supersonic]){
+        if(shift&&cfg.Boost.Toggle&&boost.enterSuper){
+            if(request(S::SuperBoostStart,"superboost_in",useV4))boost.enterSuper=false;
+            return;
+        }
+        // In hold mode both presses must occur during one continuous forward input.
+        if(shift&&!cfg.Boost.Toggle&&input.tap[Supersonic]){
             if(secondShift.busy()){
                 secondShift={};
                 request(S::SuperBoostStart,"superboost_in",useV4);
@@ -396,6 +457,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
     void tick(){
         int h=frame.hero;auto& f=cfg.Flight;
         if(input.y<=.15f||!air||landingState(current))secondShift={};
+        if(!air||!cfg.Boost.Toggle)boost={};
         if(call(IS_PED_IN_ANY_VEHICLE,h,0)){
             if(current!=S::Disabled)stop();
             return;
@@ -472,16 +534,23 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
             request(resume);
             camera.pitch=frame.rotation.x;
         }
+        if(cfg.Boost.Toggle){
+            if(boost.braking&&current==S::Brake&&complete())boost.braking=false;
+            boost.update(current,rising);
+        }
         float x=input.x,y=input.y,z=float(ascend-lower);
+        if(boost.consumeBack&&y<0)y=0;
+        if(boost.active&&!rising)y=1;
+        if(boost.braking)x=y=z=0;
         // Keep braking after the first frame changes the state to Brake.
         // Otherwise V4 can apply almost all of the boost speed in reverse.
-        bool brake=y<-.15f&&(powered(current)||cruising(current)||current==S::BoostExit||
-                              (current==S::Brake&&!complete()));
-        bool shift=!rising&&y>.15f&&input.down[Supersonic];
+        bool brake=boost.braking||(y<-.15f&&(powered(current)||cruising(current)||current==S::BoostExit||
+                              (current==S::Brake&&!complete())));
+        bool shift=!rising&&thrust();
         if(y>.15f&&!advancing)forwardStart=now;
         advancing=y>.15f;
         bool cruise=!rising&&advancing&&now-forwardStart>=Time(cfg.Hover.ForwardHoldMs);
-        bool coast=!shift&&secondShift.busy()&&y>.15f&&!z&&!brake;
+        bool coast=!cfg.Boost.Toggle&&!shift&&secondShift.busy()&&y>.15f&&!z&&!brake;
         bool slowMode=!shift&&!cruise&&!coast;
         V aim=camera.forward(z,slowMode);
         float side=camera.steering(x);

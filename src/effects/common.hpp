@@ -74,6 +74,10 @@ struct Chase {
     int id;
     float range,view,lift,blur,vibration,speed,missing,clearance;
     float fastWeight;
+    V groundOffset;
+    float groundFov;
+    Time blendStart;
+    bool blending;
     V orientation,raw;
     Timer reverse;
     bool lockYaw,lockPitch;
@@ -147,7 +151,7 @@ struct Chase {
         // W and S can overlap for a frame (the movement axis reads zero).
         bool back=input.y<-.15f||input.key('S')||flight.current==State::Brake;
         if(back||flight.current==State::BoostExit||
-           (input.y<=.15f&&(powered(flight.current)||cruising(flight.current))))reverse.set(260);
+           (!flight.boost.active&&input.y<=.15f&&(powered(flight.current)||cruising(flight.current))))reverse.set(260);
         bool closeView=(frame.cam-frame.pos).length()<1;
         if(!c.FlightFraming||!flight.air||flight.landed||senses.camera||
            input.down[Telescope]||cfg.Reticle.FollowMouse||(closeView&&(!id||!reverse.busy()))){
@@ -187,7 +191,7 @@ struct Chase {
         if(!id){
             range=clamp((frame.cam-frame.pos).length(),2,12);
             view=clamp(real(GET_GAMEPLAY_CAM_FOV),40,maxView);
-        }else if((input.y<=.15f&&powered(flight.current))||flight.current==State::BoostExit||
+        }else if((!flight.boost.active&&input.y<=.15f&&powered(flight.current))||flight.current==State::BoostExit||
                  flight.current==State::Brake||flight.current==State::AirStop){
             // Releasing Shift mid-ramp must not widen the lens while braking.
             if(angle>view)angle=view;
@@ -223,6 +227,22 @@ struct Chase {
         desired+=(height-desired)*fastWeight;
         lift+=(desired-lift)*filterGain(10);
         camera=camera+frame.vertical*(lift+vibration*sine(float(now%1000)*.024f*3.141593f));
+        // Begin exactly at the outgoing gameplay camera. Keep the offset
+        // in view space so the handover follows live input and horizontal lift.
+        if(!id&&flight.current==State::TakeOff){
+            V offset=frame.cam-frame.pos;
+            groundOffset={offset.dot(frame.right),offset.dot(frame.dir),offset.dot(frame.vertical)};
+            groundFov=clamp(real(GET_GAMEPLAY_CAM_FOV),25,100);
+            blendStart=now;blending=true;
+        }
+        if(blending){
+            float t=clamp(float(now-blendStart)/clamp(cfg.AnimationBlending.GroundTakeOff,100,750),0,1);
+            float weightIn=t*t*(3-2*t);
+            V startPos=frame.pos+frame.right*groundOffset.x+frame.dir*groundOffset.y+frame.vertical*groundOffset.z;
+            camera=startPos+(camera-startPos)*weightIn;
+            fov=groundFov+(fov-groundFov)*weightIn;
+            blending=t<1;
+        }
         if(!clipCamera(camera))return;
         bool start=!id;
         if(start)id=call(CREATE_CAM,"DEFAULT_SCRIPTED_CAMERA",1);
@@ -257,8 +277,9 @@ bool legPoint(int bone,float localZ,V correction,V& pos){
     if((pos-frame.pos).length()>2.f)pos=pos+correction;
     return (pos-frame.pos).length()<=2.f;
 }
-bool heelPoint(int i,V correction,V& heel){
-    return legPoint(trailSources[i].bone,-.055f,correction,heel);
+bool limbPoint(int i,V correction,V& point){
+    const auto& src=trailSources[i];
+    return legPoint(src.bone,src.foot>=0?-.055f:0.f,correction,point);
 }
 struct Runtime {
     Timer status;
@@ -282,11 +303,11 @@ struct Runtime {
     float lastAlpha,trailSize;
     V trailAxis;
     bool usingScreen,projectedRing;
-    int projectedFeet;
+    int projectedFeet,projectedHands;
     Timer logRetry;
     unsigned lostFeet[2],failedStarts;
     Timer preload;
-    bool submerged,waterKnown;
+    bool submerged,waterKnown,hadWake;
     float lastGap;
     Timer splash;
     float wakePower;

@@ -87,7 +87,7 @@ void superboost(bool active,V axis,float speed){
     bool passing=fx.sonic.live();
     if(passing&&active&&speed>=343.f)fx.wasSuper=true;
     if(!active&&!passing){clearWave();return;}
-    if(active&&!passing&&!fx.wasSuper&&speed>=343.f){
+    if(active&&(events.repeatSonic||(!passing&&!fx.wasSuper&&speed>=343.f))){
         clearWave();
         fx.status.set(2200);
         Time longest=ringMs;

@@ -123,6 +123,18 @@ int main(){
         check(light<full,"vapor opacity has no effect");
         p.angle=.63f;p.phase=.35f;
         check(test(p,"flowing heels")!=light,"static wake");
+        Packet wrists{};
+        wrists.hand[0]={.43f,.43f,-.21f,.31f,.017f,.68f,.35f,.5f};
+        wrists.hand[1]={.57f,.43f,.21f,.31f,.017f,.68f,.35f,.5f};
+        test(wrists,"two independent hand trails");
+        wrists.foot[0]=p.foot[0];wrists.foot[1]=p.foot[1];
+        check(test(wrists,"both hands and feet")>light,"hand trails obscured");
+        Packet water{};
+        water.wake[0]={.48f,.64f,-.19f,.24f,.043f,.72f,0,0};
+        water.wake[1]={.52f,.64f,.19f,.24f,.043f,.72f,0,0};
+        auto foamPixels=test(water,"water pressure wake");
+        water.phase=.32f;
+        check(test(water,"moving foam")!=foamPixels,"static water");
         Packet nearView{};
         nearView.foot[0]={.48f,.59f,-.062f,.41f,.021f,.41f,.75f,.5f};
         nearView.foot[1]={.52f,.59f,.068f,.41f,.021f,.41f,.75f,.5f};

@@ -3,6 +3,8 @@
 cbuffer Frame : register(b0) {
     float4 leftPath, leftLayer;
     float4 rightPath, rightLayer;
+    float4 leftHand, leftHandLayer, rightHand, rightHandLayer;
+    float4 port, portFoam, starboard, starboardFoam;
     float4 front;    // centre, radius, ring opacity
     float4 lenses;   // fast radius, amplitude, slow radius, amplitude
     float4 view;     // aspect, scroll phase, flow angle, unused
@@ -56,6 +58,22 @@ float trail(float2 uv,float4 path,float4 layer,float2 metric,float seed) {
     float fade=smoothstep(0,.016,t)*tail*(1-smoothstep(.8,1.3,abs(y)));
     return (core+(1-core)*fringe)*fade*(.85+.11*puff+.09*detail+.025*sway);
 }
+float foam(float2 uv,float4 path,float4 layer,float2 metric,float seed) {
+    if(layer.y<=0)return 0;
+    float2 v=path.zw*metric, q=(uv-path.xy)*metric;
+    float length2=max(dot(v,v),.000001);
+    float t=dot(q,v)/length2;
+    if(t<0||t>=1)return 0;
+    float side=dot(q,float2(-v.y,v.x))*rsqrt(length2);
+    float y=side/(layer.x*(.52+1.55*t));
+    if(abs(y)>1.25)return 0;
+    float2 flow=float2(t*4.2-view.y+seed,.45*y+seed);
+    float bubbles=mistMap.SampleLevel(linearClamp,.13+.74*abs(frac(flow)*2-1),0).a;
+    float curl=.16*sin(24*t+seed-6*view.z)+.23*(bubbles-.5);
+    float ridge=exp2(-9*(y-curl)*(y-curl));
+    return layer.y*(.52*ridge+.48*bubbles)*(1-smoothstep(.15,1.15,abs(y)))
+        *smoothstep(0,.045,t)*(1-smoothstep(.58,1,t));
+}
 // Circular rows of overlapping mist puffs. Each row wraps an integer
 // number of times, so the join across atan2's branch cut stays invisible.
 float puffs(float turn,float count,float offset,float radial) {
@@ -94,6 +112,8 @@ float4 PSMain(Pixel p):SV_TARGET {
     float2 metric=float2(view.x,1);
     float2 d=(p.uv-front.xy)*metric;
     float feet=max(trail(p.uv,leftPath,leftLayer,metric,0),trail(p.uv,rightPath,rightLayer,metric,2.35));
+    float hands=max(trail(p.uv,leftHand,leftHandLayer,metric,1.16),trail(p.uv,rightHand,rightHandLayer,metric,3.54));
+    float wash=max(foam(p.uv,port,portFoam,metric,.31),foam(p.uv,starboard,starboardFoam,metric,.78));
     float vapor=0;
     if(front.w>0)vapor=cloudFront(d)*front.w;
     float mist=0;
@@ -109,7 +129,7 @@ float4 PSMain(Pixel p):SV_TARGET {
             mist=cloud.w*(a*.66+b*.45)*edge;
         }
     }
-    float opacity=1-(1-feet)*(1-vapor)*(1-mist);
+    float opacity=1-(1-feet)*(1-hands)*(1-wash)*(1-vapor)*(1-mist);
     // Neutral vapour with a grey fringe for contrast against bright skies.
     float3 tint=lerp(float3(.58,.61,.65),float3(.94,.93,.91),smoothstep(.06,.48,opacity));
     if(lenses.y+lenses.w>0) {

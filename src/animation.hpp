@@ -20,7 +20,7 @@ struct AnimationManager {
         char dict[128],name[128];
         Time start;
         int length,blend;
-        float progress;
+        float progress,entryPhase;
         bool playing,loop,flightClip;
         Layer owner;
         bool same(Text d,Text a)const{return *name&&is(dict,d)&&is(name,a);}
@@ -71,6 +71,13 @@ struct AnimationManager {
         if(main.owner==Layer::Combat)stop();
         if(exists(victim))call(STOP_ANIM_TASK,victim,d,other,-5.f);
     }
+    void seekEntry(){
+        // Some builds accept the task on the following game tick. Never
+        // seek the outgoing task or keep pinning a clip that is playing.
+        if(main.entryPhase<=0)return;
+        call(SET_ENTITY_ANIM_CURRENT_TIME,frame.hero,main.dict,main.name,main.entryPhase);
+        main.progress=main.entryPhase;main.entryPhase=0;
+    }
     void launch(int blend,bool reclaim=false){
         main.start=now;main.blend=blend;main.playing=false;
         // Hold the final sample of one-shots until the next task blends over it.
@@ -80,7 +87,7 @@ struct AnimationManager {
         issue(frame.hero,main.dict,main.name,-1,flags,blend,cfg.AnimationBlending.DefaultMs);
         watch.resetWatch();
     }
-    bool request(Text d,Text a,bool loop,bool flightClip,int blend){
+    bool request(Text d,Text a,bool loop,bool flightClip,int blend,float entryPhase=0){
         if(main.same(d,a)&&main.loop==loop&&main.flightClip==flightClip){watch.load={};missing=false;return true;}
         if(!loaded(d)){
             missing=false;
@@ -95,7 +102,10 @@ struct AnimationManager {
         }
         missing=false;watch.load={};main={};save(main.dict,d);save(main.name,a);
         main.length=int(length*1000+.5f);main.loop=loop;main.flightClip=flightClip;
-        launch(blend);return true;
+        main.entryPhase=entryPhase;
+        launch(blend);
+        if(main.entryPhase>0&&main.active())seekEntry();
+        return true;
     }
     bool done()const{
         return !main.loop&&*main.name&&(main.progress>=cfg.Animation.EndPhase||
@@ -109,7 +119,9 @@ struct AnimationManager {
         bool stuck=false;
         if(main.playing){
             float phase=clamp(real(GET_ENTITY_ANIM_CURRENT_TIME,frame.hero,main.dict,main.name),0,1);
-            if(watch.restoring){
+            if(main.entryPhase>0){
+                seekEntry();phase=main.progress;watch.restoring=false;
+            }else if(watch.restoring){
                 if(r.ResumePhase&&watch.resume>0&&watch.resume<1){
                     call(SET_ENTITY_ANIM_CURRENT_TIME,frame.hero,main.dict,main.name,watch.resume);
                     phase=watch.resume;

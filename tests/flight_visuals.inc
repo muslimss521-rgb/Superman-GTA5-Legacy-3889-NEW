@@ -7,6 +7,9 @@
     packReady=packAccept=legPose=isFlightTest=true;hitWorld=false;
     frame.pos={0,0,120};frame.eye=frame.pos+V{0,.74f,-.2f};frame.aim({});
     int clouds=cloudStarts;
+    bool oldHands=simulateHand;
+    simulateHand=true;
+    assert(cfg.Effects.HandTrailAlpha==.68f);
     assert(cfg.Effects.LegTrails&&cfg.Effects.CloudRing&&!cfg.Effects.BoostBodyCloud);
     for(bool super:{false,true}){
         Fx::reset();
@@ -29,10 +32,13 @@
                 ankles[i]=frame.pos+ray*.83f+spread*(i?.125f:-.125f);
                 knees[i]=ankles[i]-V{i?.22f:-.24f,-.39f,.21f};
             }
+            leftHand=frame.pos-ray*.08f-spread*.44f;
+            rightHand=frame.pos-ray*.08f+spread*.44f;
             boneLag=bank?8.f:0;
             now+=17;Fx::tick({0,boneLag,0});
             boneLag=0;
             const auto& packet=Screen::last;
+            assert(Fx::fx.projectedHands==2);
             assert(Fx::fx.projectedFeet==2&&(Fx::fx.trailAxis+ray).length()<.00001f);
             assert(!packet.mist&&!Fx::fx.mistAlpha&&!Fx::fx.condensation.id&&cloudStarts==clouds);
             if(super){
@@ -42,6 +48,14 @@
             }else assert(!packet.ring&&!Fx::fx.waveClock.started);
             for(int i=0;i<2;++i){
                 const auto& f=packet.foot[i];
+                const auto& hand=packet.hand[i];
+                V wrist=i?rightHand:leftHand;
+                float px=0,py=0,qx=0,qy=0;
+                assert(view.point(wrist,px,py)&&view.point(wrist+ray*.5f,qx,qy));
+                assert(fabs(hand.x-px)+fabs(hand.y-py)<.00001f);
+                assert(fabs((qx-px)*hand.dy-(qy-py)*hand.dx)<.000005f);
+                assert((qx-px)*hand.dx+(qy-py)*hand.dy>0);
+                assert(!Fx::fx.trails[i+4].id&&hand.outer>0&&hand.width<f.width);
                 assert(!Fx::fx.trails[i].id&&!Fx::fx.trails[i+2].id&&f.inner>0&&f.outer>0);
                 float hx=0,hy=0,nx=0,ny=0;
                 assert(view.point(ankles[i],hx,hy)&&view.point(ankles[i]+ray*.5f,nx,ny));
@@ -63,6 +77,7 @@
         Screen::supported=false;now+=16;Fx::tick();
         assert(!Screen::last.live()&&Fx::fx.trails[0].id&&Fx::fx.trails[1].id);
         assert(!Fx::fx.condensation.id&&cloudStarts==clouds);
+        assert(Fx::fx.trails[4].id==19&&Fx::fx.trails[5].id==20);
         if(super)assert(Fx::fx.ring.id);
         Screen::supported=true;now+=16;Fx::tick();
         assert(Screen::last.foot[0].inner&&!Screen::last.mist&&cloudStarts==clouds);
@@ -79,7 +94,20 @@
         }
         cfg.Effects=options;
     }
-    Fx::reset();legPose=false;frame=saved;flight=savedFlight;
+    Fx::reset();legPose=false;simulateHand=oldHands;
+    // The projected water wake remains visible without the pack.
+    frame.pos={0,0,0};frame.cam={.45f,-7.4f,.94f};frame.aim({});
+    flight.current=State::SuperBoost;frame.actual={0,750,0};
+    Fx::fx.chase.id=27;Fx::fx.chase.view=80;
+    packReady=false;fxWater=true;waterLevel=-3.f;altitude=20;
+    now+=17;Fx::tick();
+    assert(Screen::last.wake[0].outer>0&&Screen::last.wake[1].outer>0);
+    assert(Screen::last.wake[0].dx<0&&Screen::last.wake[1].dx>0);
+    waterLevel=-3.01f;now+=17;Fx::tick();
+    assert(!Screen::last.wake[0].outer&&!Screen::last.wake[1].outer);
+    fxWater=false;altitude=1;waterLevel=-.5f;
+    puts("PASS BW67 four separate bones through banking and vertical motion, native hand fallback and two 3m foam crests");
+    Fx::reset();frame=saved;flight=savedFlight;
     packReady=oldReady;packAccept=oldAccept;hitWorld=oldHit;isFlightTest=oldFlightTest;
     puts("PASS BW64 heel anchoring, longitudinal wakes in banks, climbs and dives, single cloud ring and DX11 recovery");
 }
