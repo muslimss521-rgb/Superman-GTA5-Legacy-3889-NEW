@@ -12,10 +12,17 @@
         assert(fabs(heading-90)<.05f);
     }
     v4Ready=true;
-    held[32]=true;check("charge");held[32]=false;check("launch",200);step(900);
+    int groundPlays=plays;
+    held[32]=true;step();assert(flight.current==S::Charge&&plays==groundPlays);
+    held[32]=false;check("launch",200);step(900);
     auto liftV4=[&](){
         altitude=50;cameraYaw=cameraPitch=0;held[32]=true;step();
-        check("Levitate_Entrance",250);held[32]=false;check("Levitate_Idle",1920);
+        check("Levitate_Idle",250);
+        int startPlays=plays;
+        assert(animations.main.loop&&flight.current==S::TakeOff);
+        held[32]=false;check("Levitate_Idle",1150);
+        assert(flight.current==S::HoverIdle&&plays==startPlays);
+        step(770);
     };
     for(int fps:rates){
         Fx::reset();
@@ -261,7 +268,7 @@
     check("Kneeling_Tired",749);int kneePlays=plays;step(1);step(400);assert(plays==kneePlays);
     assert(gravity&&!flight.air&&flight.current==S::Grounded);
     int total=0;for(bool used:v4Used)if(used)++total;
-    assert(total==23);
+    assert(total==22);
     liftV4();altitude=1;held[162]=true;flight.velocity.z=-5;
     check("Kneeling_Tired");held[162]=false;step(750);step(400);
     assert(gravity&&!flight.air);
@@ -306,5 +313,5 @@
     puts("PASS sonic run: double Shift, W continuity, timeout, measured 1440 km/h, missing support, release");
     puts("PASS rapid W turns, directional sprint, Ctrl trajectory, soft and hard knee landings");
     puts("PASS W cruise, Shift release with/without W, double Shift, camera steering and uninterrupted wall contact");
-    puts("PASS 23 V4 clips, six reversals, legacy jump, dive and knee recovery");
+    puts("PASS 22 V4 clips, six reversals, legacy jump, dive and knee recovery");
 }

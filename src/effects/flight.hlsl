@@ -31,18 +31,21 @@ float trail(float2 uv,float4 path,float4 layer,float2 metric,float seed) {
     if(t<0||t>1)return 0;
     float side=dot(q,float2(-v.y,v.x))*rsqrt(length2);
     if(abs(side)>2.4*layer.x)return 0;
-    // Keep the head attached to the heel. Only the expanding wake drifts.
+    // The projected leg fixes the centreline. Let only the fringes disperse.
     float swell=sin(16*t-11*view.z+seed);
     float curl=sin(28*t-17*view.z-seed);
     float width=layer.x*(.72+1.15*t)*(1+t*(.07*curl+.045*swell));
-    float y=side/max(width,.0001)-t*(.105*swell+.045*curl);
+    float y=side/max(width,.0001);
     if(abs(y)>1)return 0;
     float u=frac(1.7*t-view.y+seed+.032*curl);
     float soft=ribbonMap.SampleLevel(linearClamp,float2(u,.5+.5*y),0).a;
     float core=ribbonMap.SampleLevel(linearClamp,float2(u,.5+.5*y/max(layer.w,.1)),0).a;
-    float envelope=smoothstep(0,.035,t)*(1-smoothstep(.15,1,t));
+    // Stay continuous behind the feet. Break up and vanish at the camera.
+    float evaporate=smoothstep(.43,1,t);
+    float breakup=1-evaporate*(.29+.17*curl+.12*swell);
+    float envelope=smoothstep(0,.012,t)*(1-evaporate)*breakup;
     float body=core*layer.z*.88;
-    float fringe=soft*layer.y*.82;
+    float fringe=soft*layer.y*.82*(1-.18*evaporate);
     return (body+(1-body)*fringe)*envelope*(.96+.04*swell);
 }
 float2 refractOffset(float2 d,float radius,float gain) {

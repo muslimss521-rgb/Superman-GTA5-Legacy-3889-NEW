@@ -45,7 +45,7 @@ int main(){
         check(SUCCEEDED(device->CreateTexture2D(&desc,nullptr,&back)),"back buffer");
         desc.Usage=D3D11_USAGE_STAGING;desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;desc.BindFlags=0;
         check(SUCCEEDED(device->CreateTexture2D(&desc,nullptr,&cpu)),"readback buffer");
-        auto test=[&](Packet p,const char* name,bool lens=false){
+        auto test=[&](Packet p,const char* name,bool lens=false,bool wake=false){
             immediate->UpdateSubresource(back.Get(),0,nullptr,original.data(),w*4,0);
             immediate->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_LINELIST);
             check(graphics.draw(back.Get(),p),"draw");
@@ -55,7 +55,7 @@ int main(){
             immediate->CopyResource(cpu.Get(),back.Get());
             D3D11_MAPPED_SUBRESOURCE read{};
             check(SUCCEEDED(immediate->Map(cpu.Get(),0,D3D11_MAP_READ,0,&read)),"read pixels");
-            int left=0,right=0;
+            int left=0,right=0,tailLeft=0,tailRight=0;
             unsigned long long diff=0;
             for(unsigned y=0;y<h;++y){
                 auto row=reinterpret_cast<unsigned*>(static_cast<unsigned char*>(read.pData)+read.RowPitch*y);
@@ -66,6 +66,12 @@ int main(){
                     if(std::abs(int(sample&255)-int(original[y*w+x]&255))<4)continue;
                     check(x>2&&y>2&&x<w-3&&y<h-3,"screen corner changed");
                     if(x<w/2)++left;else ++right;
+                    if(wake){
+                        check(y<h-4,"wake failed to evaporate at the camera");
+                        if(y>h*.87f){
+                            if(x<w/2)++tailLeft;else ++tailRight;
+                        }
+                    }
                     diff+=std::abs(int(sample&255)-int(original[y*w+x]&255));
                     if(p.mist>0&&!p.ring&&!p.foot[0].inner){
                         check(x!=w/2||y!=h/2,"cloud covers the body centre");
@@ -77,6 +83,7 @@ int main(){
             std::printf("WARP %ux%u %s: %d / %d changed pixels\n",w,h,name,left,right);
             if(p.live())check(left>100&&right>100,"missing effect on one side");
             else check(!left&&!right,"inactive shader");
+            if(wake)check(tailLeft>20&&tailRight>20,"wake disappeared too early");
             return diff;
         };
         Packet p{};
@@ -89,6 +96,10 @@ int main(){
         check(light<full,"vapor opacity has no effect");
         p.angle=.63f;p.phase=.35f;
         check(test(p,"flowing heels")!=light,"static wake");
+        Packet nearView{};
+        nearView.foot[0]={.48f,.59f,-.062f,.41f,.021f,.41f,.75f,.5f};
+        nearView.foot[1]={.52f,.59f,.068f,.41f,.021f,.41f,.75f,.5f};
+        test(nearView,"both legs to camera with soft ends",false,true);
         Packet mist{};mist.mistX=mist.mistY=.5f;mist.mistRadius=.13f;mist.mist=.35f;
         auto cloud=test(mist,"mist");
         mist.angle=.72f;
@@ -96,6 +107,7 @@ int main(){
         auto checker=original;
         std::fill(original.begin(),original.end(),0xd0f7f7f7u);
         test(p,"heels against bright sky");
+        test(nearView,"long wakes against bright sky",false,true);
         test(mist,"mist against bright sky");
         p={};p.x=p.y=.5f;p.radius=.25f;p.ring=.78f;
         test(p,"rings against bright sky");

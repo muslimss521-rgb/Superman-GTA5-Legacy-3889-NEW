@@ -1,5 +1,9 @@
 {
     Fx::reset();flight={};frame.pos={};
+    auto shippedEffects=cfg.Effects;
+    assert(!cfg.Effects.BoostBodyCloud&&cfg.Effects.LegTrails);
+    // Keep regression coverage for explicitly enabled legacy layers.
+    cfg.Effects.BoostBodyCloud=true;cfg.Effects.LegTrails=false;
     V oldCam=frame.cam,oldDir=frame.dir;
     frame.cam={0,-7,1};frame.dir={0,1,0};frame.actual={};frame.right={1,0,0};altitude=1;
     int before=particles,shots=bullets,expl=explosions,anim=plays;
@@ -265,7 +269,7 @@
         const auto cameraConfig=cfg.Camera;
         auto& cam=Fx::fx.chase;
         hitWorld=false;dt=.016f;float savedY=input.y;input.y=1;
-        frame.vertical=up;frame.eye={0,0,.8f};
+        frame.aim({});frame.eye={0,0,.8f};
         float gameplayRange=4;
         auto cameraStep=[&](float speed){
             frame.actual=frame.dir*speed;
@@ -284,17 +288,22 @@
         assert(fabs(chaseFov-51)<.01f&&chaseBlur<.0001f);
         settle(200);assert(fabs(chaseFov-52.23077f)<.01f);
         gameplayRange=10;settle(300);
-        assert(fabs(chaseFov-61.3333f)<.01f&&fabs(frame.cam.y+4.8f)<.01f&&chaseBlur>0);
+        assert(fabs(chaseFov-61.3333f)<.01f&&fabs(frame.cam.y+5.3f)<.01f&&chaseBlur>0);
+        assert(fabs(cam.lift-1)<.01f&&fabs(frame.cam.x)<.001f);
+        frame.eye={0,.72f,-.5f};
+        settle(300);
+        assert(fabs(cam.lift-1)<.01f&&fabs(frame.cam.x)<.001f);
         float boostBlur=chaseBlur;
         flight.current=State::SuperBoost;settle(300);
         assert(fabs(chaseFov-61.3333f)<.01f&&fabs(chaseBlur-boostBlur)<.0001f);
         settle(450);
         assert(fabs(chaseFov-74.5f)<.01f&&chaseBlur>boostBlur&&chaseBlur<.28f);
         input.down[HeatVision]=true;gameplayRange=23;settle(750);
-        assert(cam.id&&fabs(chaseFov-80)<.01f&&fabs(frame.cam.y+5.3f)<.01f);
+        assert(cam.id&&fabs(chaseFov-80)<.01f&&fabs(frame.cam.y+8.05f)<.01f);
+        assert(fabs(cam.lift-1)<.01f&&fabs(frame.cam.x)<.001f);
         assert(fabs(chaseBlur-.28f)<.0001f&&fabs(cam.vibration-.009f)<.00001f);
         cameraStep(0);
-        assert(fabs(chaseFov-80)<.01f&&fabs(frame.cam.y+5.3f)<.01f);
+        assert(fabs(chaseFov-80)<.01f&&fabs(frame.cam.y+8.05f)<.01f);
         input.down[HeatVision]=false;
         V cameraDelta=frame.cam-frame.pos;
         V correction=frame.dir*13.8f;
@@ -312,7 +321,7 @@
             assert(chaseFov<=partial&&cam.range<=partialRange);
             flight.current=State::SuperBoost;
             for(int i=0;i<4*fps;i++)cameraStep(3000);
-            assert(chaseFov<=80&&chaseFov>79.99f&&fabs(cam.range-5.3f)<.001f);
+            assert(chaseFov<=80&&chaseFov>79.99f&&fabs(cam.range-10.f)<.001f);
             cameraStep(0);assert(cam.speed==3000);
             for(int i=0;i<fps/5;i++)cameraStep(0);
             assert(!cam.speed&&chaseFov<79&&chaseBlur<.15f);
@@ -566,7 +575,7 @@
     particleOK=true;
     puts("PASS independent landing geometry on rejected particle native, expiry and reset");
     surfaceStatus=1;assert(!Fx::below(frame.pos,3).valid);surfaceStatus=2;
-    Fx::reset();auto options=cfg.Effects;
+    Fx::reset();
     cfg.Effects.MaxParticleBurstsPerSecond=6;cfg.Effects.MaxParticleBurstsPerFrame=2;
     Fx::Budget budget{};before=particles;
     for(int f=0;f<10;f++){
@@ -602,6 +611,6 @@
     base=lines;before=particles;hit(Fx::Landing::Soft,2);
     assert(lines==base&&particles==before&&!Fx::fx.prints[0].live());
     assert(shots==bullets&&expl==explosions&&anim==plays);
-    cfg.Effects=options;
+    cfg.Effects=shippedEffects;
     puts("PASS surface selection, bridge, wake, particle pressure waves, brake, expiry, reset, no extra shots or explosions");
 }

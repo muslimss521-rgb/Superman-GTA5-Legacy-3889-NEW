@@ -223,9 +223,15 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         else if(!landed&&fall>=cfg.Landing.ShockwaveMinSpeed){touch(fall);return;}
         else fall=0;
         if(current==S::Jump&&complete())request(S::Grounded);
-        if(input.tap[Fly]){pressed=now;charging=true;request(S::Charge,"charge");}
+        if(input.tap[Fly]){
+            pressed=now;charging=true;
+            bool modern=is(cfg.Flight.HoverDict,originalDict)&&call(DOES_ANIM_DICT_EXIST,v4Dict);
+            request(S::Charge,modern?nullptr:"charge");
+        }
         if(charging&&now-pressed>=Time(cfg.Keys.TapHoldMs)){
-            if(one(S::TakeOff,cfg.Animations.Takeoff)){start();return;}
+            bool accepted=hasIdle()?request(S::TakeOff,cfg.Flight.HoverAnim,true):
+                                    one(S::TakeOff,cfg.Animations.Takeoff);
+            if(accepted){start();return;}
         }
         if(charging&&input.released[Fly]){
             charging=false;
@@ -418,7 +424,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
             }
             // Finish on the original anchor even if a key is still held.
             velocity={};
-            hover(0,0,0);
+            request(S::HoverIdle,cfg.Flight.HoverAnim,true);
             move(h,{});return;
         }
         bool ascend=input.down[Fly]&&!launchHeld;

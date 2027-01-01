@@ -79,7 +79,8 @@ int clipMs(Text name){
 }
 int heroHp=200,heroCap=200;
 int model,player=1,plays,resumes;Time started;
-float cameraPitch,cameraYaw,surfaceNormal=1,phaseOffset;
+float cameraPitch,cameraYaw,surfaceNormal=1,phaseOffset,lookX,lookY;
+bool legPose;V knees[2],ankles[2];float appliedYaw,appliedPitch;
 bool dead,interrupted,falling,stall;
 int guardMask,forcedStarts;
 bool v4Ready=false;
@@ -133,6 +134,7 @@ Word* finish(){
         assert(args[0]>0&&args[0]<=12&&roadHandle[args[0]]);
         roadHandle[args[0]]=false;--roadLive;++roadCleared;break;
     case SELECT_PARTICLE:save(selectedAsset,Text(args[0]));break;
+    case SET_CAM_ROT:appliedPitch=value(args[1]);appliedYaw=value(args[3]);break;
     case SET_CAM_FOV:chaseFov=value(args[1]);break;
     case 0x6F0F77FBA9A8F2E6ULL:chaseBlur=value(args[1]);break;
     case Fx::loopEntity:{
@@ -310,6 +312,10 @@ Word* finish(){
         if(movingSim){fp(simPos.x);fp(simPos.y-(cameraDrop?0:4),1);fp(simPos.z+.4f,2);}
         break;
     case GET_GAMEPLAY_CAM_ROT:fp(cameraPitch);fp(cameraYaw,2);break;
+    case GET_CONTROL_NORMAL:case GET_DISABLED_CONTROL_NORMAL:
+        if(args[1]==1)fp(lookX);
+        if(args[1]==2)fp(lookY);
+        break;
     case SET_PED_RESET_FLAG:
         assert(args[0]==Word(player)&&args[2]==1);
         guardMask|=args[1]==217?1:args[1]==135?2:args[1]==186?4:args[1]==150?32:0;
@@ -326,7 +332,7 @@ Word* finish(){
     case SET_ENTITY_ANIM_CURRENT_TIME:
         phaseOffset=value(args[3]);
         if(phaseOffset==0){
-            assert((is(Text(args[2]),"Levitate_Idle")||is(Text(args[2]),"hover"))&&flight.current==State::HoverIdle);
+            assert((is(Text(args[2]),"Levitate_Idle")||is(Text(args[2]),"hover"))&&(flight.current==State::HoverIdle||flight.current==State::TakeOff));
             ++idleSamples;
         }else ++resumes;
         break;
@@ -382,6 +388,11 @@ Word* finish(){
     case SET_VEHICLE_DAMAGE:
         dent={value(args[1]),value(args[2]),value(args[3])};dentPower=value(args[4]);++carDents;break;
     case GET_PED_BONE_COORDS:
+        if(legPose&&(args[1]==63931||args[1]==36864||args[1]==14201||args[1]==52301)){
+            int side=(args[1]==36864||args[1]==52301)?1:0;
+            V p=(args[1]==63931||args[1]==36864)?knees[side]:ankles[side];
+            fp(p.x);fp(p.y-boneLag,1);fp(p.z,2);break;
+        }
         if(simulateHand&&(args[1]==57005||args[1]==18905)){
             V p=args[1]==57005?rightHand:leftHand;
             fp(p.x);fp(p.y,1);fp(p.z,2);break;
@@ -492,7 +503,7 @@ Word* finish(){
     case TASK_PLAY_ANIM:
         if(is(Text(args[1]),v4Dict)){
             Text name=Text(args[2]);
-            assert(v4Ready&&clipMs(name)>0&&!strstr(name,"Jump"));
+            assert(v4Ready&&clipMs(name)>0&&!strstr(name,"Jump")&&!is(name,"Levitate_Entrance"));
             for(unsigned i=0;i<sizeof(v4Used);++i)if(is(timings[i].name,name))v4Used[i]=true;
             bool ground=is(name,"Kneeling_Tired")||is(name,"custom_anim");
             assert(bool(args[6]&8)==!ground);
@@ -528,7 +539,7 @@ int main(){
     assert(cfg.Camera.SpeedFovGain==25&&cfg.Camera.MaxFlightFov==80);
     assert(cfg.Speedometer.Enabled&&cfg.Effects.Hover&&cfg.Effects.CrackMs==4500);
     assert(!configure("README.md")&&!settings.hidden);
-    save(path,"BlackWhite.ini");assert(configure(path));assert(count==719&&cfg.Effects.SonicBoomFXAlpha==1.f);
+    save(path,"BlackWhite.ini");assert(configure(path));assert(count==726&&cfg.Effects.SonicBoomFXAlpha==1.f);
     assert(settings.hidden&&settings.unlimited&&settings.interval==100);
     assert(is(cfg.Reticle.Style,"shield")&&cfg.Overheat.LaserMaxMs==5000&&cfg.Overheat.LaserCooldownMs==4000);
     press(121);assert(enabled&&invincible);
@@ -653,7 +664,7 @@ int main(){
     assert(vision.active);step(10);assert(!vision.active);
     step(3999);assert(!vision.active);step(1);assert(vision.active);
     held['R']=false;step();
-    puts("PASS 719 options, heat carryover, 5 s limit, 4 s cooldown");
+    puts("PASS 726 options, heat carryover, 5 s limit, 4 s cooldown");
     held[32]=true;step();assert(is(lastAnim,"charge"));held[32]=false;step(249);
     assert(!flight.air&&is(lastAnim,"launch"));step(700);
     #include "flight.inc"
@@ -719,6 +730,7 @@ int main(){
     puts("PASS telescope, breath heat, wind, tornado, pound, burst, takedown, uppercut");
     puts("PASS carry, sight, hearing, time, clap, lock, piledrive, cleanup and timer rollover");
     #include "effects.inc"
+    #include "flight_visuals.inc"
     packReady=true;hitWorld=true;current=12;
     for(int i=0;i<4;i++){
         vision.index=i;vision.tick(true,0,false);

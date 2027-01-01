@@ -124,7 +124,11 @@ void tick(V correction={}){
         }
         char summary[112];
         Text renderer=fx.usingScreen||(e.ScreenFlightFx&&!Screen::available())?Screen::status():"native";
-        sprintf(summary,"YPT %s  Trails %d/%d  Feet %d/%d  Ring %d  Lens %d/2  %s",
+        if(e.LegTrails&&fx.projectedFeet){
+            sprintf(summary,"YPT %s  Trails DX11 %d/2  Ring %d  Lens %d/2  %s",
+                fx.custom?"loaded":"missing",fx.projectedFeet,int(fx.ring.id!=0),
+                int(fx.echo.id!=0)+int(fx.slowWave.id!=0),renderer);
+        }else sprintf(summary,"YPT %s  Trails %d/%d  Feet %d/%d  Ring %d  Lens %d/2  %s",
             fx.custom?"loaded":"missing",trailsLive,wanted,feet[0],feet[1],int(fx.ring.id!=0),
             int(fx.echo.id!=0)+int(fx.slowWave.id!=0),renderer);
         label(summary,.24f,.16f,.34f);

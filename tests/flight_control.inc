@@ -9,11 +9,13 @@
         int ms=(1000+fps/2)/fps;
         held[32]=true;step(ms);step(250);
         assert(flight.air&&flight.current==S::TakeOff&&!gravity&&commandedVelocity.length()==0);
+        int launchPlays=plays;
         float peak=0;int playsAtRest=0,poses=idleSamples;
         for(int i=1;i<=5*fps;++i){
             float before=simPos.z;
             // Keep Space down across both the end of the ramp and the clip.
             step(i*1000/fps-(i-1)*1000/fps);
+            if(modern)assert(plays==launchPlays&&is(lastAnim,"Levitate_Idle")&&animations.main.progress==0);
             assert(simPos.z>=before-.0001f&&simPos.z<=1.001f);
             assert(commandedVelocity.z>=-.0001f&&commandedVelocity.z<=1.50f);
             assert(!commandedVelocity.x&&!commandedVelocity.y);
@@ -61,26 +63,43 @@
             int builds=createdCameras,warps=corrections;
             bool reversed=false;
             for(int i=0;i<fps*4;++i){
-                // Simulate one invalid gameplay-camera frame and a yaw flip.
+                // A missing camera sample, then a gradual forced rotation
+                // which persists long after the brake animation is over.
                 V offset=frame.cam-frame.pos;
-                cameraDrop=i==1;cameraYaw=i==1?179.f:0.f;
+                cameraDrop=i==1||i==2;
+                cameraYaw=i==1?179.f:clamp(i*180.f/fps,0,179);
+                cameraPitch=clamp(i*32.f/fps,0,32);
                 step(ms);
                 assert(createdCameras==builds&&Fx::fx.chase.id&&corrections==warps);
                 assert((frame.cam-frame.pos-offset).length()<.38f);
-                assert(fabs(frame.rotation.z)<.01f);
+                assert(fabs(frame.rotation.z)<.01f&&fabs(frame.rotation.x)<.01f);
+                assert(fabs(appliedYaw)<.01f&&fabs(appliedPitch)<.01f);
                 assert(commandedVelocity.y>=-14.01f);
                 if(i<fps/2)assert(flight.current==S::Brake&&commandedVelocity.y>=0);
                 if(commandedVelocity.y<0)reversed=true;
                 if(reversed)assert(commandedVelocity.y<0);
             }
             assert(reversed&&flight.current==S::HoverBackward&&commandedVelocity.y< -13.9f);
-            held['S']=false;held['W']=true;step(ms);
+            // Manual look remains available even when the game is facing back.
+            lookX=.15f;cameraYaw=-176.f;step(ms);
+            assert(fabs(appliedYaw-5)<.01f&&fabs(appliedPitch)<.01f);
+            lookX=0;lookY=-.16f;cameraPitch=29;step(ms);
+            assert(fabs(appliedYaw-5)<.01f&&fabs(appliedPitch+3)<.01f);
+            lookY=0;held['S']=false;held['W']=true;step(ms);
             assert(commandedVelocity.y< -10);
+            for(int i=0;i<fps;i++){
+                step(ms);
+                assert(fabs(appliedYaw-5)<.01f&&fabs(appliedPitch+3)<.01f);
+            }
+            cameraYaw=5;cameraPitch=-3;step(ms);
+            cameraPitch=cameraYaw=0;step(ms);
+            assert(fabs(appliedYaw)<.01f&&fabs(appliedPitch)<.01f);
             held['W']=false;
         }
         stopAir();
     }
     v4Ready=false;altitude=1;simPos=measured={};movingSim=false;
     puts("PASS BW62 at 30/47/60/90/120/144 FPS: 1 m launch, held Space, fresh climb and stable idle in both dictionaries");
+    puts("PASS BW63 one idle task across V4 liftoff, sustained S recenter, deliberate look, release and yaw wrap");
     puts("PASS BW62 directional limits, smooth strafe and course, SuperBoost to S through zero with continuous camera");
 }

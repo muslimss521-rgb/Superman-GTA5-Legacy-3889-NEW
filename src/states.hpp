@@ -52,6 +52,8 @@ struct AnimationStateMachine {
     }
     bool complete()const{
         if(skipped)return true;
+        if(current==S::TakeOff&&animations.main.loop)
+            return age()>=1000.f*clamp(cfg.Hover.TakeoffSeconds,.4f,3.f);
         if(v4Active()){
             // Use the entry of long manoeuvres without extending control lock.
             if(current==S::BoostStart||current==S::SuperBoostStart)return age()>=blend;
@@ -90,7 +92,7 @@ struct AnimationStateMachine {
         if(s!=current&&!CanTransition(s))return false;
         if(name){
             if(!dict)dict=cfg.Flight.HoverDict;
-            if(is(dict,originalDict)&&call(HAS_ANIM_DICT_LOADED,v4Dict)){
+            if(is(dict,originalDict)&&(s!=S::TakeOff||loop)&&call(HAS_ANIM_DICT_LOADED,v4Dict)){
                 Text replacement=v4Pose(s,name);
                 if(replacement&&(animations.main.same(v4Dict,replacement)||real(GET_ANIM_DURATION,v4Dict,replacement)>0)){
                     name=replacement;dict=v4Dict;
@@ -121,7 +123,7 @@ struct AnimationStateMachine {
         auto c=clip(spec);return request(s,c.name,false,c.dict);
     }
     void OnUpdate(bool air){
-        animations.update(air,air&&current==S::HoverIdle);
+        animations.update(air,air&&(current==S::HoverIdle||current==S::TakeOff));
         if(animations.failed)request(S::Disabled);
     }
 };

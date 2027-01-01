@@ -14,6 +14,28 @@ struct FlightView {
         return x>=0&&x<=1&&y>=0&&y<=1;
     }
 };
+// Extend a ray from the heel past the camera. Clip in view space before
+// perspective division so the part behind the camera never folds over.
+bool projectWake(const FlightView& view,V heel,V direction,Screen::Strip& s){
+    V relative=heel-frame.cam;
+    float z=relative.dot(frame.dir);
+    if(z<.1f||!view.point(heel,s.x,s.y))return false;
+    float approach=-direction.dot(frame.dir);
+    float reach=approach>.05f?(z+1.f)/approach:z+1.f;
+    float visible=reach;
+    if(z-reach*approach<.06f)visible=(z-.06f)/approach;
+    float scale=visible/clamp(z-visible*approach,.06f,1000.f);
+    float dx=(direction.dot(frame.right)+relative.dot(frame.right)*approach/z)*view.focus/view.aspect;
+    float dy=-(direction.dot(frame.vertical)+relative.dot(frame.vertical)*approach/z)*view.focus;
+    // Keep the entire visible ray, including during sharp banks. The shader
+    // dissipates it toward the nearer of the viewport edge and near plane.
+    auto trim=[&](float start,float d){
+        if(fabs(d)>.000001f)scale=clamp(scale,0,((d>0?1.f:0.f)-start)/d);
+    };
+    trim(s.x,dx);trim(s.y,dy);
+    s.dx=dx*scale;s.dy=dy*scale;
+    return s.dx*s.dx+s.dy*s.dy>.000001f;
+}
 void screenFeet(Screen::Packet& p,const FlightView& view,V correction){
     auto& e=cfg.Effects;
     float alpha=fx.lastAlpha;
@@ -21,7 +43,7 @@ void screenFeet(Screen::Packet& p,const FlightView& view,V correction){
     if(alpha<=0)return;
     V axis=fx.trailAxis;
     if(axis.length()<.5f)axis=frame.dir;
-    float speed=clamp(fx.trailSpeed/710.f,0,1);
+    V backward=axis.normal()*(-1.f);
     for(int i=0;i<2;++i){
         float outer=fx.trails[i].id?0:limbAlpha(i)*alpha;
         float inner=fx.trails[i+2].id?0:limbAlpha(i+2)*alpha;
@@ -29,23 +51,9 @@ void screenFeet(Screen::Packet& p,const FlightView& view,V correction){
         V heel{};
         if(!heelPoint(i,correction,heel))continue;
         Screen::Strip s{};
-        if(!view.point(heel,s.x,s.y))continue;
-        // Look back along the 3D flight path, stopping short of the near
-        // plane. At 710 m/s the preceding frame can be behind the camera.
+        V direction=legAxis(i,correction,backward);
+        if(!projectWake(view,heel,direction,s)&&!projectWake(view,heel,backward,s))continue;
         float depth=clamp((heel-frame.cam).dot(frame.dir),.25f,16);
-        float dx=-axis.dot(frame.right)*view.focus;
-        float dy=axis.dot(frame.vertical)*view.focus;
-        float along=axis.dot(frame.dir);
-        dx+=(s.x-.5f)*view.aspect*along;
-        dy+=(s.y-.5f)*along;
-        // Keep the two wakes separate in a nearly head-on rear view.
-        float straight=clamp((along-.82f)/.18f,0,1);
-        dx+=(i==0?-.044f:.044f)*straight;
-        dy+=.115f*straight;
-        float norm=float(sqrt(dx*dx+dy*dy));
-        if(norm<.001f){dx=i==0?-.25f:.25f;dy=1;norm=1.031f;}
-        float span=clamp((.105f+.21f*speed)*clamp(6.f/depth,.7f,1.3f),.085f,.4f);
-        s.dx=dx*span/(view.aspect*norm);s.dy=dy*span/norm;
         s.width=clamp((.009f+.0026f*fx.trailSize)*clamp(6.f/depth,.7f,1.4f),.006f,.038f);
         s.outer=outer;s.inner=inner;s.coreScale=clamp(e.FootTrailInnerScale,.1f,1);
         p.foot[i]=s;
@@ -84,7 +92,7 @@ void screenFlight(bool air,V correction={}){
     Screen::Packet p{};
     bool missingFoot=fx.lastAlpha>0&&(!fx.trails[0].id||!fx.trails[1].id||
                                      !fx.trails[2].id||!fx.trails[3].id);
-    bool missingCloud=fx.mistAlpha>0&&!fx.condensation.id;
+    bool missingCloud=cfg.Effects.BoostBodyCloud&&fx.mistAlpha>0&&!fx.condensation.id;
     if(air&&!fx.submerged&&!senses.camera&&screenAllowed()&&(fx.sonic.live()||missingFoot||missingCloud)){
         float fov=fx.chase.id?fx.chase.view:real(GET_GAMEPLAY_CAM_FOV);
         FlightView view{clamp(real(GET_ASPECT_RATIO,0),1,4),.5f/float(tan(clamp(fov,25,100)*rad*.5f))};
@@ -98,6 +106,8 @@ void screenFlight(bool air,V correction={}){
         screenFeet(p,view,correction);
         screenWave(p,view);
     }
+    fx.projectedFeet=0;
+    for(const auto& foot:p.foot)if(foot.inner>0||foot.outer>0)++fx.projectedFeet;
     if(p.live()!=fx.usingScreen){
         fx.usingScreen=p.live();
         if(fx.usingScreen)logLine("Flight FX using embedded YPT masks",Screen::status());

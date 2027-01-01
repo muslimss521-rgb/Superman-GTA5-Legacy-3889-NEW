@@ -73,30 +73,41 @@ void report(Text effect,int id,Text slot){
 struct Chase {
     int id;
     float range,view,lift,blur,vibration,speed,missing,clearance;
-    V orientation;
+    float fastWeight;
+    V orientation,raw;
     Timer reverse;
-    bool catching,spike;
-    void stabilize(){
-        // Bound sudden engine recentering on S. Leave small mouse movements
-        // untouched and share the accepted angles with aiming and steering.
-        if(id&&(reverse.busy()||catching)){
-            V delta=frame.rotation-orientation;
-            delta.z=wrap(delta.z);
-            bool jump=fabs(delta.z)>65||fabs(delta.x)>50;
-            if(jump&&!spike&&!catching){
-                spike=true;
-                frame.aim(orientation);
-                return;
+    bool lockYaw,lockPitch;
+    void stabilize(bool back){
+        V sample=frame.rotation;
+        if(!id){raw=orientation=sample;return;}
+        bool pad=!call(KEYBOARD,0);
+        auto manual=[&](int axis){
+            float epsilon=pad?.12f:.00001f;
+            return fabs(real(GET_CONTROL_NORMAL,0,axis))>epsilon||
+                   fabs(real(GET_DISABLED_CONTROL_NORMAL,0,axis))>epsilon;
+        };
+        // GTA can recenter its hidden camera for as long as S is down.
+        // Ignore that movement even if it is gradual. Apply only player
+        // look deltas until each axis has realigned, also after release.
+        auto accept=[&](float last,float previous,float value,int axis,bool& locked){
+            if(back)locked=true;
+            float error=wrap(value-last);
+            if(locked){
+                if(!back&&!reverse.busy()&&fabs(error)<.15f){locked=false;return value;}
+                if(!manual(axis))return last;
+                float delta=wrap(value-previous);
+                if(fabs(delta)>60.f)return last;
+                float angle=last+delta;
+                return axis==1?wrap(angle):clamp(angle,-89.9f,89.9f);
             }
-            float scale=clamp(dt,.001f,.05f);
-            V step={clamp(delta.x,-180*scale,180*scale),0,clamp(delta.z,-245*scale,245*scale)};
-            catching=fabs(delta.x-step.x)>.001f||fabs(delta.z-step.z)>.001f;
-            V next=orientation+step;
-            next.z=wrap(next.z);
-            frame.aim(next);
-        }
-        spike=false;
-        orientation=frame.rotation;
+            if(!powered(flight.current))return value;
+            float gain=smoothGain(clamp(cfg.Camera.RotationAdapt,.05f,.99f),dt);
+            return wrap(last+error*gain);
+        };
+        V next={accept(orientation.x,raw.x,sample.x,2,lockPitch),0,
+                accept(orientation.z,raw.z,sample.z,1,lockYaw)};
+        orientation=next;raw=sample;
+        frame.aim(next);
     }
     void close(){
         if(id){
@@ -134,14 +145,15 @@ struct Chase {
     void update(){
         auto& c=cfg.Camera;
         // W and S can overlap for a frame (the movement axis reads zero).
-        if(input.y<-.15f||flight.current==State::Brake||flight.current==State::BoostExit||
+        bool back=input.y<-.15f||input.key('S')||flight.current==State::Brake;
+        if(back||flight.current==State::BoostExit||
            (input.y<=.15f&&(powered(flight.current)||cruising(flight.current))))reverse.set(260);
         bool closeView=(frame.cam-frame.pos).length()<1;
         if(!c.FlightFraming||!flight.air||flight.landed||senses.camera||
            input.down[Telescope]||cfg.Reticle.FollowMouse||(closeView&&(!id||!reverse.busy()))){
             close();return;
         }
-        stabilize();
+        stabilize(back);
         // Ignore up to 100 ms of missing motion only while still boosting.
         float sample=flight.motion.cameraSpeed();
         if(sample>1.f){speed=sample;missing=0;}
@@ -162,8 +174,12 @@ struct Chase {
         auto profile=[&](float idle,float forward,float fast,float top){
             return idle+(forward-idle)*low+(fast-forward)*mid+(top-fast)*high;
         };
-        float target=clamp(profile(c.HoverRange,c.ForwardRange,c.BoostRange,c.SuperBoostRange),2,12);
+        float target=profile(c.HoverRange,c.ForwardRange,c.BoostRange,c.SuperBoostRange);
         float startMps=clamp(c.SpeedFovStartMps,0,2999);
+        // Interpret the profile's distance increment as metres per speed
+        // interval above the speed threshold. Keep the existing FOV knots.
+        float extra=clamp((speed-startMps)/clamp(startMps,1,3000),0,12);
+        target=clamp(target+extra*clamp(c.SpeedRangeGain,0,4),2,clamp(c.MaxRange,2,12));
         float full=clamp(c.FullSpeedFxMps,startMps+1,3000);
         float maxView=clamp(c.MaxFlightFov,40,85);
         float base=profile(c.HoverView,c.ForwardView,c.BoostView,c.SuperBoostView);
@@ -180,7 +196,7 @@ struct Chase {
         float seconds=angle<view?(speed>=boost?c.SuperReturnSeconds:c.ReturnSeconds):
                       speed>boost?c.SuperSeconds:c.BoostSeconds;
         float gain=filterGain(2.302585f/clamp(seconds,.03f,3));
-        range+=(target-range)*gain;
+        range+=clamp((target-range)*gain,-8.f*dt,8.f*dt);
         view+=(angle-view)*gain;
         float intensity=ramp(cruise,clamp(full,cruise+1,3000));
         float shake=low*clamp(c.FlightShakeMax,0,3);
@@ -189,14 +205,18 @@ struct Chase {
         vibration+=(clamp(c.Vibration*shake,0,.03f)-vibration)*fxGain;
         blur+=(clamp(c.BoostBlur,0,1)*intensity-blur)*fxGain;
         float fov=view;
-        V camera=frame.pos-frame.dir*range+frame.right*.48f;
-        // Match the ground screenshot: eyes about 2% of screen height above
-        // centre. Filter animation bob and leave the actual aiming axis alone.
+        // A prone character's head can drop below the centre of the body.
+        // Move smoothly above the body and centre the two heels in fast flight.
+        float weight=powered(flight.current)?1.f:0.f;
+        float adapt=filterGain(2302.585f/clamp(c.PoseBlendMs,100,2000));
+        fastWeight+=(weight-fastWeight)*adapt;
+        V camera=frame.pos-frame.dir*range+frame.right*(.48f*(1-fastWeight));
         V eye=frame.eye-camera;
         float depth=eye.dot(frame.dir);
         float desired=0;
         if(depth>0&&(frame.eye-frame.pos).length()<1.6f)
             desired=clamp(eye.dot(frame.vertical)-.04f*depth*float(tan(fov*rad*.5f)),-.85f,.85f);
+        desired+=(clamp(c.FastHeight,0,2.5f)-desired)*fastWeight;
         lift+=(desired-lift)*filterGain(10);
         camera=camera+frame.vertical*(lift+vibration*sine(float(now%1000)*.024f*3.141593f));
         if(!clipCamera(camera))return;
@@ -227,11 +247,26 @@ struct FlightLoop : Loop {
     void stop(){Loop::stop();world=false;}
 };
 bool screenAllowed(){return cfg.Effects.ScreenFlightFx>0&&Screen::available();}
-bool heelPoint(int i,V correction,V& heel){
-    heel=vector(GET_PED_BONE_COORDS,frame.hero,trailSources[i].bone,0.f,0.f,-.055f);
+bool legPoint(int bone,float localZ,V correction,V& pos){
+    pos=vector(GET_PED_BONE_COORDS,frame.hero,bone,0.f,0.f,localZ);
     // Some skeleton updates still expose the pre-SpeedAssist bone.
-    if((heel-frame.pos).length()>2.f)heel=heel+correction;
-    return (heel-frame.pos).length()<=2.f;
+    if((pos-frame.pos).length()>2.f)pos=pos+correction;
+    return (pos-frame.pos).length()<=2.f;
+}
+bool heelPoint(int i,V correction,V& heel){
+    return legPoint(trailSources[i].bone,-.055f,correction,heel);
+}
+V legAxis(int i,V correction,V fallBack){
+    // Use bone centres for the axis. The heel offset is for emission only.
+    constexpr int calf[2]={63931,36864};
+    V knee{},ankle{};
+    if(!cfg.Effects.LegTrails||!legPoint(calf[i],0,correction,knee)||
+       !legPoint(trailSources[i].bone,0,correction,ankle))return fallBack;
+    V lower=ankle-knee;
+    float length=lower.length();
+    if(length<.16f||length>1.1f)return fallBack;
+    V axis=lower*(1.f/length);
+    return axis.dot(fallBack)>0?axis:fallBack;
 }
 struct Runtime {
     Timer status;
@@ -255,6 +290,7 @@ struct Runtime {
     float lastAlpha,trailSize;
     V trailAxis;
     bool usingScreen;
+    int projectedFeet;
     Timer logRetry;
     unsigned lostFeet[2],failedStarts;
     Timer preload;

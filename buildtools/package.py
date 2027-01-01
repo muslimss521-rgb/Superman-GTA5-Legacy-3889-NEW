@@ -17,7 +17,7 @@ require(asi[:2]==b'MZ' and asi[pe:pe+6]==b'PE\x00\x00\x64\x86','Expected a Windo
 require(b'ScriptHookV.dll' in asi and b'BlackWhite.ini' in asi,'Missing imports/profile')
 config=configparser.ConfigParser(interpolation=None,inline_comment_prefixes=(';',))
 config.read('BlackWhite.ini',encoding='utf-8')
-require(len(config.sections())==43 and sum(len(config[s]) for s in config.sections())==719,'Unexpected profile')
+require(len(config.sections())==43 and sum(len(config[s]) for s in config.sections())==726,'Unexpected profile')
 anim=Path('anims/gtaxdev@flight.ycd').read_bytes()
 data=zlib.decompress(anim[16:],-15)
 clips={n.decode() for n in re.findall(rb'pack:/([a-z_]+)\.clip\x00',data)}
@@ -35,7 +35,7 @@ require(clips-used=={'impact'},'Unexpected legacy mapping: '+str(sorted(clips-us
 v4=Path('anims/gtaxdev@flight_v4.ycd').read_bytes()
 names={x.decode() for x in re.findall(rb'pack:/([A-Za-z_]+)\.clip\x00',zlib.decompress(v4[16:],-15))}
 mapped=set(re.findall(r'"([A-Za-z_]+)"',Path('src/flight_v4.hpp').read_text(encoding='utf-8')))
-require(len(names)==26 and names-mapped=={'Jump_Start','Jump_air','custom_anim'},'V4 mapping mismatch')
+require(len(names)==26 and names-mapped=={'Jump_Start','Jump_air','custom_anim','Levitate_Entrance'},'V4 mapping mismatch')
 files={'BlackWhite.asi':asi,'BlackWhite.ini':Path('BlackWhite.ini').read_bytes()}
 install=Path('GTA5')
 install.mkdir(exist_ok=True)

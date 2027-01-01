@@ -6,8 +6,8 @@ custom_anim — Отключён после посадки на колено
 Jump_Start — Исключён по выбору автора
 Jump_air — Исключён по выбору автора
 Kneeling_Tired LandingSoft/LandingHard/LandingSuperBoost Удар и поза на колене
-Levitate_Entrance TakeOff Удержание пробела
-Levitate_Idle HoverIdle/HoverUp/HoverDown/SoftDescent Зависание и вертикальное движение, снижение по X
+Levitate_Entrance — Отключён при взлёте
+Levitate_Idle TakeOff/HoverIdle/HoverUp/HoverDown/SoftDescent Взлёт, зависание и вертикальное движение, снижение по X
 Levitate_Forward HoverForward/FlightNormal W
 Levitate_Backward HoverBackward S
 Levitate_Turn_Left HoverLeft/FlightTurnLeft A
@@ -143,7 +143,7 @@ for f in sorted(glob.glob('anims/*')):
   if name=='impact':mode='выключен'
   if Path(f).stem=='gtaxdev@flight_v4':
    mode='цикл'
-   if name.startswith('Jump') or name=='custom_anim':mode='выключен'
+   if name.startswith('Jump') or name in ('custom_anim','Levitate_Entrance'):mode='выключен'
    elif state in ('Brake','BoostExit/Brake','TakeOff','LandingRecovery','LandingSoft/LandingHard/LandingSuperBoost') or '_Turn_Back' in name or '_Turn_Forward' in name:mode='один раз'
   first,last=poses[0],poses[-1]
   rows.append(f'|{name}|{state}|{role}|{duration:.3f} / {frames}|{mode}|{tilt(first)} → {tilt(last)}|'

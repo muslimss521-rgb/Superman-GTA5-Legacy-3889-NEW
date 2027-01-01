@@ -950,6 +950,11 @@ struct CameraOptions {
     float MaxPitch;
     float PitchResponse;
     bool FlightFraming;
+    float FastHeight;
+    float MaxRange;
+    float SpeedRangeGain;
+    float RotationAdapt;
+    int PoseBlendMs;
     float HoverRange;
     float ForwardRange;
     float HoverView;
@@ -975,6 +980,11 @@ struct CameraOptions {
         optional(s,"MaxPitch",MaxPitch,89.9f);
         optional(s,"PitchResponse",PitchResponse,10.0f);
         optional(s,"FlightFraming",FlightFraming,true);
+        optional(s,"FastHeight",FastHeight,1.0f);
+        optional(s,"MaxRange",MaxRange,10.0f);
+        optional(s,"SpeedRangeGain",SpeedRangeGain,1.0f);
+        optional(s,"RotationAdapt",RotationAdapt,0.65f);
+        optional(s,"PoseBlendMs",PoseBlendMs,500);
         optional(s,"HoverRange",HoverRange,3.8f);
         optional(s,"ForwardRange",ForwardRange,4.1f);
         optional(s,"HoverView",HoverView,50.0f);
@@ -1056,6 +1066,8 @@ struct EffectsOptions {
     float SonicBoomFXAlpha;
     float PulseBlur;
     int FlashAlpha;
+    bool BoostBodyCloud;
+    bool LegTrails;
     float CloudAlpha;
     float VaporOpacity;
     float TrailDensity;
@@ -1132,6 +1144,8 @@ struct EffectsOptions {
         optional(s,"SonicBoomFXAlpha",SonicBoomFXAlpha,1.0f);
         optional(s,"PulseBlur",PulseBlur,0.85f);
         optional(s,"FlashAlpha",FlashAlpha,48);
+        optional(s,"BoostBodyCloud",BoostBodyCloud,false);
+        optional(s,"LegTrails",LegTrails,true);
         optional(s,"CloudAlpha",CloudAlpha,0.48f);
         optional(s,"VaporOpacity",VaporOpacity,0.78f);
         optional(s,"TrailDensity",TrailDensity,1.0f);

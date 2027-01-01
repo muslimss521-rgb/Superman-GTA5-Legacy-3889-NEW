@@ -3,11 +3,17 @@ namespace BW {
 constexpr Text v4Dict="gtaxdev@flight_v4";
 constexpr Text originalDict="gtaxdev@flight";
 
+// Leave the tap/hold decision animation-free in V4. The takeoff and
+// stationary hover share the same looping task.
+bool hasIdle(){
+    return is(cfg.Flight.HoverDict,originalDict)&&is(clip(cfg.Animations.Takeoff).dict,originalDict)&&
+        call(HAS_ANIM_DICT_LOADED,v4Dict)&&real(GET_ANIM_DURATION,v4Dict,"Levitate_Idle")>0;
+}
 // Keep explicit custom dictionaries and the original jump untouched.
 Text v4Pose(State s,Text original){
     using S=State;
     switch(s){
-    case S::TakeOff:return "Levitate_Entrance";
+    case S::TakeOff:
     case S::SoftDescent:case S::HoverIdle:case S::HoverUp:case S::HoverDown:return "Levitate_Idle";
     case S::HoverForward:return "Levitate_Forward";
     case S::HoverBackward:return "Levitate_Backward";

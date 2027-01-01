@@ -12,7 +12,7 @@ void condensation(bool active,bool sonic,V axis,float speed){
     auto& mist=fx.condensation;
     float alpha=vapor()*clamp(cfg.Effects.CloudAlpha,0,1)*clamp((speed-30.f)/110.f,0,1);
     fx.mistAlpha=0;
-    if(!active||alpha<=0||axis.length()<.5f){
+    if(!cfg.Effects.BoostBodyCloud||!active||alpha<=0||axis.length()<.5f){
         mist.stop();fx.cloudRetry={};return;
     }
     float t=flowAngle();

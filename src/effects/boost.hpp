@@ -69,11 +69,14 @@ void boost(float speed,bool super,V correction={}){
     fx.trailSize=fullScale;
     // Both layers use the same local heel position. A missing layer retries
     // independently without stopping the other foot or its wider trail.
+    // A native ribbon is a record of past positions. With a working
+    // renderer, project the current lower legs instead, never double up.
+    bool drawFeet=preferScreen()||(cfg.Effects.LegTrails&&screenAllowed()&&!senses.camera);
     for(int i=0;i<trailCount;i++){
         const auto& src=trailSources[i];
         auto& trail=fx.trails[i];
         float alpha=limbAlpha(i);
-        if(alpha<=0||(src.foot>=0&&preferScreen())){trail.stop();fx.retry[i]={};continue;}
+        if(alpha<=0||(src.foot>=0&&drawFeet)){trail.stop();fx.retry[i]={};continue;}
         float scale=src.inner?clamp(fullScale*clamp(cfg.Effects.FootTrailInnerScale,.1f,1),.05f,10):fullScale;
         if(trail.id&&!call(loopAlive,trail.id)){
             if(cfg.Effects.DebugFx)logLine("Trail expired",src.label);
