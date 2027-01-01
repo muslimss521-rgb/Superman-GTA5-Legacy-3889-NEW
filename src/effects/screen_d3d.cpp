@@ -97,18 +97,21 @@ struct Renderer {
         const bool refract=p.fast>0||p.slow>0;
         if(refract&&!scene(desc))return false;
         // Only refraction needs to read the scene. The steady flight pass
-        // uses alpha blending and shades a small rectangle around the heels and back.
+        // shades the union of all visible trails, the water crests and optional mist.
         D3D11_RECT area{0,0,LONG(w),LONG(h)};
         if(!refract&&p.ring<=0){
             float x0=w,x1=0,y0=h,y1=0;
-            for(const auto& f:p.foot){
-                if(f.outer<=0&&f.inner<=0)continue;
-                float r=2.4f*f.width*h+2;
+            auto includeStrip=[&](const Strip& f,float extent){
+                if(f.outer<=0&&f.inner<=0)return;
+                float r=extent*f.width*h+2;
                 x0=std::min(x0,(f.x+std::min(0.f,f.dx))*w-r);
                 x1=std::max(x1,(f.x+std::max(0.f,f.dx))*w+r);
                 y0=std::min(y0,(f.y+std::min(0.f,f.dy))*h-r);
                 y1=std::max(y1,(f.y+std::max(0.f,f.dy))*h+r);
-            }
+            };
+            for(const auto& f:p.foot)includeStrip(f,2.4f);
+            for(const auto& f:p.hand)includeStrip(f,2.4f);
+            for(const auto& f:p.wake)includeStrip(f,2.6f);
             if(p.mist>0){
                 float r=p.mistRadius*h+2;
                 x0=std::min(x0,p.mistX*w-r);x1=std::max(x1,p.mistX*w+r);
