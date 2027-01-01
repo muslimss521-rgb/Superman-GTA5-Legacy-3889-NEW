@@ -1,0 +1,113 @@
+#pragma once
+#include "events.hpp"
+namespace BW::Fx {
+constexpr Word drawPoly=0xAC26716048436851ULL;
+
+// A small, depth-tested mark in world space. Sample the floor once per
+// joint, then reuse the vertices even when the camera or player moves.
+struct LandingCracks {
+    struct Branch {
+        V tip,axis,edge;
+        float stride,width;
+        int left;
+        bool fork;
+    };
+    struct Cut {V a,b,c,d;bool lip;};
+    struct Mark {
+        V centre,normal;
+        Time start,life;
+        unsigned seed;
+        Branch arms[11];
+        Cut cuts[47]; // seven main paths of five cuts and four forks of three
+        int branches,count,stage;
+        float noise(){
+            seed=1664525u*seed+1013904223u;
+            return float(seed>>8)*(2.f/16777216.f)-1.f;
+        }
+        void begin(const Surface& s,Landing mode,float strength,Time duration){
+            *this={};
+            centre=s.at;normal=s.normal;start=now;life=duration;seed=now^0xc96a32u;
+            bool hard=mode==Landing::Hard,soft=mode==Landing::Soft;
+            int steps=hard?5:soft?3:4;
+            int paths=hard?7:soft?4:5;
+            float radius=hard?2.15f+1.05f*strength:soft?.84f:1.55f;
+            float width=hard?.053f+.027f*strength:soft?.020f:.037f;
+            V x=cross({0,1,0},normal).normal(),y=cross(normal,x);
+            float angle=noise()*3.141593f;
+            for(int i=0;i<paths;++i){
+                float a=angle+(i+.24f*noise())*(6.2831853f/paths);
+                V axis=x*cosine(a)+y*sine(a);
+                float w=width*(1+.18f*noise());
+                arms[branches++]={centre,axis,cross(normal,axis)*w,
+                    radius*(.9f+.18f*noise())/steps,w,steps,!soft&&i%2==0};
+            }
+        }
+        void extend(Branch& arm){
+            if(!arm.left||count>=47)return;
+            V side=cross(normal,arm.axis);
+            V step=(arm.axis*(.97f+.15f*noise())+side*(.42f*noise()))*arm.stride;
+            V target=arm.tip+step;
+            Surface floor=solidBelow(target+up*.22f,.44f);
+            float water=0;
+            // End an arm at the first drop, vertical face, prop or shoreline.
+            if(!floor.valid||floor.object||floor.normal.dot(normal)<.88f||
+               fabs(floor.at.z-target.z)>.105f||
+               (call(waterHeight,target+up*.22f,&water)&&water>floor.at.z+.015f)){
+                arm.left=0;return;
+            }
+            float w=arm.left==1?.0015f:arm.width*(.78f+.13f*noise());
+            V edge=cross(floor.normal,step.normal()).normal()*w;
+            V a=arm.tip+normal*.013f,b=floor.at+normal*.013f;
+            cuts[count++]={a-arm.edge,a+arm.edge,b-edge,b+edge,arm.width>.024f&&noise()>.05f};
+            arm.tip=floor.at;arm.edge=edge;arm.width=w;
+            --arm.left;
+            if(arm.fork&&arm.left==3&&branches<11){
+                arm.fork=false;
+                V axis=(arm.axis*.58f+side*(noise()<0?-.81f:.81f)).normal();
+                float half=w*.53f;
+                arms[branches++]={arm.tip,axis,cross(normal,axis)*half,arm.stride*.66f,half,3,false};
+            }
+        }
+        void update(){
+            if(!life)return;
+            Time age=now-start;
+            if(age>=life){life=0;return;}
+            // Grow all arms together over a few frames. No repeated probes
+            // once the paths have been laid out.
+            if(stage<5&&age>=Time(stage*20)){
+                int active=branches;
+                for(int i=0;i<active;++i)extend(arms[i]);
+                ++stage;
+            }
+            float distance=(frame.cam-centre).length();
+            if(distance>=35)return;
+            float fade=clamp(float(life-age)/clamp(float(life)*.2f,1,1200),0,1);
+            fade*=clamp((35-distance)*.125f,0,1);
+            auto face=[&](V a,V b,V c,int r,int g,int blue,int opacity){
+                int alpha=int(opacity*fade);
+                call(drawPoly,a,b,c,r,g,blue,alpha);
+                call(drawPoly,a,c,b,r,g,blue,alpha);
+            };
+            for(int i=0;i<count;++i){
+                const auto& c=cuts[i];
+                face(c.a,c.b,c.c,24,21,19,220);
+                face(c.b,c.d,c.c,24,21,19,220);
+                if(c.lip&&distance<14)
+                    face(c.b,c.b+(c.b-c.a)*.36f,c.d,187,172,147,120);
+            }
+        }
+    } marks[3];
+    void place(const Surface& s,Landing mode,float speed){
+        Time duration=Time(clamp(cfg.Effects.LandingCrackMs,0,60000));
+        if(!duration||!s.valid||s.water||s.object||s.normal.z<cfg.Landing.MinGroundNormal)return;
+        Mark* slot=&marks[0];
+        for(auto& m:marks){
+            if(m.life&&(m.centre-s.at).length()<.7f){slot=&m;break;}
+            if(!m.life||(slot->life&&now-m.start>now-slot->start))slot=&m;
+        }
+        float strength=clamp(speed/clamp(cfg.Effects.LandingFullSpeed,1,10000),0,1);
+        slot->begin(s,mode,strength,duration);
+    }
+    void update(){for(auto& mark:marks)mark.update();}
+};
+}

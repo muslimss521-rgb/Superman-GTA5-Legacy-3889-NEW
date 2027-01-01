@@ -60,6 +60,7 @@ void tick(V correction={}){
     touchdown();
     if(events.punch.valid)groundImpact(events.punch,1.f,{});
     fx.ground.update();
+    fx.cracks.update();
     drawCloud();
     if(e.Takeoff)takeoff();
     aftermath();
@@ -70,10 +71,14 @@ void tick(V correction={}){
     if(e.Sprint)sprint();
     crossing(air&&e.LowPass,jump);
     bool passing=!fx.submerged&&moving&&!jump&&!fx.launch.pulse.live();
-    if(!passing||!e.LowPass)fx.wakePower=0;
-    if(passing){
-        if(e.LowPass&&V{frame.actual.x,frame.actual.y,0}.length()>=12)lowPass(frame.actual,!plainForward);
-        else{fx.wakePower=0;if(!plainForward&&e.Hover&&hovering(state))hover();}
+    fx.wakePower=0;
+    V flat={frame.actual.x,frame.actual.y,0};
+    float horizontal=flat.length();
+    bool overWater=passing&&e.LowPass&&waterPass(flat,horizontal);
+    if(!overWater)fx.waterMist={};
+    if(passing&&!overWater&&!plainForward){
+        if(e.LowPass&&horizontal>=12)dryPass(flat,horizontal);
+        else if(e.Hover&&hovering(state))hover();
     }
     if(!fx.wakePower){fx.spray.stop();fx.sprayRetry={};}
     if(e.Brake)brake(air&&!plainForward&&(moving||stopping),fast,stopping,speed);

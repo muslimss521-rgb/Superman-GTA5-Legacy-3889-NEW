@@ -1051,6 +1051,7 @@ struct EffectsOptions {
     float WindGain;
     int CrackMs;
     int RoadDecalMs;
+    int LandingCrackMs;
     bool Brake;
     bool LowPass;
     bool TakeoffSound;
@@ -1096,6 +1097,7 @@ struct EffectsOptions {
     float WaterMinSpeed;
     float WaterFullSpeed;
     float WaterMaxHeight;
+    float WaterEdgeStrength;
     float BoostTrailMax;
     float SuperBoostTrailMax;
     int BrakeFadeMs;
@@ -1130,6 +1132,7 @@ struct EffectsOptions {
         optional(s,"WindGain",WindGain,1.6f);
         optional(s,"CrackMs",CrackMs,4500);
         optional(s,"RoadDecalMs",RoadDecalMs,20000);
+        optional(s,"LandingCrackMs",LandingCrackMs,20000);
         optional(s,"Brake",Brake,true);
         optional(s,"LowPass",LowPass,true);
         optional(s,"TakeoffSound",TakeoffSound,false);
@@ -1172,9 +1175,10 @@ struct EffectsOptions {
         optional(s,"RingCameraScale",RingCameraScale,2.8f);
         optional(s,"AirDistortion",AirDistortion,true);
         optional(s,"WaterSprayScale",WaterSprayScale,1.0f);
-        optional(s,"WaterMinSpeed",WaterMinSpeed,55.0f);
+        optional(s,"WaterMinSpeed",WaterMinSpeed,12.0f);
         optional(s,"WaterFullSpeed",WaterFullSpeed,200.0f);
-        optional(s,"WaterMaxHeight",WaterMaxHeight,5.0f);
+        optional(s,"WaterMaxHeight",WaterMaxHeight,1.0f);
+        optional(s,"WaterEdgeStrength",WaterEdgeStrength,0.5f);
         optional(s,"BoostTrailMax",BoostTrailMax,6.0f);
         optional(s,"SuperBoostTrailMax",SuperBoostTrailMax,14.0f);
         optional(s,"BrakeFadeMs",BrakeFadeMs,360);

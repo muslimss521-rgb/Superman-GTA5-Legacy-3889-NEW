@@ -1,5 +1,14 @@
 #pragma once
 namespace BW::Fx {
+// Shared by hovering, forward flight and both boosts. Zero outside the
+// interval, but visibly nonzero at its inclusive upper bound.
+float waterProximity(float gap){
+    float limit=clamp(cfg.Effects.WaterMaxHeight,0,50);
+    if(limit<=0||gap<0||gap>limit)return 0;
+    float edge=clamp(cfg.Effects.WaterEdgeStrength,0,1);
+    float t=1-gap/limit;
+    return edge+(1-edge)*t*t*(3-2*t);
+}
 void hover(){
     if(fx.wash.busy()||fx.launch.pulse.live())return;
     float range=clamp(cfg.Effects.HoverRange,0,12);
@@ -7,13 +16,21 @@ void hover(){
     Surface s=below(frame.pos,range+cfg.Landing.ContactHeight);
     fx.wash.set(250);
     if(!s.valid)return;
+    // LowPass has already tested the actual wave and obstructions.
+    if(s.water){
+        if(!cfg.Effects.LowPass){
+            float wet=waterProximity(frame.pos.z-(s.at.z-.025f));
+            if(wet>0)spark(pack,"bw_splash",s.at,.12f*wet);
+        }
+        return;
+    }
     float u=clamp(1-(frame.pos.z-s.at.z-cfg.Landing.ContactHeight)/range,0,1);
     float intensity=u*u;
     if(intensity<.035f)return;
     fx.wash.set(int(320-140*intensity));
     fx.azimuth=wrap(fx.azimuth+137.5f);
     V p=s.at+radial(s.normal,fx.azimuth*rad)*(.24f+.45f*intensity);
-    spark(pack,s.water?"bw_splash":"bw_gust",p,.12f*intensity);
+    spark(pack,"bw_gust",p,.12f*intensity);
 }
 constexpr Word waveHeight=0xF6829842C06AE524ULL;
 void waterWake(V p,V side,float speed,float proximity){
@@ -38,30 +55,31 @@ void waterWake(V p,V side,float speed,float proximity){
             call(loopScale,spray.id,scale);
             return;
         }
+        // Some installations reject loop handles while accepting bursts.
+        if(fx.waterMist.every(140))spark(pack,"bw_splash",p,scale*.65f);
     }else fx.spray.stop();
 }
-void lowPass(V velocity,bool dry){
-    velocity.z=0;
-    float speed=velocity.length(),z=0;
-    float height=cfg.Landing.ContactHeight+3.5f+clamp((speed-310)*.007f,0,3);
-    bool water=fx.waterKnown;
-    if(water)z=frame.pos.z-fx.lastGap;
-    float gap=frame.pos.z-z;
-    float limit=clamp(cfg.Effects.WaterMaxHeight,0,50);
-    if(water&&gap>=0&&gap<=limit&&limit>0&&speed>=clamp(cfg.Effects.WaterMinSpeed,12,1999)){
-        // Confirm an unobstructed path to the water. Unknown probe results
-        // are not evidence of open water under a bridge or a moving vehicle.
-        int ticket=call(PROBE,frame.pos,frame.pos-up*gap,19,frame.hero,7),hit=0,id=0;
-        alignas(8) Slots point{},normal{};
-        if(ticket&&call(_GET_RAYCAST_RESULT,ticket,&hit,&point,&normal,&id)==2&&
-           (!hit||point.z<z)){
-            V p={frame.pos.x,frame.pos.y,z+.055f};
-            waterWake(p,cross(velocity.normal(),up),speed,clamp(1-gap/limit,0,1));
-            return;
-        }
+bool waterPass(V flat,float speed){
+    float proximity=fx.waterKnown?waterProximity(fx.lastGap):0;
+    if(proximity<=0)return false;
+    float z=frame.pos.z-fx.lastGap;
+    // Never spray through a deck or a vehicle. Use a short non-degenerate
+    // ray even when the actor's origin is exactly on the wave.
+    int ticket=call(PROBE,frame.pos+up*.035f,frame.pos-up*fx.lastGap,19,frame.hero,7),hit=0,id=0;
+    alignas(8) Slots point{},normal{};
+    if(!ticket||call(_GET_RAYCAST_RESULT,ticket,&hit,&point,&normal,&id)!=2||
+       (hit&&point.z>=z))return false;
+    V p={frame.pos.x,frame.pos.y,z+.055f};
+    if(speed>=clamp(cfg.Effects.WaterMinSpeed,12,1999)){
+        waterWake(p,cross(flat.normal(),up),speed,proximity);
+    }else if(cfg.Effects.Hover&&cfg.Effects.WaterSprayScale>0&&fx.waterMist.every(200)){
+        spark(pack,"bw_splash",p,.16f*proximity*clamp(cfg.Effects.WaterSprayScale,0,3));
     }
-    fx.wakePower=0;
-    if(!dry||!fx.pass.every(95))return;
+    return true;
+}
+void dryPass(V velocity,float speed){
+    if(!fx.pass.every(95))return;
+    float height=cfg.Landing.ContactHeight+3.5f+clamp((speed-310)*.007f,0,3);
     Surface s=below(frame.pos-velocity.normal()*1.35f,height);
     if(s.valid&&!s.water)spark(pack,"bw_gust",s.at,.12f*clamp((height-frame.pos.z+s.at.z)/3.5f,0,1));
 }

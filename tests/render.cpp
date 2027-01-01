@@ -55,7 +55,7 @@ int main(){
             immediate->CopyResource(cpu.Get(),back.Get());
             D3D11_MAPPED_SUBRESOURCE read{};
             check(SUCCEEDED(immediate->Map(cpu.Get(),0,D3D11_MAP_READ,0,&read)),"read pixels");
-            int left=0,right=0,tailLeft=0,tailRight=0;
+            int left=0,right=0,tailLeft=0,tailRight=0,edgeLeft=0,edgeRight=0;
             unsigned long long diff=0;
             int innerCloud=0,outerCloud=0,baseWidth=0,nearWidth=0;
             bool shoulder=wake&&p.foot[1].dx<0;
@@ -67,7 +67,7 @@ int main(){
                     check((sample>>24)==0xd0,"scene alpha changed");
                     if(lens)check((sample&255)<=141&&(sample&255)>=51,"lens painted over the scene");
                     if(std::abs(int(sample&255)-int(original[y*w+x]&255))<4)continue;
-                    check(x>2&&y>2&&x<w-3&&y<h-3,"screen corner changed");
+                    check(x>2&&y>2&&x<w-3&&(wake||y<h-3),"screen corner changed");
                     if(x<w/2)++left;else ++right;
                     if(ringOnly){
                         float dx=x+.5f-w*p.x,dy=y+.5f-h*p.y;
@@ -77,7 +77,11 @@ int main(){
                         if(r2>1.09f*1.09f)++outerCloud;
                     }
                     if(wake){
-                        check(y<h-4,"wake failed to evaporate at the camera");
+                        if(y==h-1){
+                            float t=(y+.5f-h*p.foot[0].y)/(h*p.foot[0].dy);
+                            float mid=.5f*w*(p.foot[0].x+p.foot[1].x+t*(p.foot[0].dx+p.foot[1].dx));
+                            if(x<mid)++edgeLeft;else ++edgeRight;
+                        }
                         if(shoulder){
                             if(y>h*.60f&&y<h*.65f)++baseWidth;
                             if(y>h*.76f&&y<h*.81f)++nearWidth;
@@ -102,7 +106,10 @@ int main(){
             if(shoulder)check(left>100&&right==0&&baseWidth>0&&nearWidth>baseWidth,"shoulder wake shape");
             else if(p.live())check(left>100&&right>100,"missing effect on one side");
             else check(!left&&!right,"inactive shader");
-            if(wake)check(tailLeft>20&&tailRight>20,"wake disappeared too early");
+            if(wake){
+                check(tailLeft>20&&tailRight>20,"wake disappeared too early");
+                check(edgeLeft>=3&&edgeRight>=3,"both wakes must reach the last pixel row");
+            }
             if(ringOnly)check(innerCloud>280&&outerCloud>280,"missing soft ring shoulders");
             return diff;
         };
@@ -119,13 +126,17 @@ int main(){
         Packet nearView{};
         nearView.foot[0]={.48f,.59f,-.062f,.41f,.021f,.41f,.75f,.5f};
         nearView.foot[1]={.52f,.59f,.068f,.41f,.021f,.41f,.75f,.5f};
-        test(nearView,"both legs to camera with soft ends",false,true);
-        // Both actual BW64 wakes drift left in straight flight. Verify the
-        // width grows and the tips evaporate on the same side of the view.
+        auto extend=[](Packet& shot){
+            for(auto& foot:shot.foot){foot.dx*=1.4f;foot.dy*=1.4f;}
+        };
+        extend(nearView);
+        test(nearView,"both heel wakes through the bottom edge",false,true);
+        // Both wakes exit to the left of the reticle in straight flight.
         Packet rear{};
         rear.foot[0]={.461f,.586f,-.185f,.414f,.018f,.41f,.75f,.5f};
         rear.foot[1]={.475f,.586f,-.121f,.414f,.018f,.41f,.75f,.5f};
-        test(rear,"right shoulder view",false,true);
+        extend(rear);
+        test(rear,"right shoulder view through last row",false,true);
         Packet mist{};mist.mistX=mist.mistY=.5f;mist.mistRadius=.13f;mist.mist=.35f;
         auto cloud=test(mist,"mist");
         mist.angle=.72f;
@@ -134,6 +145,7 @@ int main(){
         std::fill(original.begin(),original.end(),0xd0f7f7f7u);
         test(p,"heels against bright sky");
         test(nearView,"long wakes against bright sky",false,true);
+        test(rear,"both wakes at screen edge on bright sky",false,true);
         test(mist,"mist against bright sky");
         p={};p.x=p.y=.5f;p.radius=.25f;p.ring=.78f;
         test(p,"rings against bright sky");

@@ -1,0 +1,75 @@
+{
+    auto saved=frame;
+    auto savedFlight=flight;
+    auto opts=cfg.Effects;
+    bool installed=groundInstalled,ready=packReady;
+    Time oldTime=now;
+    Fx::reset();flight={};groundInstalled=packReady=false;
+    cfg.Effects.RoadDecalMs=cfg.Effects.CrackMs=0;
+    assert(cfg.Effects.LandingCrackMs==20000);
+    frame.pos={};frame.cam={0,-4,1.3f};frame.actual={};
+    altitude=1;surfaceNormal=1;surfaceStatus=2;grade=.22f;
+    supportObject=0;surfaceMaterial=1002;fxWater=fxGrass=missingEdge=false;
+    using Mode=Fx::Landing;
+    auto contact=[](Mode mode){
+        auto s=Fx::solidBelow(frame.pos,3);
+        assert(s.valid);
+        float speed=mode==Mode::Hard?100.f:mode==Mode::Soft?2.f:10.f;
+        Fx::events.contact={mode,s,speed,up*(-speed)};
+        Fx::tick();
+    };
+    auto live=[](){
+        int n=0;
+        for(auto& m:Fx::fx.cracks.marks)if(m.life)++n;
+        return n;
+    };
+    auto completeMark=[](){
+        for(int i=1;i<6;++i){now+=22;Fx::tick();}
+    };
+    int shock=shockwaves;
+    for(Mode mode:{Mode::Soft,Mode::Normal,Mode::Hard}){
+        Fx::reset();now=0xffffff10u;
+        triangles=0;contact(mode);
+        assert(live()==1&&triangles>0&&!roadLive&&!liveProps());
+        completeMark();
+        for(auto& m:Fx::fx.cracks.marks)if(m.life){
+            assert(m.count==(mode==Mode::Hard?47:mode==Mode::Normal?29:12));
+            for(int i=0;i<m.count;++i){
+                auto& cut=m.cuts[i];
+                V p=(cut.c+cut.d)*.5f;
+                assert(fabs((p-m.centre).dot(m.normal)-.013f)<.002f);
+                assert((cut.c-cut.d).length()<(cut.a-cut.b).length());
+            }
+            V tip=m.cuts[0].c;
+            frame.cam.x=5;now=m.start+15000;triangles=0;Fx::tick();
+            assert(triangles>=4*m.count&&(m.cuts[0].c-tip).length()==0);
+            now=m.start+19990;peakOpacity=0;Fx::tick();assert(peakOpacity>0&&peakOpacity<10);
+            now+=10;triangles=0;Fx::tick();assert(!live()&&!triangles);
+        }
+    }
+    assert(shockwaves==shock);
+    puts("PASS BW65 soft, normal and hard cracks follow slopes without YDR, decal or YPT, fade and expire across timer wrap");
+
+    grade=0;surfaceMaterial=1003;missingEdge=true;
+    Fx::reset();contact(Mode::Hard);completeMark();
+    for(auto& m:Fx::fx.cracks.marks)if(m.life){
+        assert(m.count>0&&m.count<47);
+        for(int i=0;i<m.count;++i)assert((m.cuts[i].c.x+m.cuts[i].d.x)*.5f<=1.f);
+    }
+    missingEdge=false;Fx::reset();
+    fxWater=true;waterLevel=-.65f;contact(Mode::Hard);assert(!live());
+    fxWater=false;supportObject=22;contact(Mode::Hard);assert(!live());
+    supportObject=0;surfaceMaterial=1005;contact(Mode::Normal);assert(!live());
+    surfaceMaterial=1001;cfg.Effects.LandingCrackMs=0;contact(Mode::Soft);assert(!live());
+    cfg.Effects.LandingCrackMs=20000;
+    for(int i=0;i<5;++i){
+        now+=50;frame.pos.x=i*4.f;contact(Mode::Hard);
+        assert(live()==(i<3?i+1:3));
+    }
+    contact(Mode::Soft);assert(live()==3);
+    frame.cam.x=90;now+=2000;triangles=0;Fx::tick();assert(!triangles);
+    Fx::reset();assert(!live());
+    puts("PASS BW65 bounded ground marks stop at ledges, skip water, metal and vehicles, no long distance draws");
+    now=oldTime;frame=saved;flight=savedFlight;cfg.Effects=opts;
+    groundInstalled=installed;packReady=ready;altitude=1;waterLevel=-.5f;
+}

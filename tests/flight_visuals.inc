@@ -50,8 +50,10 @@
                 assert((nx-hx)*f.dx+(ny-hy)*f.dy>0);
                 if(!bank&&!dive)assert(f.dx<0&&f.dy>0);
                 float x=f.x+f.dx,y=f.y+f.dy;
-                assert(x>=-.0001f&&x<=1.0001f&&y>=-.0001f&&y<=1.0001f);
-                assert(x<.001f||x>.999f||y<.001f||y>.999f);
+                assert(x<0||x>1||y<0||y>1);
+                float ex=f.x+f.dx/1.4f,ey=f.y+f.dy/1.4f;
+                assert(ex>=-.0001f&&ex<=1.0001f&&ey>=-.0001f&&ey<=1.0001f);
+                assert(ex<.001f||ex>.999f||ey<.001f||ey>.999f);
                 assert(fabs(f.dx)+fabs(f.dy)>.29f);
             }
         }

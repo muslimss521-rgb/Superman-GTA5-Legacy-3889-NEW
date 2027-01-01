@@ -33,6 +33,9 @@ void touchdown(){
         float size=soft?cfg.Effects.SoftDustScale:cfg.Effects.HardDustScale*(.55f+clamp(c.speed/140.f,0,.8f));
         fx.budget.emit("scr_burial_dirt",s.at,size,true,burial);
     }
+    // Use the unshifted ground hit. The effect particle is deliberately
+    // lifted by visible(), while the crack follows the actual surface.
+    if(!s.water&&!s.object&&kind(s)!=Kind::Metal)fx.cracks.place(c.support,c.kind,c.speed);
     if(c.kind==Landing::Hard){
         hardLanding(s,c);
         return;

@@ -134,11 +134,17 @@ bool prepare(Text path){
     candidate.load();
     // Upgrade the unmodified BW60/61 speed defaults in memory only. Explicit
     // values in the new profile and custom values in old profiles win.
-    bool legacy=true,legacyCamera=true;
+    bool legacy=true,legacyCamera=true,legacyWater=true;
     for(int i=0;i<count;++i){
         if(is(fields[i].section,"Hover")&&is(fields[i].key,"TakeoffHeight"))legacy=false;
+        if(is(fields[i].section,"Effects")&&is(fields[i].key,"WaterEdgeStrength"))legacyWater=false;
         if(is(fields[i].section,"Camera")&&(is(fields[i].key,"FastFrameSide")||
                                            is(fields[i].key,"FastFrameDrop")))legacyCamera=false;
+    }
+    // Migrate only the previous defaults. The user's INI stays untouched.
+    if(legacyWater){
+        if(candidate.Effects.WaterMaxHeight==5.f)candidate.Effects.WaterMaxHeight=1.f;
+        if(candidate.Effects.WaterMinSpeed==55.f)candidate.Effects.WaterMinSpeed=12.f;
     }
     // Upgrade the stock BW63 distance curve together. Keep custom ranges intact.
     auto& camera=candidate.Camera;

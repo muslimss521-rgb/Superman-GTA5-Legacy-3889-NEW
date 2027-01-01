@@ -21,16 +21,21 @@ bool projectWake(const FlightView& view,V heel,V direction,Screen::Strip& s){
     float z=relative.dot(frame.dir);
     if(z<.1f||!view.point(heel,s.x,s.y))return false;
     float approach=-direction.dot(frame.dir);
-    float reach=approach>.05f?(z+1.f)/approach:z+1.f;
+    // A heel pointing back through the camera continues two metres
+    // beyond its plane. Never perspective-divide the rear half of a ray.
+    float reach=approach>.05f?(z+2.f)/approach:z+2.f;
     float visible=reach;
     if(z-reach*approach<.06f)visible=(z-.06f)/approach;
     float scale=visible/clamp(z-visible*approach,.06f,1000.f);
     float dx=(direction.dot(frame.right)+relative.dot(frame.right)*approach/z)*view.focus/view.aspect;
     float dy=-(direction.dot(frame.vertical)+relative.dot(frame.vertical)*approach/z)*view.focus;
-    // Keep the entire visible ray, including during sharp banks. The shader
-    // dissipates it toward the nearer of the viewport edge and near plane.
+    // Leave room outside the viewport for the fade. Clipping the path
+    // exactly to the frame would make its last visible pixels transparent.
     auto trim=[&](float start,float d){
-        if(fabs(d)>.000001f)scale=clamp(scale,0,((d>0?1.f:0.f)-start)/d);
+        if(fabs(d)>.000001f){
+            float edge=((d>0?1.f:0.f)-start)/d;
+            scale=clamp(scale,0,1.4f*edge);
+        }
     };
     trim(s.x,dx);trim(s.y,dy);
     s.dx=dx*scale;s.dy=dy*scale;

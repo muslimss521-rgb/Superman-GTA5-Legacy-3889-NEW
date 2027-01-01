@@ -50,7 +50,9 @@ float trail(float2 uv,float4 path,float4 layer,float2 metric,float seed) {
     float spread=y/max(.10,layer.w);
     float core=layer.z*(.44*exp2(-1.30*spread*spread)+.12*filaments);
     float fringe=layer.y*exp2(-2.2*y*y)*(.51+.29*detail+.24*puff);
-    float tail=1-smoothstep(.57,1,t);
+    // The projected ray passes the frame edge near t=0.714. Keep the
+    // plume visible there. Release fading still comes from layer.yz.
+    float tail=1-smoothstep(.69,1,t);
     float fade=smoothstep(0,.016,t)*tail*(1-smoothstep(.8,1.3,abs(y)));
     return (core+(1-core)*fringe)*fade*(.85+.11*puff+.09*detail+.025*sway);
 }

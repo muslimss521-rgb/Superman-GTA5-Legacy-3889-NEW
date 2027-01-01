@@ -1,5 +1,6 @@
 #pragma once
 #include "ground_break.hpp"
+#include "landing_cracks.hpp"
 #include "screen.hpp"
 namespace BW::Fx {
 Surface visible(Surface s,V pos,float range){
@@ -61,7 +62,6 @@ struct Spread {
     V drift;
     int bits,clouds;
 };
-constexpr Word drawPoly=0xAC26716048436851ULL;
 V radial(V axis,float a);
 void report(Text effect,int id,Text slot){
     if(!id||cfg.Effects.DebugFx){
@@ -267,7 +267,7 @@ struct Runtime {
     V mistPoint;
     float mistAlpha,mistSize;
     Timer cloudRetry;
-    Timer sprayRetry,packGrace;
+    Timer sprayRetry,waterMist,packGrace;
     struct WaveClock {
         Time start;
         bool started;
@@ -295,6 +295,7 @@ struct Runtime {
     Pulse cloud,sonic,ripple,brake,prints[6];
     bool waterContact;
     GroundBreaks ground;
+    LandingCracks cracks;
     Timer wash,step,pass,volumeTick;
     int foot,wind,volume;
     float gain,azimuth,speed,bend;

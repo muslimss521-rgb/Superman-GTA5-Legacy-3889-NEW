@@ -412,19 +412,21 @@
         assert(!Fx::fx.landings[3]);fxWater=false;
     }
     packReady=false;Fx::reset();flight.current=State::FlightNormal;input.y=1;
-    fxWater=true;waterLevel=-1;altitude=10;frame.actual={0,45,0};dt=.016f;
+    assert(cfg.Effects.WaterMaxHeight==1.f&&cfg.Effects.WaterMinSpeed==12.f);
+    fxWater=true;waterLevel=-1;altitude=10;frame.actual={0,11,0};dt=.016f;
     triangles=0;
     for(int i=0;i<8;i++){now+=16;frame.pos=frame.pos+frame.actual*dt;Fx::tick();}
     assert(!triangles&&!Fx::fx.wakePower&&!Fx::fx.spray.id);
-    frame.actual={0,55,0};now+=16;Fx::tick();
+    frame.actual={0,12,0};now+=16;Fx::tick();
     assert(Fx::fx.wakePower>0&&!Fx::fx.spray.id);
     float low=Fx::fx.wakePower;
     flight.current=State::SuperBoost;frame.actual={0,310,0};now+=16;frame.pos=frame.pos+frame.actual*dt;Fx::tick();
     assert(Fx::fx.wakePower>low);
     float peak=Fx::fx.wakePower;
     frame.actual={0,200,0};now+=16;Fx::tick();assert(Fx::fx.wakePower==peak);
-    waterLevel=-5.01f;now+=16;Fx::tick();assert(!Fx::fx.wakePower);
-    waterLevel=-4.5f;now+=16;Fx::tick();assert(Fx::fx.wakePower>0);
+    assert(fabs(peak-.5f)<.001f);
+    waterLevel=-1.001f;now+=16;Fx::tick();assert(!Fx::fx.wakePower);
+    waterLevel=-.5f;now+=16;Fx::tick();assert(Fx::fx.wakePower>peak);
     waterLevel=-1;
     altitude=.6f;now+=16;Fx::tick();assert(!Fx::fx.wakePower);
     altitude=12;waterLevel=-8;now+=16;Fx::tick();assert(!Fx::fx.wakePower);
@@ -432,8 +434,31 @@
     assert(Fx::fx.submerged&&is(lastParticle,"bw_splash"));
     waterLevel=-2;now+=200;Fx::crossing(true,false);
     assert(!Fx::fx.submerged&&is(selectedAsset,Fx::pack));
+    Fx::reset();frame.pos={};flight.current=State::HoverIdle;input.y=0;
+    frame.actual={};waterLevel=-1.01f;before=particles;now+=300;Fx::tick();
+    assert(particles==before);
+    waterLevel=-1.f;now+=16;Fx::tick();
+    assert(particles==before+1&&is(lastParticle,"bw_splash")&&!Fx::fx.spray.id);
+    input.y=1;
+    for(float speed:{40.f,300.f,750.f}){
+        flight.current=speed<100?State::FlightNormal:speed<500?State::Boost:State::SuperBoost;
+        frame.actual={0,speed,0};
+        int startsBefore=packStarts[2],endsBefore=packStops[2];
+        waterLevel=-1.001f;now+=16;Fx::tick();assert(!Fx::fx.spray.id);
+        waterLevel=-1;now+=16;Fx::tick();
+        assert(Fx::fx.spray.id==17&&Fx::fx.wakePower>0&&packStarts[2]==startsBefore+1);
+        assert(fabs(wavePosition[2].z+.945f)<.001f);
+        float atEdge=Fx::fx.wakePower;
+        waterLevel=-.45f;now+=16;Fx::tick();
+        assert(Fx::fx.wakePower>atEdge&&packStarts[2]==startsBefore+1);
+        waterLevel=-1.001f;now+=16;Fx::tick();
+        assert(!Fx::fx.spray.id&&!Fx::fx.wakePower&&packStops[2]==endsBefore+1);
+    }
+    waterLevel=-1;cfg.Effects.WaterMaxHeight=0;now+=16;Fx::tick();
+    assert(!Fx::fx.wakePower&&!Fx::fx.spray.id);
+    cfg.Effects.WaterMaxHeight=1;
     packReady=false;fxWater=false;input.y=0;frame.pos={};
-    puts("PASS water wake from 55 m/s, saturation at 200 m/s, bridge and 5 m cutoff");
+    puts("PASS BW65 wave surface cutoff at 1.000 m, no wake at 1.001 m, hover, cruise, boosts, bridge and submersion");
     Fx::reset();triangles=peakOpacity=0;
     Fx::superboost(true,up,400);
     assert(!Fx::fx.ring.id&&!triangles);
@@ -586,6 +611,8 @@
     Fx::reset();assets=false;before=particles;hit(Fx::Landing::Hard,90);
     assert(Fx::fx.cloud.live());
     assets=true;now+=120;Fx::tick();assert(particles==before&&!Fx::fx.slam.pulse.live());
+    // Isolate the dust fallback. Persistent cracks have a separate lifetime.
+    cfg.Effects.LandingCrackMs=0;
     for(auto mode:{Fx::Landing::Hard,Fx::Landing::Normal,Fx::Landing::Soft}){
         Fx::reset();particleOK=false;triangles=0;
         hit(mode,40);
@@ -593,7 +620,7 @@
         now+=120;triangles=0;Fx::tick();assert(triangles>=352);
         now+=5000;triangles=0;Fx::tick();assert(!triangles&&!Fx::fx.cloud.live());
     }
-    particleOK=true;
+    particleOK=true;cfg.Effects.LandingCrackMs=shippedEffects.LandingCrackMs;
     puts("PASS independent landing geometry on rejected particle native, expiry and reset");
     surfaceStatus=1;assert(!Fx::below(frame.pos,3).valid);surfaceStatus=2;
     Fx::reset();
