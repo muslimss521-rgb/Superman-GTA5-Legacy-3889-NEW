@@ -5,6 +5,7 @@
 #include "flight.hpp"
 #include "boost.hpp"
 #include "superboost.hpp"
+#include "screen_flight.hpp"
 #include "turns.hpp"
 #include "brake.hpp"
 #include "hard_landing.hpp"
@@ -94,6 +95,7 @@ void tick(V correction={}){
         if(sonic&&measured)fx.sonicSpeed=speed;
         else if(!sonic)fx.sonicSpeed=0;
         if(measured)fx.trailSpeed=trailMps;
+        if(axis.length()>.5f)fx.trailAxis=axis;
         // The distance curve fills the path without restarting either layer.
         boost(trailMps,sonic);
     }
@@ -108,6 +110,7 @@ void tick(V correction={}){
     bool allowWave=air&&!fx.submerged&&e.SuperBoost&&cfg.Flight.SonicBoom;
     if(!allowWave){clearWave();fx.wasSuper=false;}
     else superboost(sonic,axis,speed);
+    screenFlight(air);
     wind(sonic&&e.SuperBoost?2:fast&&e.Boost?1:0);
     fx.wasPowered=fast;fx.axis=axis;fx.speed=speed;
     fx.lastPos=frame.pos;fx.sample=now;fx.sampled=true;
@@ -120,9 +123,11 @@ void tick(V correction={}){
             if(trailSources[i].foot>=0)++feet[trailSources[i].foot];
         }
         char summary[112];
-        sprintf(summary,"YPT %s  Trails %d/%d  Feet %d/%d  Ring %d",
-            fx.custom?"OK":"missing",trailsLive,wanted,feet[0],feet[1],int(fx.ring.id!=0));
-        label(summary,.32f,.16f,.34f);
+        sprintf(summary,"YPT %s  Trails %d/%d  Feet %d/%d  Ring %d  Lens %d/2  %s",
+            fx.custom?"loaded":"missing",trailsLive,wanted,feet[0],feet[1],int(fx.ring.id!=0),
+            int(fx.echo.id!=0)+int(fx.slowWave.id!=0),
+            fx.usingScreen?Screen::status():!e.ScreenFlightFx||Screen::available()?"native":Screen::status());
+        label(summary,.24f,.16f,.34f);
     }
     if(e.DebugFx){
         char msg[160];
@@ -130,7 +135,7 @@ void tick(V correction={}){
             fx.budget.used,fx.budget.count,fx.fronts,fx.stops,fx.landings[1],fx.landings[2],fx.landings[3]);
         label(msg,.025f,.045f,.32f);
         sprintf(msg,"YPT %s  Outer %d/%d  Inner %d/%d  Hands %d/%d",
-            fx.custom?"OK":"missing",fx.trails[0].id,fx.trails[1].id,fx.trails[2].id,fx.trails[3].id,
+            fx.custom?"loaded":"missing",fx.trails[0].id,fx.trails[1].id,fx.trails[2].id,fx.trails[3].id,
             fx.trails[4].id,fx.trails[5].id);
         label(msg,.025f,.07f,.32f);
         sprintf(msg,"Slow %d  Sonic %d  Refraction %d  Lost %u/%u  Failed %u",

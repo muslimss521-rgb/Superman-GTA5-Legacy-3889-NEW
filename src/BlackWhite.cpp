@@ -73,7 +73,7 @@ void enable(){
     if(cfg.General.NoRagdoll)call(SET_PED_CAN_RAGDOLL,frame.hero,0);
     for(auto& list:pool)list.loaded=false;
     logLine(call(DOES_ANIM_DICT_EXIST,v4Dict)?"Flight V4 registered":"Flight V4 missing, using legacy",v4Dict);
-    enabled=true;notify("BlackWhite BW60 ON");
+    enabled=true;notify("BlackWhite BW61 ON");
 }
 void updateMod(bool startup){
     int hero=call(PLAYER_PED_ID);
@@ -186,8 +186,9 @@ void script(){
         logLine("Missing or incomplete profile:",path);
         do{scriptWait(1500);}while(!configure(path));
     }
-    logLine("BlackWhite BW60 ready. Flight dictionary:",cfg.Flight.HoverDict);
+    logLine("BlackWhite BW61 ready. Flight dictionary:",cfg.Flight.HoverDict);
     logLine("Optional beam pack:",cfg.Lasers.BeamDlcName);
+    logLine("Flight FX renderer",Screen::status());
     bool first=true;Time last=GetTickCount();
     for(;;){
         now=GetTickCount();dt=clamp(float(now-last)*.001f,.001f,.1f);last=now;
@@ -226,8 +227,12 @@ void*){
             !bind(hook,api.peds,"?worldGetAllPeds@@YAHPEAHH@Z")||
             !bind(hook,api.cars,"?worldGetAllVehicles@@YAHPEAHH@Z")||
             !bind(hook,api.objects,"?worldGetAllObjects@@YAHPEAHH@Z"))return 0;
+        Screen::attach(hook);
         api.subscribe(h,script);
-    }else if(reason==0&&api.remove)api.remove(h);
+    }else if(reason==0&&api.remove){
+        Screen::detach();
+        api.remove(h);
+    }
     return 1;
 }
 #endif

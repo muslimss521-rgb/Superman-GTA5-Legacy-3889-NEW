@@ -8,7 +8,7 @@ float modeSpeed(bool super){
 }
 void loadVapor(){
     bool custom=call(HAS_NAMED_PTFX_ASSET_LOADED,pack)!=0;
-    if(!custom){
+    if(!custom||!fx.requestedPack){
         call(REQUEST_NAMED_PTFX_ASSET,pack);
         fx.requestedPack=true;
     }
@@ -41,7 +41,7 @@ float limbAlpha(int i){
     return clamp(e.FootTrailAlpha,0,1)*clamp(alpha,0,1);
 }
 void fadeTrails(){
-    bool live=false;
+    bool live=fx.lastAlpha>0;
     for(auto& trail:fx.trails)if(trail.id)live=true;
     if(!live)return;
     if(!fx.fading){fx.fadeStart=now;fx.fading=true;}
@@ -64,13 +64,14 @@ void boost(float speed,bool super){
     if(cfg.Effects.AirTrailAlpha<=0){stopTrails();return;}
     fx.lastAlpha=clamp(strength,0,1);
     float fullScale=clamp(trailScale(speed)*size,.05f,10);
+    fx.trailSize=fullScale;
     // Both layers use the same local heel position. A missing layer retries
     // independently without stopping the other foot or its wider trail.
     for(int i=0;i<trailCount;i++){
         const auto& src=trailSources[i];
         auto& trail=fx.trails[i];
         float alpha=limbAlpha(i);
-        if(alpha<=0){trail.stop();fx.retry[i]={};continue;}
+        if(alpha<=0||(src.foot>=0&&preferScreen())){trail.stop();fx.retry[i]={};continue;}
         float scale=src.inner?clamp(fullScale*clamp(cfg.Effects.FootTrailInnerScale,.1f,1),.05f,10):fullScale;
         if(trail.id&&!call(loopAlive,trail.id)){
             if(cfg.Effects.DebugFx)logLine("Trail expired",src.label);
@@ -91,7 +92,8 @@ void boost(float speed,bool super){
             };
             if(cfg.Effects.AirTrailPedBone)trail.id=attach(loopPedBone);
             if(!trail.id)trail.id=attach(loopBone);
-            report(name,trail.id,src.label);
+            if(trail.id||cfg.Effects.DebugFx||fx.logRetry.every(2500))
+                report(name,trail.id,src.label);
             if(!trail.id)++fx.failedStarts;
             else call(loopColour,trail.id,1.f,1.f,1.f,0);
         }

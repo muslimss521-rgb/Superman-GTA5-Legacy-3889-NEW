@@ -132,7 +132,11 @@
     packAccept=false;triangles=0;now+=16;Fx::tick();now+=95;Fx::tick();
     assert(!Fx::fx.ring.id&&!Fx::fx.trails[0].id&&!triangles);
     assert(Fx::fx.failedStarts&&mistStarts==beforeMist);
-    puts("PASS no substitute particles when YPT starts are rejected");
+    assert(strstr(trailStatus,"YPT loaded  Trails 0/4")&&strstr(trailStatus,"Ring 0  Lens 0/2  DX11"));
+    assert(Screen::last.ring>0&&Screen::last.fast>0&&Screen::last.slow>0);
+    assert(Screen::last.foot[0].inner>0&&Screen::last.foot[1].outer>0);
+    assert(!screenRects&&!triangles);
+    puts("PASS BW61 all game handles rejected, same-frame mask fallback without GTA primitives");
     Fx::reset();packAccept=true;
     cfg.Effects.AirDistortion=false;
     now+=16;Fx::tick();now+=100;Fx::tick();
@@ -231,13 +235,14 @@
     packReady=false;flight.air=true;flight.current=State::SuperBoost;
     Fx::fx.preload.set(500);now+=16;Fx::tick();
     assert(!Fx::fx.custom&&!Fx::fx.ring.id&&!Fx::fx.trails[0].id&&mistStarts==beforeMist);
+    assert(Screen::last.ring>0&&Screen::last.fast>0&&Screen::last.slow>0);
     packReady=true;now+=310;Fx::tick();
-    together();assert(waveStart[0]==now);
-    for(int i=0;i<7;i++){now+=100;Fx::tick();}
-    assert(!Fx::fx.ring.id&&!Fx::fx.echo.id&&Fx::fx.slowWave.id);
-    now+=49;Fx::tick();assert(Fx::fx.slowWave.id);
-    ++now;Fx::tick();assert(!Fx::fx.slowWave.id);
-    puts("PASS late YPT readiness preserves 750 ms after slow wave start");
+    assert(!Fx::fx.ring.id&&!Fx::fx.echo.id&&!Fx::fx.slowWave.id);
+    assert(Screen::last.ring>0&&!Screen::last.fast&&Screen::last.slow>0);
+    for(int i=0;i<4;i++){now+=100;Fx::tick();}
+    now+=39;Fx::tick();assert(!Screen::last.ring&&Screen::last.slow>0);
+    ++now;Fx::tick();assert(!Screen::last.live());
+    puts("PASS late YPT readiness cannot replay a front behind the camera");
     Fx::reset();assert(mistStarts==mistStops);
     puts("PASS no external fallback when pack is missing");
     isFlightTest=false;flight={};altitude=1;frame.actual={};
@@ -404,16 +409,22 @@
     assert(!Fx::fx.ring.id&&!Fx::fx.echo.id&&!Fx::fx.slowWave.id);
     rejectWave=0;
     ++now;Fx::superboost(true,up,400);
-    assert(!Fx::fx.ring.id&&!Fx::fx.echo.id&&!Fx::fx.slowWave.id);
+    assert(!Fx::fx.ring.id&&Fx::fx.echo.id&&Fx::fx.slowWave.id);
+    assert(waveStart[1]==now&&waveStart[3]==now);
+    Fx::screenFlight(true);
+    assert(Screen::last.ring>0&&!Screen::last.fast&&!Screen::last.slow);
     rejectWave=-1;
-    now+=50;Fx::superboost(true,up,400);together();assert(waveStart[0]==now);
-    Fx::superboost(false,up,100);together();
+    now+=50;Fx::superboost(true,up,400);
+    assert(waveStart[0]==now&&waveStart[1]+50==now&&waveStart[3]+50==now);
+    assert(Fx::fx.waveClock.start==now-50);
+    Fx::superboost(false,up,100);Fx::screenFlight(true);
+    assert(Fx::fx.ring.id&&Fx::fx.echo.id&&Fx::fx.slowWave.id&&!Screen::last.live());
     now+=410;Fx::superboost(false,up,100);
     assert(!Fx::fx.ring.id&&!Fx::fx.echo.id&&Fx::fx.slowWave.id&&packStarts[0]==packStops[0]);
     now+=340;Fx::superboost(false,up,100);
     assert(!Fx::fx.slowWave.id);
     cfg.Effects.RingDelayMs=0;
-    puts("PASS shared delay, rejected ring, same-frame retry and release");
+    puts("PASS BW61 rejected ring never blocks either refraction, no duplicate on recovery");
     {
         auto saved=frame;
         Fx::reset();Fx::loadVapor();
@@ -438,6 +449,54 @@
         assert(!Fx::fx.waveClock.started&&!Fx::fx.ring.id&&!Fx::fx.echo.id&&!Fx::fx.slowWave.id);
         frame=saved;
         puts("PASS missing layer recovers on the original timeline, turn and wide FOV stay centred");
+    }
+    {
+        auto saved=frame;
+        auto options=cfg.Effects;
+        auto state=flight.current;
+        bool oldFlightTest=isFlightTest;
+        float oldDt=dt;
+        isFlightTest=true;
+        packReady=packAccept=true;flight.current=State::SuperBoost;
+        frame.dir={0,1,0};frame.right={1,0,0};frame.vertical=up;
+        frame.pos={0,0,40};frame.actual={0,710,0};
+        cfg.Effects.BoostTrailAlpha=.55f;
+        for(int fps:{30,47,60,120}){
+            Fx::reset();dt=1.f/fps;
+            cfg.Effects.ScreenFlightFx=1;
+            packAccept=false;
+            Fx::fx.chase.id=27;Fx::fx.chase.view=80;
+            Time start=now;
+            for(int i=0;i<fps;++i){
+                now=start+i*1000/fps;
+                frame.pos.y+=710*dt;frame.cam=frame.pos+V{.48f,-5.3f,-.2f};
+                Fx::tick();
+                auto& p=Screen::last;
+                assert(p.foot[0].x<p.foot[1].x&&p.foot[0].dx<p.foot[1].dx);
+                assert(p.foot[0].inner>0&&p.foot[1].outer>0);
+                assert((p.ring>0)==(now-start<350));
+                assert((p.fast>0)==(now-start<250));
+                assert((p.slow>0)==(now-start<750));
+            }
+            packAccept=true;now+=60;Fx::tick();
+            assert(!Screen::last.live());
+            cfg.Effects.ScreenFlightFx=2;now+=16;Fx::tick();
+            assert(!Fx::fx.trails[0].id&&Screen::last.foot[0].inner>0);
+            flight.current=State::BoostExit;now+=16;Fx::tick();now+=90;Fx::tick();
+            assert(fabs(Screen::last.foot[0].inner-.5f)<.001f);
+            now+=91;Fx::tick();assert(!Screen::last.live());
+            flight.current=State::SuperBoost;
+        }
+        Fx::reset();packReady=false;cfg.Effects.ScreenFlightFx=0;
+        now+=16;Fx::tick();assert(!Screen::last.live());
+        cfg.Effects.ScreenFlightFx=1;cfg.Effects.AirDistortion=false;
+        now+=16;Fx::tick();assert(Screen::last.ring>0&&!Screen::last.fast&&!Screen::last.slow);
+        Screen::supported=false;now+=16;Fx::tick();assert(!Screen::last.live());
+        Screen::supported=true;now+=16;Fx::tick();assert(Screen::last.live());
+        assert(Screen::fresh(29,0xfffffff0u)&&!Screen::fresh(150,0xfffffff0u));
+        Fx::reset();assert(!Screen::last.live());
+        frame=saved;cfg.Effects=options;flight.current=state;isFlightTest=oldFlightTest;dt=oldDt;
+        puts("PASS BW61 2556 km/h, 30/47/60/120 FPS, projected feet, fade, clocks, recovery and reset");
     }
     packReady=false;frame.cam=oldCam;frame.dir=oldDir;
     flight={};altitude=1;frame.actual={};Fx::reset();

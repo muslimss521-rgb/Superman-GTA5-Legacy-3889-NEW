@@ -1,0 +1,86 @@
+// Headless D3D11 test. The WARP rasterizer executes the release shaders and
+// reads a real render target back. No game installation or desktop is needed.
+#include "../src/effects/screen_d3d.cpp"
+#include <cstdio>
+#include <cstdlib>
+#include <vector>
+
+using namespace BW::Screen;
+using Microsoft::WRL::ComPtr;
+static void check(bool result,const char* why){
+    if(!result){std::fprintf(stderr,"FAIL %s\n",why);std::exit(1);}
+}
+static void (*callback)(void*)=nullptr;
+__declspec(dllexport) void presentCallbackRegister(void (*cb)(void*)){callback=cb;}
+__declspec(dllexport) void presentCallbackUnregister(void (*cb)(void*)){
+    check(callback==cb,"removed wrong callback");callback=nullptr;
+}
+
+int main(){
+    attach(GetModuleHandleA(nullptr));
+    check(callback&&available(),"ScriptHookV Present callback signatures");
+    detach();check(!callback&&!available(),"unregister");
+    ComPtr<ID3D11Device> device;
+    ComPtr<ID3D11DeviceContext> immediate;
+    check(SUCCEEDED(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_WARP,nullptr,0,nullptr,0,
+          D3D11_SDK_VERSION,&device,nullptr,&immediate)),"WARP creation");
+    Renderer graphics;
+    for(unsigned w:{640u,800u}){
+        constexpr unsigned h=400;
+        std::vector<unsigned> original(w*h);
+        for(unsigned y=0;y<h;++y)for(unsigned x=0;x<w;++x){
+            unsigned grey=(((x/5)+(y/5))&1)?52:140;
+            original[y*w+x]=0xd0000000u|grey*0x010101u;
+        }
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width=w;desc.Height=h;
+        desc.MipLevels=desc.ArraySize=desc.SampleDesc.Count=1;
+        desc.Format=w==640?DXGI_FORMAT_R8G8B8A8_UNORM:DXGI_FORMAT_B8G8R8A8_UNORM;
+        desc.BindFlags=D3D11_BIND_RENDER_TARGET;
+        ComPtr<ID3D11Texture2D> back,cpu;
+        check(SUCCEEDED(device->CreateTexture2D(&desc,nullptr,&back)),"back buffer");
+        desc.Usage=D3D11_USAGE_STAGING;desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;desc.BindFlags=0;
+        check(SUCCEEDED(device->CreateTexture2D(&desc,nullptr,&cpu)),"readback buffer");
+        auto test=[&](Packet p,const char* name,bool lens=false){
+            immediate->UpdateSubresource(back.Get(),0,nullptr,original.data(),w*4,0);
+            immediate->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_LINELIST);
+            check(graphics.draw(back.Get(),p),"draw");
+            D3D11_PRIMITIVE_TOPOLOGY topology;
+            immediate->IAGetPrimitiveTopology(&topology);
+            check(topology==D3D11_PRIMITIVE_TOPOLOGY_LINELIST,"context state restore");
+            immediate->CopyResource(cpu.Get(),back.Get());
+            D3D11_MAPPED_SUBRESOURCE read{};
+            check(SUCCEEDED(immediate->Map(cpu.Get(),0,D3D11_MAP_READ,0,&read)),"read pixels");
+            int left=0,right=0;
+            for(unsigned y=0;y<h;++y){
+                auto row=reinterpret_cast<unsigned*>(static_cast<unsigned char*>(read.pData)+read.RowPitch*y);
+                for(unsigned x=0;x<w;++x){
+                    auto sample=row[x];
+                    check((sample>>24)==0xd0,"scene alpha changed");
+                    if(lens)check((sample&255)<=141&&(sample&255)>=51,"lens painted over the scene");
+                    if(std::abs(int(sample&255)-int(original[y*w+x]&255))<4)continue;
+                    check(x>2&&y>2&&x<w-3&&y<h-3,"screen corner changed");
+                    if(x<w/2)++left;else ++right;
+                }
+            }
+            immediate->Unmap(cpu.Get(),0);
+            std::printf("WARP %ux%u %s: %d / %d changed pixels\n",w,h,name,left,right);
+            if(p.live())check(left>100&&right>100,"missing effect on one side");
+            else check(!left&&!right,"inactive shader");
+        };
+        Packet p{};
+        test(p,"off");
+        p.foot[0]={.47f,.49f,-.08f,.23f,.025f,.55f,1,.5f};
+        p.foot[1]={.53f,.49f,.08f,.23f,.025f,.55f,1,.5f};
+        test(p,"heels");
+        p={};p.x=p.y=.5f;p.radius=.25f;p.ring=1;
+        test(p,"rings");
+        p.ring=0;p.fastRadius=.26f;p.fast=.027f;
+        test(p,"fast refraction",true);
+        p.fast=0;p.slowRadius=.29f;p.slow=.016f;
+        test(p,"slow refraction",true);
+        p.ring=1;p.fast=.027f;
+        test(p,"rings with both lenses");
+    }
+    std::puts("PASS D3D11, independent BC3 masks, refraction, resize and state restoration");
+}

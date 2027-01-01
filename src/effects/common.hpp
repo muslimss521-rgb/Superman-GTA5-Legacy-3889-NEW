@@ -1,5 +1,6 @@
 #pragma once
 #include "ground_break.hpp"
+#include "screen.hpp"
 namespace BW::Fx {
 Surface visible(Surface s,V pos,float range){
     float z=0;
@@ -201,7 +202,10 @@ struct Runtime {
     Loop slowWave;
     bool fading;
     Time fadeStart;
-    float lastAlpha;
+    float lastAlpha,trailSize;
+    V trailAxis;
+    bool usingScreen;
+    Timer logRetry;
     unsigned lostFeet[2],failedStarts;
     Timer preload;
     bool submerged,waterKnown;
@@ -260,7 +264,9 @@ void wind(int mode){
     sprintf(command,"setaudio bw1 volume to %d",volume);
     mciSendStringA(command,nullptr,0,nullptr);
 }
+bool preferScreen(){return cfg.Effects.ScreenFlightFx==2&&Screen::available();}
 void reset(){
+    Screen::submit({},now);
     if(flight.air&&cfg.Sound.Enabled&&fx.volume){
         mciSendStringA("setaudio bw1 volume to 0",nullptr,0,nullptr);
     }

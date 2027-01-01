@@ -1,0 +1,35 @@
+#pragma once
+namespace BW::Screen {
+// A single snapshot crosses from the game script to Present. No native calls,
+// object pointers or game-owned render targets cross the boundary.
+struct Strip {
+    float x,y,dx,dy; // heel and heel-to-tail vector in normalized coordinates
+    float width,outer,inner,coreScale;
+};
+struct Packet {
+    Strip foot[2];
+    float x,y,radius,ring;             // radius in units of viewport height
+    float fastRadius,fast,slowRadius,slow;
+    float aspect,phase,pad0,pad1;
+    bool live()const{
+        return foot[0].outer>0||foot[0].inner>0||foot[1].outer>0||foot[1].inner>0||
+               ring>0||fast>0||slow>0;
+    }
+};
+static_assert(sizeof(Packet)==7*16);
+constexpr bool fresh(unsigned now,unsigned stamp){return now-stamp<150u;}
+#ifdef BW_TEST
+inline Packet last;
+inline bool supported=true;
+inline unsigned submitted;
+inline bool available(){return supported;}
+inline void submit(const Packet& p,unsigned stamp){last=p;submitted=stamp;}
+inline const char* status(){return supported?"DX11":"unavailable";}
+#else
+bool available();
+void submit(const Packet& p,unsigned stamp);
+const char* status();
+void attach(void* module);
+void detach();
+#endif
+}

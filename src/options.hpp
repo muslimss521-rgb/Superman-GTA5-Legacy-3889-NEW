@@ -1043,6 +1043,7 @@ struct EffectsOptions {
     int SuperBoostConeMs;
     int DistortionMs;
     int SlowDistortionMs;
+    int ScreenFlightFx;
     int RingDelayMs;
     float DistortionStartScale;
     float DistortionCameraScale;
@@ -1117,6 +1118,7 @@ struct EffectsOptions {
         optional(s,"SuperBoostConeMs",SuperBoostConeMs,350);
         optional(s,"DistortionMs",DistortionMs,250);
         optional(s,"SlowDistortionMs",SlowDistortionMs,750);
+        optional(s,"ScreenFlightFx",ScreenFlightFx,1);
         optional(s,"RingDelayMs",RingDelayMs,0);
         optional(s,"DistortionStartScale",DistortionStartScale,1.0f);
         optional(s,"DistortionCameraScale",DistortionCameraScale,1.25f);

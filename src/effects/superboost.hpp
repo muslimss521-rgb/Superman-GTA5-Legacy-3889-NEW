@@ -13,7 +13,10 @@ void wave(Time delay,Time ringMs,Time fastMs,Time slowMs){
     const auto& e=cfg.Effects;
     Time age=now-pulse.start;
     if(!ringMs||age<delay)return;
-    Time elapsed=clock.started?now-clock.start:0;
+    // A failed GTA particle start must never suppress either lens or
+    // restart the wave. Age all three even when the dictionary streams late.
+    if(!clock.started){clock.started=true;clock.start=pulse.start+delay;}
+    Time elapsed=now-clock.start;
 
     // One trajectory for the cloud and both refraction layers. Follow the
     // flight axis at first, then converge on the live camera even in a turn.
@@ -38,7 +41,7 @@ void wave(Time delay,Time ringMs,Time fastMs,Time slowMs){
     // Retry only the failed source. Recovery cannot reset the shared clock
     // or produce a second pulse behind the camera.
     auto layer=[&](Loop& loop,Timer& retry,Text name,Time duration,float scale){
-        if(elapsed>=duration){loop.stop();return;}
+        if(elapsed>=duration||preferScreen()){loop.stop();return;}
         if(loop.id&&!call(loopAlive,loop.id)){loop.id=0;retry={};}
         if(!loop.id&&fx.custom&&!fx.packGrace.running&&depth>0&&retry.every(50)){
             call(SELECT_PARTICLE,pack);
@@ -53,13 +56,6 @@ void wave(Time delay,Time ringMs,Time fastMs,Time slowMs){
     float start=clamp(e.RingStartScale,.1f,4);
     float end=clamp(e.RingCameraScale,start,6);
     layer(fx.ring,clock.ringRetry,"bw_ring",ringMs,clamp(base*(start+(end-start)*blend),.05f,8));
-    if(!clock.started){
-        // Wait for the actual ring handle, including late YPT loads. The
-        // first distortion calls run in this same frame with elapsed == 0.
-        if(!fx.ring.id)return;
-        clock.started=true;clock.start=now;
-        pulse.duration+=age-delay;
-    }
     if(fx.ring.id)call(loopAlpha,fx.ring.id,clamp(e.SonicBoomFXAlpha,0,1)*clamp(1+depth,0,1));
     if(!fastMs&&!slowMs){fx.echo.stop();fx.slowWave.stop();return;}
 

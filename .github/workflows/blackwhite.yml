@@ -2,7 +2,7 @@ name: Build BlackWhite.asi
 
 on:
   push:
-    branches: [main]
+    branches: [main, bw60-ptfx]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -45,6 +45,11 @@ jobs:
         run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
       - name: Build BlackWhite in Release mode
         run: cmake --build build --config Release --target BlackWhite
+      - name: Render both trails, rings and refraction on D3D11 WARP
+        run: |
+          cmake --build build --config Release --target RenderTest
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./build/Release/RenderTest.exe
       - name: Package only the new Windows build
         shell: pwsh
         run: |
