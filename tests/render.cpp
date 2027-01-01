@@ -115,6 +115,21 @@ int main(){
         };
         Packet p{};
         test(p,"off");
+        Packet road{};
+        auto& m=road.ground;
+        m.count=2;m.aspect=float(w)/h;
+        for(int i=0;i<2;++i){
+            float sign=i?1.f:-1.f;
+            auto v=m.vertices+4*i;
+            v[0]={.03f*sign,-.10f,1.f,.95f};v[1]={.15f*sign,-.10f,1.f,.95f};
+            v[2]={.42f*sign,-.51f,1.f,.95f};v[3]={.48f*sign,-.51f,1.f,.95f};
+        }
+        auto dark=test(road,"ground cracks on foot");
+        m.heroDepth=.95f;m.heroX=0;m.top=.4f;m.bottom=-.3f;m.radius=.32f;
+        check(test(road,"cracks behind the player")<dark,"player mask did not cover ground");
+        m.heroDepth=0;
+        for(auto& v:m.vertices)v.alpha*=.38f;
+        check(test(road,"fading cracks")<dark,"cracks do not fade");
         p.foot[0]={.47f,.49f,-.08f,.23f,.025f,.55f,1,.5f};
         p.foot[1]={.53f,.49f,.08f,.23f,.025f,.55f,1,.5f};
         auto full=test(p,"heels at full strength");
@@ -165,12 +180,17 @@ int main(){
         auto rings=test(p,"open billowing front");
         p.angle=.3f;
         check(test(p,"moving rims")!=rings,"static rings");
-        p.ring=0;p.fastRadius=.26f;p.fast=.027f;
-        test(p,"fast refraction",true);
-        p.fast=0;p.slowRadius=.29f;p.slow=.016f;
-        test(p,"slow refraction",true);
-        p.ring=1;p.fast=.027f;
-        test(p,"rings with both lenses");
+        p.ring=0;p.fastRadius=.26f;p.fast=.044f;
+        auto fast=test(p,"fast refraction",true);
+        p.fast=0;p.slowRadius=.29f;p.slow=.026f;
+        auto slow=test(p,"slow refraction",true);
+        check(fast!=slow&&fast>100000&&slow>100000,"weak refraction");
+        p.ring=.78f;p.fast=.044f;
+        auto combined=test(p,"rings with both lenses");
+        p.ground=m;
+        check(test(p,"refraction with old cracks")!=combined,"refraction erased ground marks");
+        p.ground={};p.fast=p.slow=0;
+        check(combined!=test(p,"same ring without lenses"),"no refraction through cloud");
     }
     std::puts("PASS D3D11, independent BC3 masks, refraction, resize and state restoration");
 }

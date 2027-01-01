@@ -62,6 +62,7 @@ struct SimMark {
 int groundRequests,propCreates,propDeletes;
 bool groundInstalled=true,groundLoaded=true,missingEdge,simulateHand;
 V rightHand,leftHand,lastGround,lastWave;
+bool staticFloor,shortLoss,shortProbe,verticalProbe,blockMark;
 float grade;
 bool markId(Word id){return id>=401&&id<405;}
 int liveProps(){int n=0;for(auto& p:props)if(p.model)++n;return n;}
@@ -115,7 +116,7 @@ Word* finish(){
         reinterpret_cast<Slots*>(args[3])->z=surfaceNormal;
         *reinterpret_cast<int*>(args[5])=supportObject;
         *reinterpret_cast<unsigned*>(args[4])=surfaceMaterial;
-        response[0]=surfaceStatus;break;
+        response[0]=shortLoss&&shortProbe?1:surfaceStatus;break;
     case Fx::GroundBreaks::addDecal:{
         assert(argc==20&&(args[0]==4310||args[0]==5000||args[0]==5001));
         roadCentre={value(args[1]),value(args[2]),value(args[3])};
@@ -177,7 +178,7 @@ Word* finish(){
             }
             int index=is(name,"bw_ring")?0:is(name,"bw_lens_fast")?1:is(name,"bw_lens_slow")?3:2;
             assert(argc==12&&value(args[7])>0&&(index!=2||is(name,"bw_wake")));
-            if(packAccept){++packStarts[index];response[0]=15+index;}
+            if(packAccept&&index!=rejectWave){++packStarts[index];response[0]=15+index;}
             break;
         }
         int mode=vision.index;assert((mode==0||mode==2)&&argc==12);
@@ -449,6 +450,7 @@ Word* finish(){
     case HeroHealth::getMax:response[0]=heroCap;break;
     case HeroHealth::setMax:heroCap=int(args[1]);break;
     case GET_ENTITY_HEALTH:response[0]=args[0]==Word(player)?heroHp:1000;break;
+    case 0x1218E6886D3D8327ULL:response[0]=staticFloor&&args[0]==33;break;
     case IS_ENTITY_AN_OBJECT:response[0]=args[0]==33;break;
     case SET_ENTITY_HEALTH:if(args[0]==Word(player))heroHp=int(args[1]);if(args[0]==33)objectLoss+=1000-int(args[1]);break;
     case SET_VEHICLE_BODY_HEALTH:assert(args[0]==22&&value(args[1])<1000);if(simulateDamage)carBody=value(args[1]);++bodyHits;break;
@@ -473,7 +475,13 @@ Word* finish(){
         if(args[6]==BodyImpacts::mask){
             response[0]=201;probeDistance=value(args[4])-value(args[1]);break;
         }
-        if(args[6]==19){rayStart={value(args[0]),value(args[1]),value(args[2])};response[0]=199;break;}++probes;assert(argc==9);response[0]=99;break;
+        if(args[6]==19){
+            rayStart={value(args[0]),value(args[1]),value(args[2])};
+            verticalProbe=rayStart.x==value(args[3])&&rayStart.y==value(args[4]);
+            shortProbe=rayStart.z-value(args[5])<.50f;
+            response[0]=199;break;
+        }
+        ++probes;assert(argc==9);response[0]=99;break;
     case _GET_RAYCAST_RESULT:
         if(args[0]==202){*reinterpret_cast<int*>(args[1])=0;response[0]=2;break;}
         if(args[0]==201){
@@ -483,9 +491,14 @@ Word* finish(){
             *reinterpret_cast<int*>(args[4])=impactTarget;response[0]=2;break;
         }
         if(args[0]==199){
-            *reinterpret_cast<int*>(args[1])=1;
-            reinterpret_cast<Slots*>(args[2])->z=-altitude;
-            reinterpret_cast<Slots*>(args[3])->z=surfaceNormal;
+            auto p=reinterpret_cast<Slots*>(args[2]);
+            auto n=reinterpret_cast<Slots*>(args[3]);
+            *reinterpret_cast<int*>(args[1])=!(verticalProbe&&missingEdge&&rayStart.x>1);
+            if(verticalProbe){
+                p->x=rayStart.x;p->y=rayStart.y;n->x=-grade;
+                *reinterpret_cast<int*>(args[4])=supportObject;
+            }else if(blockMark)p->y=rayStart.y*.7f;
+            p->z=-altitude+grade*p->x;n->z=surfaceNormal;
             response[0]=2;break;
         }
         *reinterpret_cast<int*>(args[1])=hitWorld;reinterpret_cast<Slots*>(args[2])->y=2;

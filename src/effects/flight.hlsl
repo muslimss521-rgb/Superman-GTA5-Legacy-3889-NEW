@@ -106,7 +106,14 @@ float2 refractOffset(float2 d,float radius,float gain) {
     if(gain<=0)return 0;
     float2 st=.5+d*(.295/max(radius,.001));
     float4 n=normalMap.SampleLevel(linearClamp,st,0);
-    return (n.rg*2-1)*(gain*n.a);
+    // A coherent compression followed by rarefaction survives filtering of
+    // the BC3 normal map on a small or rapidly expanding ring.
+    float dist=length(d);
+    float r=dist/max(radius,.001);
+    float a=(r-.85)*5.5, b=(r-1.11)*5.9;
+    float slope=exp2(-a*a)-exp2(-b*b);
+    float2 radial=d/max(dist,.0001);
+    return gain*((n.rg*2-1)*(.78*n.a)+.48*radial*slope);
 }
 float4 PSMain(Pixel p):SV_TARGET {
     float2 metric=float2(view.x,1);
@@ -138,4 +145,49 @@ float4 PSMain(Pixel p):SV_TARGET {
         return float4(lerp(rgb,tint,opacity),1);
     }
     return float4(tint,opacity);
+}
+
+// A second, tightly bounded pass over confirmed ground fragments. The
+// native world mark remains depth tested. This pass restores its contrast
+// when terrain detail covers the surface or the game drops DRAW_POLY.
+cbuffer Fractures : register(b1) {
+    uint cutCount;
+    float playerDepth, groundAspect, groundPad;
+    float4 silhouette;    // centre X, top, bottom and half-width
+    float4 edges[564];    // three marks, 47 cuts each, four corners per cut
+}
+struct CrackPixel {
+    float4 pos : SV_POSITION;
+    float3 coord : TEXCOORD0;
+    float2 local : TEXCOORD1;
+    nointerpolation float2 style : TEXCOORD2;
+};
+CrackPixel VSCrack(uint id:SV_VertexID) {
+    uint k=id%6, index=id/6;
+    uint corner=k==0?0:(k==1||k==4)?1:k==5?3:2;
+    float4 v=edges[index*4+corner];
+    CrackPixel p;
+    // The hardware clips fragments crossing the near plane and viewport.
+    p.pos=float4(v.xy,v.z-.05,v.z);
+    p.coord=v.xyz;
+    p.local=float2((corner&1)?1:-1,corner>=2?1:0);
+    p.style=float2(v.w,float(index)*1.781);
+    return p;
+}
+float4 PSCrack(CrackPixel p):SV_TARGET {
+    float opacity=abs(p.style.x);
+    if(playerDepth>0 && p.coord.z>playerDepth-.38) {
+        float2 at=p.coord.xy/max(.05,p.coord.z);
+        float dx=(at.x-silhouette.x)*groundAspect;
+        float dy=at.y-clamp(at.y,silhouette.z,silhouette.y);
+        float radius=max(.001,silhouette.w);
+        opacity*=smoothstep(.72,1.08,length(float2(dx,dy))/radius);
+    }
+    // Local, time-independent grain stays fixed as the camera moves.
+    float t=p.local.y, seed=p.style.y;
+    float chip=.09*sin(36*t+seed)+.035*sin(91*t-3*seed);
+    float side=p.local.x+chip;
+    float rim=p.style.x>0?smoothstep(.55,.88,side):0;
+    float3 color=lerp(float3(.047,.040,.032),float3(.65,.56,.45),rim*.82);
+    return float4(color,opacity*(1-smoothstep(.81,1.02,abs(side))));
 }

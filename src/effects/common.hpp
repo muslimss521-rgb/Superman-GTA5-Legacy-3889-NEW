@@ -303,7 +303,7 @@ struct Runtime {
     float lastAlpha,trailSize;
     V trailAxis;
     bool usingScreen,projectedRing;
-    int projectedFeet,projectedHands;
+    int projectedFeet,projectedHands,projectedLenses,projectedCuts;
     Timer logRetry;
     unsigned lostFeet[2],failedStarts;
     Timer preload;

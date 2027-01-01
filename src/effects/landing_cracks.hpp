@@ -4,6 +4,12 @@ namespace BW::Fx {
 constexpr Word drawPoly=0xAC26716048436851ULL;
 
 void crackBurst(V point,float scale);
+// Some map sections are returned as static object handles. Reject actual
+// vehicles, actors and movable props, rather than all nonzero handles.
+inline bool fixedSupport(int object){
+    constexpr Word isStatic=0x1218E6886D3D8327ULL;
+    return !object||object==-1||(exists(object)&&call(IS_ENTITY_AN_OBJECT,object)&&call(isStatic,object));
+}
 
 // A depth-tested mark in world space. Sample the floor once per
 // joint, then reuse the vertices even when the camera or player moves.
@@ -22,7 +28,9 @@ struct LandingCracks {
         Branch arms[11];
         Cut cuts[47]; // seven main paths of five cuts and four forks of three
         int branches,count,stage;
-        float particleSize,clearance;
+        float particleSize,clearance,opacity;
+        Timer visibility;
+        bool occluded;
         float noise(){
             seed=1664525u*seed+1013904223u;
             return float(seed>>8)*(2.f/16777216.f)-1.f;
@@ -58,9 +66,12 @@ struct LandingCracks {
             V step=(arm.axis*(.97f+.15f*noise())+side*(.42f*noise()))*arm.stride;
             V target=arm.tip+step;
             Surface floor=solidBelow(target+up*.22f,.44f);
+            // A short probe can start inside a streamed road mesh. Retry
+            // from above with a plain ray. The original contact already
+            // supplies the material. Require a hit on the same local plane.
+            if(!floor.valid)floor=solidBelow(target+up*1.1f,2.2f,false);
             float water=0;
-            // End an arm at the first drop, vertical face, prop or shoreline.
-            if(!floor.valid||floor.object||floor.normal.dot(normal)<.88f||
+            if(!floor.valid||!fixedSupport(floor.object)||floor.normal.dot(normal)<.88f||
                fabs(floor.at.z-target.z)>.105f||
                (call(waterHeight,target+up*.22f,&water)&&water>floor.at.z+.015f)){
                 arm.left=0;return;
@@ -79,6 +90,7 @@ struct LandingCracks {
             }
         }
         void update(){
+            opacity=0;
             if(!life)return;
             Time age=now-start;
             if(age>=life){life=0;return;}
@@ -90,6 +102,7 @@ struct LandingCracks {
                 // Emit on new, verified tips only. Rotate the selected arm
                 // as the fissure grows. Never emit again on an old segment.
                 int added=count-first;
+                if(!added&&!count&&!stage)crackBurst(centre+normal*.06f,particleSize);
                 if(added&&age<260){
                     int jets=particleSize>.8f&&added>=2?2:1;
                     for(int i=0;i<jets;++i){
@@ -103,6 +116,7 @@ struct LandingCracks {
             if(distance>=35)return;
             float fade=clamp(float(life-age)/clamp(float(life)*.2f,1,1200),0,1);
             fade*=clamp((35-distance)*.125f,0,1);
+            opacity=fade;
             auto face=[&](V a,V b,V c,int r,int g,int blue,int opacity){
                 int alpha=int(opacity*fade);
                 call(drawPoly,a,b,c,r,g,blue,alpha);
@@ -119,7 +133,7 @@ struct LandingCracks {
     } marks[3];
     void place(const Surface& s,Landing mode,float speed){
         Time duration=Time(clamp(cfg.Effects.LandingCrackMs,0,60000));
-        if(!duration||!s.valid||s.water||s.object||s.normal.z<cfg.Landing.MinGroundNormal)return;
+        if(!duration||!s.valid||s.water||!fixedSupport(s.object)||s.normal.z<cfg.Landing.MinGroundNormal)return;
         Mark* slot=&marks[0];
         for(auto& m:marks){
             if(m.life&&(m.centre-s.at).length()<.7f){slot=&m;break;}
@@ -127,6 +141,7 @@ struct LandingCracks {
         }
         float strength=clamp(speed/clamp(cfg.Effects.LandingFullSpeed,1,10000),0,1);
         slot->begin(s,mode,strength,duration);
+        if(cfg.Effects.DebugFx)logLine("Landing crack armed",mode==Landing::Hard?"hard":mode==Landing::Soft?"soft":"normal");
     }
     void update(){for(auto& mark:marks)mark.update();}
 };

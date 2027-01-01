@@ -35,7 +35,7 @@ void touchdown(){
     }
     // Use the unshifted ground hit. The effect particle is deliberately
     // lifted by visible(), while the crack follows the actual surface.
-    if(!s.water&&!s.object&&kind(s)!=Kind::Metal)fx.cracks.place(c.support,c.kind,c.speed);
+    if(!s.water&&kind(s)!=Kind::Metal)fx.cracks.place(c.support,c.kind,c.speed);
     if(c.kind==Landing::Hard){
         hardLanding(s,c);
         return;

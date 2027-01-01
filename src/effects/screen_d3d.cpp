@@ -20,7 +20,9 @@ struct Renderer {
     ComPtr<ID3D11DeviceContext> deferred;
     ComPtr<ID3D11VertexShader> vertex;
     ComPtr<ID3D11PixelShader> pixel;
-    ComPtr<ID3D11Buffer> constants;
+    ComPtr<ID3D11VertexShader> groundVertex;
+    ComPtr<ID3D11PixelShader> groundPixel;
+    ComPtr<ID3D11Buffer> constants,groundConstants;
     ComPtr<ID3D11SamplerState> sampler;
     ComPtr<ID3D11RasterizerState> raster;
     ComPtr<ID3D11BlendState> blend;
@@ -44,10 +46,15 @@ struct Renderer {
         device=d;
         if(FAILED(d->CreateDeferredContext(0,&deferred))||
            FAILED(d->CreateVertexShader(Data::vs,sizeof(Data::vs),nullptr,&vertex))||
-           FAILED(d->CreatePixelShader(Data::ps,sizeof(Data::ps),nullptr,&pixel)))return false;
+           FAILED(d->CreatePixelShader(Data::ps,sizeof(Data::ps),nullptr,&pixel))||
+           FAILED(d->CreateVertexShader(Data::groundVS,sizeof(Data::groundVS),nullptr,&groundVertex))||
+           FAILED(d->CreatePixelShader(Data::groundPS,sizeof(Data::groundPS),nullptr,&groundPixel)))return false;
         D3D11_BUFFER_DESC cb{};
-        cb.ByteWidth=sizeof(Packet);cb.Usage=D3D11_USAGE_DEFAULT;
+        cb.ByteWidth=sizeof(Packet)-sizeof(Ground);cb.Usage=D3D11_USAGE_DEFAULT;
         cb.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
+        if(FAILED(d->CreateBuffer(&cb,nullptr,&constants)))return false;
+        cb.ByteWidth=sizeof(Ground);
+        if(FAILED(d->CreateBuffer(&cb,nullptr,&groundConstants)))return false;
         D3D11_SAMPLER_DESC samp{};
         samp.Filter=D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT;
         samp.AddressU=samp.AddressV=samp.AddressW=D3D11_TEXTURE_ADDRESS_CLAMP;
@@ -61,8 +68,7 @@ struct Renderer {
         rt.SrcBlendAlpha=D3D11_BLEND_ZERO;rt.DestBlendAlpha=D3D11_BLEND_ONE;
         rt.BlendOp=rt.BlendOpAlpha=D3D11_BLEND_OP_ADD;
         rt.RenderTargetWriteMask=D3D11_COLOR_WRITE_ENABLE_RED|D3D11_COLOR_WRITE_ENABLE_GREEN|D3D11_COLOR_WRITE_ENABLE_BLUE;
-        return SUCCEEDED(d->CreateBuffer(&cb,nullptr,&constants))&&
-               SUCCEEDED(d->CreateSamplerState(&samp,&sampler))&&
+        return SUCCEEDED(d->CreateSamplerState(&samp,&sampler))&&
                SUCCEEDED(d->CreateRasterizerState(&rs,&raster))&&
                SUCCEEDED(d->CreateBlendState(&bs,&blend))&&
                texture(0,Data::ribbon,Data::ribbonSize)&&texture(1,Data::corona,Data::coronaSize)&&
@@ -99,7 +105,7 @@ struct Renderer {
         // Only refraction needs to read the scene. The steady flight pass
         // shades the union of all visible trails, the water crests and optional mist.
         D3D11_RECT area{0,0,LONG(w),LONG(h)};
-        if(!refract&&p.ring<=0){
+        if(p.flightLive()&&!refract&&p.ring<=0){
             float x0=w,x1=0,y0=h,y1=0;
             auto includeStrip=[&](const Strip& f,float extent){
                 if(f.outer<=0&&f.inner<=0)return;
@@ -125,19 +131,33 @@ struct Renderer {
             if(desc.SampleDesc.Count>1)ctx->ResolveSubresource(copy.Get(),0,back,0,desc.Format);
             else ctx->CopyResource(copy.Get(),back);
         }
-        ctx->UpdateSubresource(constants.Get(),0,nullptr,&p,0,0);
+        if(p.flightLive())ctx->UpdateSubresource(constants.Get(),0,nullptr,&p,0,0);
         D3D11_VIEWPORT viewport{0,0,w,h,0,1};
         ctx->RSSetState(raster.Get());ctx->RSSetViewports(1,&viewport);ctx->RSSetScissorRects(1,&area);
         ctx->OMSetRenderTargets(1,target.GetAddressOf(),nullptr);
         ctx->OMSetBlendState(blend.Get(),nullptr,0xffffffff);
         ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        ctx->VSSetShader(vertex.Get(),nullptr,0);
-        ctx->PSSetShader(pixel.Get(),nullptr,0);
-        ctx->PSSetConstantBuffers(0,1,constants.GetAddressOf());
-        ctx->PSSetSamplers(0,1,sampler.GetAddressOf());
-        ID3D11ShaderResourceView* res[]={maps[0].Get(),maps[1].Get(),maps[2].Get(),refract?source.Get():nullptr,maps[3].Get()};
-        ctx->PSSetShaderResources(0,5,res);
-        ctx->Draw(3,0);
+        if(p.flightLive()){
+            ctx->RSSetScissorRects(1,&area);
+            ctx->VSSetShader(vertex.Get(),nullptr,0);
+            ctx->PSSetShader(pixel.Get(),nullptr,0);
+            ctx->PSSetConstantBuffers(0,1,constants.GetAddressOf());
+            ctx->PSSetSamplers(0,1,sampler.GetAddressOf());
+            ID3D11ShaderResourceView* res[]={maps[0].Get(),maps[1].Get(),maps[2].Get(),refract?source.Get():nullptr,maps[3].Get()};
+            ctx->PSSetShaderResources(0,5,res);
+            ctx->Draw(3,0);
+        }
+        // An opaque scene copy in the refraction pass must not erase old ground marks.
+        if(p.ground.count){
+            D3D11_RECT viewportArea{0,0,LONG(w),LONG(h)};
+            ctx->RSSetScissorRects(1,&viewportArea);
+            ctx->UpdateSubresource(groundConstants.Get(),0,nullptr,&p.ground,0,0);
+            ctx->VSSetShader(groundVertex.Get(),nullptr,0);
+            ctx->PSSetShader(groundPixel.Get(),nullptr,0);
+            ctx->VSSetConstantBuffers(1,1,groundConstants.GetAddressOf());
+            ctx->PSSetConstantBuffers(1,1,groundConstants.GetAddressOf());
+            ctx->Draw(std::min(p.ground.count,Ground::capacity)*6,0);
+        }
         ComPtr<ID3D11CommandList> list;
         if(FAILED(ctx->FinishCommandList(FALSE,&list))){deferred.Reset();return false;}
         ComPtr<ID3D11DeviceContext> immediate;d->GetImmediateContext(&immediate);

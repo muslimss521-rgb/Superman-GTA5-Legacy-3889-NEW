@@ -136,10 +136,10 @@ void tick(V correction={}){
         if(e.LegTrails&&fx.projectedFeet){
             sprintf(summary,"YPT %s  Trails DX11 %d/2  Ring %s  Hands %d/2  Lens %d/2  %s",
                 fx.custom?"loaded":"missing",fx.projectedFeet,fx.projectedRing?"DX11":fx.ring.id?"1":"0",fx.projectedHands,
-                int(fx.echo.id!=0)+int(fx.slowWave.id!=0),renderer);
+                fx.projectedLenses+int(fx.echo.id!=0)+int(fx.slowWave.id!=0),renderer);
         }else sprintf(summary,"YPT %s  Trails %d/%d  Feet %d/%d  Ring %d  Lens %d/2  %s",
             fx.custom?"loaded":"missing",trailsLive,wanted,feet[0],feet[1],int(fx.ring.id!=0),
-            int(fx.echo.id!=0)+int(fx.slowWave.id!=0),renderer);
+            fx.projectedLenses+int(fx.echo.id!=0)+int(fx.slowWave.id!=0),renderer);
         label(summary,.24f,.16f,.34f);
     }
     if(e.DebugFx){
@@ -154,6 +154,10 @@ void tick(V correction={}){
         sprintf(msg,"Slow %d  Sonic %d  Refraction %d  Lost %u/%u  Failed %u",
             fx.slowWave.id,fx.ring.id,fx.echo.id,fx.lostFeet[0],fx.lostFeet[1],fx.failedStarts);
         label(msg,.025f,.145f,.32f);
+        if(fx.projectedCuts||fx.projectedLenses){
+            sprintf(msg,"BW68  DX11 cracks %d  lenses %d/2  %s",fx.projectedCuts,fx.projectedLenses,Screen::status());
+            label(msg,.025f,.17f,.32f);
+        }
         if(fast){
             sprintf(msg,"Trail step %.2f m   Assist %.2f m   %.0f m/s   A%.2f x%.1f",
                 step.length(),correction.length(),trailMps,fx.fading?0.f:fx.lastAlpha,trailScale(trailMps));

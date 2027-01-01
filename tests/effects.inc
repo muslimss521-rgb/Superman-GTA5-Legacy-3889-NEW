@@ -4,6 +4,7 @@
     assert(!cfg.Effects.BoostBodyCloud&&cfg.Effects.LegTrails);
     // Keep regression coverage for explicitly enabled legacy layers.
     cfg.Effects.BoostBodyCloud=true;cfg.Effects.LegTrails=false;cfg.Effects.CloudRing=false;
+    cfg.Effects.ScreenFlightFx=0;
     V oldCam=frame.cam,oldDir=frame.dir;
     frame.cam={0,-7,1};frame.dir={0,1,0};frame.actual={};frame.right={1,0,0};altitude=1;
     int before=particles,shots=bullets,expl=explosions,anim=plays;
@@ -90,6 +91,7 @@
     now+=4;Fx::tick();assert(!Fx::fx.ring.id&&Fx::fx.slowWave.id);
     now+=399;Fx::tick();assert(Fx::fx.slowWave.id);
     ++now;Fx::tick();assert(!Fx::fx.slowWave.id);
+    cfg.Effects.ScreenFlightFx=1;
     puts("PASS same-frame ring and refraction starts with 350/250/750 ms lifetimes");
     frame.pos={};frame.eye={};frame.cam={0,-7,1};Fx::fx.lastPos={};
     for(int i:{0,1,3})assert(packStarts[i]==1&&packStops[i]==1);
@@ -144,12 +146,12 @@
     packAccept=false;triangles=0;now+=16;Fx::tick();now+=95;Fx::tick();
     assert(!Fx::fx.ring.id&&!Fx::fx.trails[0].id&&!triangles);
     assert(Fx::fx.failedStarts&&mistStarts==beforeMist);
-    assert(strstr(trailStatus,"YPT loaded  Trails 0/4")&&strstr(trailStatus,"Ring 0  Lens 0/2  DX11"));
+    assert(strstr(trailStatus,"YPT loaded  Trails 0/4")&&strstr(trailStatus,"Ring 0  Lens 2/2  DX11"));
     assert(Screen::last.ring>0&&Screen::last.fast>0&&Screen::last.slow>0);
     assert(Screen::last.foot[0].inner>0&&Screen::last.foot[1].outer>0);
     assert(!screenRects&&!triangles);
     puts("PASS BW61 all game handles rejected, same-frame mask fallback without GTA primitives");
-    Fx::reset();packAccept=true;
+    Fx::reset();packAccept=true;cfg.Effects.ScreenFlightFx=0;
     cfg.Effects.AirDistortion=false;
     now+=16;Fx::tick();now+=100;Fx::tick();
     assert(Fx::fx.ring.id&&!Fx::fx.echo.id&&!Fx::fx.slowWave.id&&packStarts[1]==1&&packStarts[3]==1);
@@ -244,6 +246,7 @@
     now+=20;flight.air=false;Fx::tick();assert(!Fx::fx.ring.id);
     Fx::reset();assert(footStarts==footStops);
     puts("PASS expired trail and ring recovery, release and landing cleanup");
+    cfg.Effects.ScreenFlightFx=1;
     packReady=false;flight.air=true;flight.current=State::SuperBoost;
     Fx::fx.preload.set(500);now+=16;Fx::tick();
     assert(!Fx::fx.custom&&!Fx::fx.ring.id&&!Fx::fx.trails[0].id&&mistStarts==beforeMist);
@@ -254,6 +257,7 @@
     for(int i=0;i<4;i++){now+=100;Fx::tick();}
     now+=39;Fx::tick();assert(!Screen::last.ring&&Screen::last.slow>0);
     ++now;Fx::tick();assert(!Screen::last.live());
+    cfg.Effects.ScreenFlightFx=0;
     puts("PASS late YPT readiness cannot replay a front behind the camera");
     Fx::reset();assert(mistStarts==mistStops);
     puts("PASS no external fallback when pack is missing");
@@ -481,7 +485,7 @@
     assert(!Fx::fx.ring.id&&Fx::fx.echo.id&&Fx::fx.slowWave.id);
     assert(waveStart[1]==now&&waveStart[3]==now);
     Fx::screenFlight(true);
-    assert(Screen::last.ring>0&&!Screen::last.fast&&!Screen::last.slow);
+    assert(!Screen::last.live());
     rejectWave=-1;
     now+=50;Fx::superboost(true,up,400);
     assert(waveStart[0]==now&&waveStart[1]+50==now&&waveStart[3]+50==now);

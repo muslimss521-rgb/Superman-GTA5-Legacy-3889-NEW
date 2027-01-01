@@ -95,9 +95,10 @@ void screenWave(Screen::Packet& p,const FlightView& view){
     if(!fx.sonic.live()||!fx.waveClock.started)return;
     auto& e=cfg.Effects;
     float ms=float(now-fx.waveClock.start);
-    float t=clamp(ms/clamp(e.SuperBoostConeMs,1,1000),0,1);
+    float t=clamp(ms/clamp(e.SuperBoostConeMs>0?e.SuperBoostConeMs:350,1,1000),0,1);
     float x=.5f,y=.5f;
-    if(!view.point(frame.pos,x,y))return;
+    // A turn or an old camera sample must not cancel an in-progress shock.
+    if(!view.point(frame.pos,x,y))x=y=.5f;
     // Let the billows form close to the heels before the front overtakes
     // the camera. The two refraction radii still use their own clocks.
     float sweep=t*(.14f+.86f*t*t);
@@ -119,18 +120,68 @@ void screenWave(Screen::Packet& p,const FlightView& view){
     float start=.038f*clamp(e.RingStartScale,.1f,4)*size;
     float end=corner*clamp(e.RingCameraScale/2.8f,.3f,2)*clamp(size,.5f,1.5f);
     p.radius=start+(end-start)*sweep;
-    if(!fx.ring.id&&t<1)p.ring=ringOpacity(t)*clamp((1-t)*5,0,1);
+    if(e.SuperBoostConeMs>0&&!fx.ring.id&&t<1)p.ring=ringOpacity(t)*clamp((1-t)*5,0,1);
     if(!e.AirDistortion)return;
-    auto lens=[&](int duration,int id,float strength,float& radius,float& amount){
-        if(id||duration<=0||ms>=duration)return;
+    auto lens=[&](int duration,float strength,float& radius,float& amount){
+        if(duration<=0||ms>=duration)return;
         float u=ms/clamp(duration,1,2000);
         float a=.056f*clamp(e.RingStartScale,.1f,4)*size*clamp(e.DistortionStartScale,.1f,4);
         float b=corner*clamp(e.DistortionCameraScale/1.25f,.2f,2);
         radius=a+(b-a)*u*(.42f+.58f*u);
         amount=strength*clamp((1-u)*4,0,1);
     };
-    lens(e.DistortionMs,fx.echo.id,.027f,p.fastRadius,p.fast);
-    lens(e.SlowDistortionMs,fx.slowWave.id,.016f,p.slowRadius,p.slow);
+    lens(e.DistortionMs,.044f,p.fastRadius,p.fast);
+    lens(e.SlowDistortionMs,.026f,p.slowRadius,p.slow);
+}
+// Landing ends flight ownership before the mark expires. Continue to
+// project its sampled world coordinates through the active camera on foot.
+void screenGround(Screen::Ground& out){
+    bool active=false;
+    for(const auto& m:fx.cracks.marks)if(m.opacity>0&&m.count)active=true;
+    if(!active)return;
+    const float fov=fx.chase.id?fx.chase.view:real(GET_GAMEPLAY_CAM_FOV);
+    const float focus=1.f/float(tan(clamp(fov,25,100)*rad*.5f));
+    out.aspect=clamp(real(GET_ASPECT_RATIO,0),1,4);
+    // Keep off-centre aim/reticle offsets out of the projection matrix.
+    Frame view{};
+    view.aim(frame.rotation);
+    auto point=[&](V v,float alpha){
+        V d=v-frame.cam;
+        return Screen::CrackVertex{d.dot(view.right)*focus/out.aspect,d.dot(view.vertical)*focus,
+                                   d.dot(view.dir),alpha};
+    };
+    auto hero=point(frame.pos,0);
+    if(hero.depth>.25f){
+        out.heroDepth=hero.depth;
+        out.heroX=hero.x/hero.depth;
+        float unit=focus/hero.depth;
+        out.top=hero.y/hero.depth+unit*1.02f;
+        out.bottom=hero.y/hero.depth-unit*1.08f;
+        out.radius=.42f*unit;
+    }
+    for(auto& m:fx.cracks.marks){
+        if(!m.opacity||!m.count||(frame.cam-m.centre).dot(m.normal)<=.03f)continue;
+        // A post pass has no game depth buffer. Hide it behind a blocked
+        // sightline and let the depth-tested world triangles handle that view.
+        if(m.visibility.every(85)){
+            V target=m.centre+m.normal*.12f;
+            auto block=trace(frame.cam,target,19);
+            m.occluded=block.hit&&(block.point-frame.cam).length()+.24f<(target-frame.cam).length();
+        }
+        if(m.occluded)continue;
+        for(int i=0;i<m.count&&out.count<Screen::Ground::capacity;++i){
+            const auto& c=m.cuts[i];
+            float alpha=m.opacity*(c.lip?.95f:-.95f);
+            Screen::CrackVertex v[]={point(c.a,alpha),point(c.b,alpha),point(c.c,alpha),point(c.d,alpha)};
+            bool left=true,right=true,below=true,above=true,behind=true;
+            for(auto& q:v){
+                left&=q.x< -q.depth;right&=q.x>q.depth;
+                below&=q.y< -q.depth;above&=q.y>q.depth;behind&=q.depth<.05f;
+            }
+            if(left||right||above||below||behind)continue;
+            memcpy(out.vertices+out.count*4,v,sizeof(v));++out.count;
+        }
+    }
 }
 void screenFlight(bool air,V correction={}){
     Screen::Packet p{};
@@ -152,13 +203,21 @@ void screenFlight(bool air,V correction={}){
         screenWater(p,view);
         screenWave(p,view);
     }
+    if(screenAllowed()&&!senses.camera)screenGround(p.ground);
+    if(cfg.Effects.DebugFx){
+        if(!fx.projectedCuts&&p.ground.count)logLine("BW68 projecting landing cracks",Screen::status());
+        if(!fx.projectedLenses&&(p.fast>0||p.slow>0))
+            logLine(p.fast>0&&p.slow>0?"BW68 refraction 2/2":"BW68 refraction 1/2",Screen::status());
+    }
+    fx.projectedCuts=int(p.ground.count);
+    fx.projectedLenses=int(p.fast>0)+int(p.slow>0);
     fx.projectedRing=p.ring>0;
     fx.projectedFeet=fx.projectedHands=0;
     for(const auto& hand:p.hand)if(hand.outer>0)++fx.projectedHands;
     for(const auto& foot:p.foot)if(foot.inner>0||foot.outer>0)++fx.projectedFeet;
     if(p.live()!=fx.usingScreen){
         fx.usingScreen=p.live();
-        if(fx.usingScreen)logLine("Flight FX using embedded YPT masks",Screen::status());
+        if(fx.usingScreen)logLine("BlackWhite FX rendering",Screen::status());
     }
     Screen::submit(p,now);
 }

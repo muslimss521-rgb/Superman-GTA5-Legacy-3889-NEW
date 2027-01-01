@@ -43,8 +43,8 @@
             assert(!packet.mist&&!Fx::fx.mistAlpha&&!Fx::fx.condensation.id&&cloudStarts==clouds);
             if(super){
                 assert(strstr(trailStatus,"Trails DX11 2/2  Ring DX11"));
-                assert(!Fx::fx.ring.id&&packet.ring&&Fx::fx.echo.id&&Fx::fx.slowWave.id);
-                assert(!packet.fast&&!packet.slow);
+                assert(!Fx::fx.ring.id&&packet.ring&&!Fx::fx.echo.id&&!Fx::fx.slowWave.id);
+                assert(packet.fast>0&&packet.slow>0);
             }else assert(!packet.ring&&!Fx::fx.waveClock.started);
             for(int i=0;i<2;++i){
                 const auto& f=packet.foot[i];
@@ -72,18 +72,18 @@
             }
         }
         // Native sources resume on callback loss. Recovery swaps back to
-        // the embedded cloud without retriggering either lens or the sound.
+        // the embedded cloud and lenses without restarting the pulse.
         Time start=Fx::fx.waveClock.start;
         Screen::supported=false;now+=16;Fx::tick();
         assert(!Screen::last.live()&&Fx::fx.trails[0].id&&Fx::fx.trails[1].id);
         assert(!Fx::fx.condensation.id&&cloudStarts==clouds);
         assert(Fx::fx.trails[4].id==19&&Fx::fx.trails[5].id==20);
-        if(super)assert(Fx::fx.ring.id);
+        if(super)assert(Fx::fx.ring.id&&Fx::fx.echo.id&&Fx::fx.slowWave.id);
         Screen::supported=true;now+=16;Fx::tick();
         assert(Screen::last.foot[0].inner&&!Screen::last.mist&&cloudStarts==clouds);
         if(super){
             assert(!Fx::fx.ring.id&&Screen::last.ring&&Fx::fx.waveClock.start==start&&Fx::fx.fronts==1);
-            assert(Fx::fx.echo.id&&Fx::fx.slowWave.id);
+            assert(!Fx::fx.echo.id&&!Fx::fx.slowWave.id&&Screen::last.fast&&Screen::last.slow);
             float prior=Screen::last.radius;
             cfg.Effects.ScreenFlightFx=2;
             now+=16;Fx::tick();
@@ -95,6 +95,19 @@
         cfg.Effects=options;
     }
     Fx::reset();legPose=false;simulateHand=oldHands;
+    cfg.Effects.CloudRing=false;
+    now+=17;Fx::tick();
+    assert(Fx::fx.ring.id&&!Screen::last.ring&&Screen::last.fast>0&&Screen::last.slow>0);
+    assert(!Fx::fx.echo.id&&!Fx::fx.slowWave.id);
+    Fx::reset();cfg.Effects=options;
+    cfg.Effects.SuperBoostConeMs=0;
+    now+=17;Fx::tick();
+    assert(!Screen::last.ring&&Screen::last.fast>0&&Screen::last.slow>0&&Fx::fx.projectedLenses==2);
+    now+=251;Fx::tick();
+    assert(!Screen::last.fast&&Screen::last.slow>0&&Fx::fx.projectedLenses==1);
+    now+=500;Fx::tick();assert(!Fx::fx.projectedLenses);
+    cfg.Effects=options;Fx::reset();
+    puts("PASS BW68 both DX11 lenses follow their own clocks even when the ring lifetime is zero");
     // The projected water wake remains visible without the pack.
     frame.pos={0,0,0};frame.cam={.45f,-7.4f,.94f};frame.aim({});
     flight.current=State::SuperBoost;frame.actual={0,750,0};

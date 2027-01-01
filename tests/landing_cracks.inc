@@ -79,6 +79,28 @@
     assert(crackStarts==dryStarts);
     puts("PASS BW67 crack particles follow growing branches once, no jets on wet, moving or disabled surfaces");
     cfg.Effects.LandingCrackMs=20000;
+    Fx::reset();surfaceMaterial=1002;supportObject=33;packReady=false;
+    frame.aim({-24,0,0});frame.cam={0,-4,1.3f};
+    contact(Mode::Hard);assert(!live()); // moving prop
+    staticFloor=shortLoss=true;
+    contact(Mode::Hard);completeMark();
+    assert(!flight.air&&Screen::last.ground.count>0&&Screen::last.live()&&!Screen::last.flightLive());
+    assert(Fx::fx.projectedCuts==int(Screen::last.ground.count));
+    for(auto& m:Fx::fx.cracks.marks)if(m.life)assert(m.count==47);
+    auto point=Screen::last.ground.vertices[0];
+    frame.cam.x+=.6f;now+=20;Fx::tick();
+    assert(fabs(point.x-Screen::last.ground.vertices[0].x)>.1f);
+    blockMark=true;triangles=0;now+=100;Fx::tick();
+    assert(!Screen::last.ground.count&&triangles);
+    blockMark=false;now+=100;Fx::tick();assert(Screen::last.ground.count);
+    Screen::supported=false;triangles=0;now+=20;Fx::tick();
+    assert(!Screen::last.live()&&triangles);
+    Screen::supported=true;now+=20;Fx::tick();assert(Screen::last.ground.count>0);
+    now+=20001;Fx::tick();assert(!Screen::last.live());
+    staticFloor=shortLoss=false;supportObject=0;surfaceMaterial=1001;packReady=true;
+    Fx::reset();
+    puts("PASS BW68 grounded cracks on static roads survive failed short probes, camera motion and DX11 loss");
+
     for(int i=0;i<5;++i){
         now+=50;frame.pos.x=i*4.f;contact(Mode::Hard);
         assert(live()==(i<3?i+1:3));

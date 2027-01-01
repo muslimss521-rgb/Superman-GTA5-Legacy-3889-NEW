@@ -41,15 +41,17 @@ def main():
         sdk = Path(os.environ['ProgramFiles(x86)'])/'Windows Kits/10/bin'
         compiler = max(sdk.glob('10.*/x64/fxc.exe'),
                        key=lambda p: tuple(map(int, p.parent.parent.name.split('.'))))
-        for kind in ('vs', 'ps'):
-            dest = out.with_suffix('.'+kind)
+        for name, entry in (('vs', 'VSMain'), ('ps', 'PSMain'),
+                            ('groundVS', 'VSCrack'), ('groundPS', 'PSCrack')):
+            kind = entry[:2].lower()
+            dest = out.with_suffix('.'+name)
             subprocess.run([compiler, '/nologo', '/Ges', '/O3', '/T', kind+'_4_0',
-                            '/E', kind.upper()+'Main', '/Fo', dest,
+                            '/E', entry, '/Fo', dest,
                             ROOT/'src/effects/flight.hlsl'], check=True)
             blob = dest.read_bytes()
             if blob[:4] != b'DXBC':
                 raise ValueError('Invalid shader bytecode')
-            emit(f, kind, blob)
+            emit(f, name, blob)
     out.with_suffix('.tmp').replace(out)
 
 

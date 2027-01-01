@@ -12,7 +12,7 @@ void wave(Time delay,Time ringMs,Time fastMs,Time slowMs){
     auto& clock=fx.waveClock;
     const auto& e=cfg.Effects;
     Time age=now-pulse.start;
-    if(!ringMs||age<delay)return;
+    if(age<delay||(!ringMs&&!fastMs&&!slowMs))return;
     // A failed GTA particle start must never suppress either lens or
     // restart the wave. Age all three even when the dictionary streams late.
     if(!clock.started){clock.started=true;clock.start=pulse.start+delay;}
@@ -20,7 +20,7 @@ void wave(Time delay,Time ringMs,Time fastMs,Time slowMs){
 
     // One trajectory for the cloud and both refraction layers. Follow the
     // flight axis at first, then converge on the live camera even in a turn.
-    float phase=clamp(float(elapsed)/ringMs,0,1);
+    float phase=clamp(float(elapsed)/float(ringMs?ringMs:350),0,1);
     float sweep=phase*(.4f+.6f*phase);
     V axis=pulse.normal,head=frame.eye-frame.pos;
     if(head.length()>2.f||head.length()<.05f)head=axis*.65f;
@@ -62,12 +62,13 @@ void wave(Time delay,Time ringMs,Time fastMs,Time slowMs){
     float base=clamp(e.SonicBoomFXSize,.05f,4);
     float start=clamp(e.RingStartScale,.1f,4);
     float end=clamp(e.RingCameraScale,start,6);
-    // Only the cloud switches to the embedded pass. Keep the two lenses
-    // alive on their original clock even when DX11 becomes available late.
-    bool cloud=e.CloudRing&&screenAllowed()&&!senses.camera;
+    // GTA can accept a YPT handle and still cull its refractive sprite.
+    // Choose the refraction path independently of the ring style.
+    bool screen=screenAllowed()&&!senses.camera;
+    bool cloud=e.CloudRing&&screen;
     layer(fx.ring,clock.ringRetry,"bw_ring",cloud?0:ringMs,clamp(base*(start+(end-start)*blend),.05f,8));
     if(fx.ring.id)call(loopAlpha,fx.ring.id,ringOpacity(phase)*clamp(1+depth,0,1));
-    if(!fastMs&&!slowMs){fx.echo.stop();fx.slowWave.stop();return;}
+    if(screen||(!fastMs&&!slowMs)){fx.echo.stop();fx.slowWave.stop();return;}
 
     // Preserve apparent width when the speed camera opens beyond 55 degrees.
     float fov=fx.chase.id?fx.chase.view:real(GET_GAMEPLAY_CAM_FOV);
@@ -93,7 +94,7 @@ void superboost(bool active,V axis,float speed){
         Time longest=ringMs;
         if(fastMs>longest)longest=fastMs;
         if(slowMs>longest)longest=slowMs;
-        fx.sonic.set(frame.pos,axis,e.SonicBoomFXSize,ringMs?delay+longest:0);
+        fx.sonic.set(frame.pos,axis,e.SonicBoomFXSize,longest?delay+longest:0);
         fx.wasSuper=true;++fx.fronts;
         if(!audio(0,"sonic_boom_v2",cfg.Sound.EffectVolume))sound("sonic_boom");
         if(cfg.Flight.SonicCameraShake&&!fx.chase.id)shake(.2f);

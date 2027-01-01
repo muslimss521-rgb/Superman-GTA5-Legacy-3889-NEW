@@ -9,10 +9,12 @@ struct Surface {
     bool match(Text name)const{return material&&material==unsigned(call(GET_HASH_KEY,name));}
 };
 // Always read the synchronous ticket once. Only the visual pass considers water.
-Surface solidBelow(V pos,float range){
+Surface solidBelow(V pos,float range,bool material=true){
     int ticket=call(PROBE,pos,pos-up*range,19,frame.hero,7),hit=0,object=0;
     alignas(8) Slots p{},n{};unsigned mat=0;
-    if(call(materialResult,ticket,&hit,&p,&n,&mat,&object)!=2||!hit||
+    int status=material?call(materialResult,ticket,&hit,&p,&n,&mat,&object):
+                        call(_GET_RAYCAST_RESULT,ticket,&hit,&p,&n,&object);
+    if(status!=2||!hit||
        n.z<cfg.Landing.MinGroundNormal||p.z>pos.z||pos.z-p.z>range+.001f)return {};
     return {p.xyz(),n.xyz().normal(),mat,object,true,false};
 }
