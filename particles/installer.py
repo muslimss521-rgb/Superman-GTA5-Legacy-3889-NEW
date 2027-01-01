@@ -7,10 +7,10 @@ MANIFEST = r"""<?xml version="1.0" encoding="UTF-8"?>
 <package version="2.2" id="{51AA9144-7C94-48A4-BD00-3A3CAD2D9CAA}" target="Five">
   <metadata>
     <name>BlackWhite | Flight and impact particles</name>
-    <version><major>1</major><minor>0</minor><tag>BW60</tag></version>
+    <version><major>1</major><minor>0</minor><tag>BW67</tag></version>
     <author><displayName>BlackWhite</displayName></author>
     <description><![CDATA[Original flight and impact effects for GTA V Legacy. Choose the mods folder.]]></description>
-    <largeDescription displayName="Installation"><![CDATA[Back up mods/x64c.rpf before installing. This package replaces only blackwhitefx.ypt. Install BlackWhite.asi BW60 separately.]]></largeDescription>
+    <largeDescription displayName="Installation"><![CDATA[Back up mods/x64c.rpf before installing. This package replaces only blackwhitefx.ypt. Install BlackWhite.asi BW67 separately.]]></largeDescription>
   </metadata>
   <colors>
     <headerBackground useBlackTextColor="False">$FF151C26</headerBackground>

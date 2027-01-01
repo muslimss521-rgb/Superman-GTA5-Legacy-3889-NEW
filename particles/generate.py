@@ -125,7 +125,7 @@ class Dictionary:
         print(len(self.effects), 'effects,', len(self.particles), 'layers,', len(self.used), 'textures')
 
 
-def build():
+def build(*, version=67):
     d = Dictionary()
     # The ASI moves the entire front and both lenses toward the live camera.
     d.add('ring', 'corona', life=.062, rate=52, size=2.48, alpha=.68, glow=.44,
@@ -151,6 +151,16 @@ def build():
     d.add('debris', 'grit', burst=.125, life=.81, rate=314, size=.089, alpha=1,
           spin=399, color=EARTH, radius=.45, flat=True, speed=4.2, rise=1.45,
           gravity=-10.3, scale=(.86, 1, .71))
+    if version >= 67:
+        # Short jets at the moving tips of the ground cracks. Small dark
+        # chunks land first. The lighter dust hangs above the open seam.
+        d.add('crack', 'grit', burst=.086, life=.52, rate=192, size=.096, alpha=1,
+              spin=405, color=(.21, .17, .14), tint=EARTH, radius=.103, flat=True,
+              rise=1.08, speed=2.05, gravity=-9.81, scale=(.57, 1, .52))
+        d.add('crack_silt', 'silt', layer='crack', burst=.086, life=.76, rate=103,
+              size=.28, alpha=.62, color=(.52, .43, .32), tint=(.77, .70, .62),
+              spin=71, radius=.14, flat=True, speed=1.12, rise=.31, noise=.082,
+              scale=(.32, 1, 1.73))
     d.add('gust', 'silt', burst=.16, life=.78, rate=109, size=1.37, alpha=.35,
           spin=90, color=(.73, .69, .62), radius=.68, speed=3, flat=True, rise=.36)
     d.add('pressure', 'ripple', burst=.088, life=.43, rate=65, size=2, alpha=.32,
@@ -159,6 +169,12 @@ def build():
           speed=4.9, gravity=-8.2, radius=.41, rise=1.25, flat=True, color=ICE, spin=114)
     d.add('wake', 'spindrift', life=.4, rate=58, distance=.15, size=.86, alpha=.52,
           speed=3.6, gravity=-6, radius=.39, rise=.81, flat=True, color=ICE, spin=81)
+    if version >= 67:
+        # A low, longer-lived foam layer beneath the wind spray. Use a
+        # distance rate to avoid gaps on a long frame at high speeds.
+        d.add('foam', 'mist', layer='wake', life=.69, rate=62, distance=.48,
+              size=1.18, alpha=.69, color=(.82, .93, .97), tint=WHITE, radius=.47,
+              rise=.14, speed=1.32, flat=True, spin=42, scale=(.44, 1.05, 1.44), style='air')
     d.add('flash', 'flare', burst=.09, life=.39, rate=81, size=1.47, alpha=.97,
           glow=2.4, tint=(1, .49, .1), scale=(.23, 1.26, 1.92), style='air')
     d.add('wind', 'mist', life=.56, rate=56, size=.48, alpha=.27, speed=7.8,

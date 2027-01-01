@@ -14,7 +14,8 @@ raw = asset.read_bytes()
 if raw[:4] != b'RSC7' or unpack_from('<I', raw, 4)[0] != 68:
     raise ValueError('Expected a Legacy YPT resource')
 data = zlib.decompress(raw[16:], -15)
-source = build()
+# Check the currently bundled BW60 pack and compile its BW67 successor.
+source = build(version=67 if len(sys.argv) > 1 else 60)
 
 
 def ptr(offset):
