@@ -79,13 +79,13 @@
         int ms=(1000+fps/2)/fps;
         for(float angle:{45.f,-45.f,85.f,-85.f,2.f}){
             cameraPitch=angle;
-            for(int i=0;i<fps*2;i++)step(ms);
+            for(int i=0;i<fps*3;i++)step(ms);
             assert(is(lastAnim,"Levitate_Backward")&&plays==backPlays);
-            assert(commandedVelocity.y<0&&fabs(commandedVelocity.length()-50)<.1f);
+            assert(commandedVelocity.y<0&&fabs(commandedVelocity.length()-14)<.1f);
             if(angle==2.f)assert(flight.holding&&fabs(commandedVelocity.z)<.01f);
             else{
                 assert(!flight.holding&&commandedVelocity.z*angle<0);
-                assert(fabs(commandedVelocity.z+50*sine(angle*rad))<.1f);
+                assert(fabs(commandedVelocity.z+14*sine(angle*rad))<.1f);
                 assert(fabs(flight.rotation.pitch-clamp(.95f*angle,-48,48))<.1f);
             }
         }
@@ -94,7 +94,7 @@
     for(int i=0;i<80;i++)step();
     assert(commandedVelocity.x>0&&commandedVelocity.y<0&&commandedVelocity.z>0);
     held['D']=false;cameraPitch=45;altitude=cfg.Landing.ContactHeight;
-    for(int i=0;i<15;i++)step();
+    for(int i=0;i<45;i++)step();
     assert(flight.air&&!flight.landed&&flight.current==S::HoverBackward&&commandedVelocity.z==0);
     altitude=50;held[32]=true;step();
     assert(commandedVelocity.z>0);
@@ -104,11 +104,11 @@
     puts("PASS reverse pitch, level hold, strafe, Space override and stable V4 clip at 30-144 FPS");
     held['W']=true;check("Levitate_Forward");int wPlays=plays;
     for(int i=0;i<220;++i)step();
-    assert(plays==wPlays&&flight.current==S::FlightNormal&&fabs(commandedVelocity.y-80)<.1f);
+    assert(plays==wPlays&&flight.current==S::FlightNormal&&fabs(commandedVelocity.y-40)<.1f);
     float angles[]={-85.f,85.f,0.f};
     for(float angle:angles){
         cameraPitch=angle;
-        for(int i=0;i<60;++i)step();
+        for(int i=0;i<90;++i)step();
         assert(is(lastAnim,"Levitate_Forward")&&plays==wPlays);
         if(angle)assert(fabs(flight.rotation.pitch-clamp(.95f*angle,-48,48))<.1f);
     }
@@ -121,8 +121,8 @@
         cameraYaw=0;check(right,16);check(base,230);
     };
     steer("Levitate_Turn_Left","Levitate_Turn_Right","Levitate_Forward");
-    held['A']=true;check("Levitate_Turn_Left");for(int i=0;i<18;i++)step();assert(commandedVelocity.x< -27.9f);held['A']=false;
-    held['D']=true;check("Levitate_Turn_Right");for(int i=0;i<25;i++)step();assert(commandedVelocity.x>27.9f);held['D']=false;
+    held['A']=true;check("Levitate_Turn_Left");for(int i=0;i<48;i++)step();assert(commandedVelocity.x< -27.9f);held['A']=false;
+    held['D']=true;check("Levitate_Turn_Right");for(int i=0;i<65;i++)step();assert(commandedVelocity.x>27.9f);held['D']=false;
     held[32]=true;step(100);check("Flying_Forward",150);held[32]=false;check("Levitate_Forward",300);
     auto fastV4=[&](){
         held['W']=held[160]=true;check("Flying_Accelerate");
@@ -246,7 +246,7 @@
     held['W']=false;held['S']=true;check("Flying_Backward_Super");
     cameraPitch=55;held[160]=false;
     for(int i=0;i<100;i++)step();
-    assert(is(lastAnim,"Levitate_Backward")&&commandedVelocity.z< -23&&commandedVelocity.y<0);
+    assert(is(lastAnim,"Levitate_Backward")&&commandedVelocity.z< -8&&commandedVelocity.y<0&&commandedVelocity.length()<=14.01f);
     cameraPitch=0;held['S']=false;
     step(1000);check("Levitate_Idle");fastV4();
     altitude=500;cameraPitch=-30;cameraYaw=45;

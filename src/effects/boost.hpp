@@ -38,7 +38,9 @@ float limbAlpha(int i){
     const auto& src=trailSources[i];
     if(src.foot<0)return clamp(e.HandTrailAlpha,0,1);
     float alpha=src.inner?e.FootTrailInnerAlpha:e.FootTrailOuterAlpha;
-    return clamp(e.FootTrailAlpha,0,1)*clamp(alpha,0,1);
+    float t=flowAngle(),offset=src.foot*2.35f;
+    float flow=.965f+.022f*sine(11*t+offset)+.013f*cosine(19*t-offset);
+    return vapor()*flow*clamp(e.FootTrailAlpha,0,1)*clamp(alpha,0,1);
 }
 void fadeTrails(){
     bool live=fx.lastAlpha>0;

@@ -1,4 +1,4 @@
-"""Embed the three original BC3 masks from blackwhitefx.ypt. Compile HLSL offline."""
+"""Embed the four original BC3 masks from blackwhitefx.ypt. Compile HLSL offline."""
 from pathlib import Path
 import os
 import subprocess
@@ -22,7 +22,7 @@ def masks(f):
     if rsc[:8] != b'RSC7D\0\0\0':
         raise ValueError('Expected a Legacy v68 YPT')
     raw = zlib.decompress(rsc[16:], -15)
-    for name in ('ribbon', 'corona', 'glass'):
+    for name in ('ribbon', 'corona', 'glass', 'mist'):
         n = MAPS[name]
         # Locate by the complete mip chain. A stale .ypt or changed generator
         # fails the build instead of silently embedding a different image.

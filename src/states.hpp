@@ -121,7 +121,7 @@ struct AnimationStateMachine {
         auto c=clip(spec);return request(s,c.name,false,c.dict);
     }
     void OnUpdate(bool air){
-        animations.update(air);
+        animations.update(air,air&&current==S::HoverIdle);
         if(animations.failed)request(S::Disabled);
     }
 };

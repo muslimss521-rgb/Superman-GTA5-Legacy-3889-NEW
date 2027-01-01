@@ -56,6 +56,7 @@ int main(){
             D3D11_MAPPED_SUBRESOURCE read{};
             check(SUCCEEDED(immediate->Map(cpu.Get(),0,D3D11_MAP_READ,0,&read)),"read pixels");
             int left=0,right=0;
+            unsigned long long diff=0;
             for(unsigned y=0;y<h;++y){
                 auto row=reinterpret_cast<unsigned*>(static_cast<unsigned char*>(read.pData)+read.RowPitch*y);
                 for(unsigned x=0;x<w;++x){
@@ -65,25 +66,43 @@ int main(){
                     if(std::abs(int(sample&255)-int(original[y*w+x]&255))<4)continue;
                     check(x>2&&y>2&&x<w-3&&y<h-3,"screen corner changed");
                     if(x<w/2)++left;else ++right;
+                    diff+=std::abs(int(sample&255)-int(original[y*w+x]&255));
+                    if(p.mist>0&&!p.ring&&!p.foot[0].inner){
+                        check(x!=w/2||y!=h/2,"cloud covers the body centre");
+                        check(std::abs(int(sample&255)-int(original[y*w+x]&255))<88,"cloud too opaque");
+                    }
                 }
             }
             immediate->Unmap(cpu.Get(),0);
             std::printf("WARP %ux%u %s: %d / %d changed pixels\n",w,h,name,left,right);
             if(p.live())check(left>100&&right>100,"missing effect on one side");
             else check(!left&&!right,"inactive shader");
+            return diff;
         };
         Packet p{};
         test(p,"off");
         p.foot[0]={.47f,.49f,-.08f,.23f,.025f,.55f,1,.5f};
         p.foot[1]={.53f,.49f,.08f,.23f,.025f,.55f,1,.5f};
-        test(p,"heels");
+        auto full=test(p,"heels at full strength");
+        for(auto& foot:p.foot){foot.outer*=.75f;foot.inner*=.75f;}
+        auto light=test(p,"translucent heels");
+        check(light<full,"vapor opacity has no effect");
+        p.angle=.63f;p.phase=.35f;
+        check(test(p,"flowing heels")!=light,"static wake");
+        Packet mist{};mist.mistX=mist.mistY=.5f;mist.mistRadius=.13f;mist.mist=.35f;
+        auto cloud=test(mist,"mist");
+        mist.angle=.72f;
+        check(test(mist,"shifted mist")!=cloud,"static mist");
         auto checker=original;
         std::fill(original.begin(),original.end(),0xd0f7f7f7u);
         test(p,"heels against bright sky");
-        p={};p.x=p.y=.5f;p.radius=.25f;p.ring=1;
+        test(mist,"mist against bright sky");
+        p={};p.x=p.y=.5f;p.radius=.25f;p.ring=.78f;
         test(p,"rings against bright sky");
         original=checker;
-        test(p,"rings");
+        auto rings=test(p,"rings");
+        p.angle=.3f;
+        check(test(p,"moving rims")!=rings,"static rings");
         p.ring=0;p.fastRadius=.26f;p.fast=.027f;
         test(p,"fast refraction",true);
         p.fast=0;p.slowRadius=.29f;p.slow=.016f;

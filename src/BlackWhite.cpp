@@ -73,7 +73,7 @@ void enable(){
     if(cfg.General.NoRagdoll)call(SET_PED_CAN_RAGDOLL,frame.hero,0);
     for(auto& list:pool)list.loaded=false;
     logLine(call(DOES_ANIM_DICT_EXIST,v4Dict)?"Flight V4 registered":"Flight V4 missing, using legacy",v4Dict);
-    enabled=true;notify("BlackWhite BW61 ON");
+    enabled=true;notify("BlackWhite BW62 ON");
 }
 void updateMod(bool startup){
     int hero=call(PLAYER_PED_ID);
@@ -96,6 +96,7 @@ void updateMod(bool startup){
             bool flying=flight.air;
             V velocity=flight.velocity;
             auto grace=flight.grace;
+            bool launchHeld=flight.launchHeld;
             auto shot=vision.shot;auto pulse=vision.pulse;
             bool fighting=combat.enabled;
             Timer remaining[Actions];
@@ -106,7 +107,7 @@ void updateMod(bool startup){
                 memcpy(cooldown,remaining,sizeof(cooldown));
                 vision.shot=shot;vision.pulse=pulse;combat.enabled=fighting;
                 if(flying){
-                    flight.air=true;flight.velocity=velocity;flight.grace=grace;
+                    flight.air=true;flight.velocity=velocity;flight.grace=grace;flight.launchHeld=launchHeld;
                     flight.rotation.start();
                     call(SET_ENTITY_HAS_GRAVITY,hero,0);
                     audio(1,"flight_loop",cfg.Sound.FlightVolume);
@@ -186,7 +187,7 @@ void script(){
         logLine("Missing or incomplete profile:",path);
         do{scriptWait(1500);}while(!configure(path));
     }
-    logLine("BlackWhite BW61 ready. Flight dictionary:",cfg.Flight.HoverDict);
+    logLine("BlackWhite BW62 ready. Flight dictionary:",cfg.Flight.HoverDict);
     logLine("Optional beam pack:",cfg.Lasers.BeamDlcName);
     logLine("Flight FX renderer",Screen::status());
     bool first=true;Time last=GetTickCount();

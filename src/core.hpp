@@ -56,17 +56,20 @@ struct Frame {
     int hero,player;
     V actual,pos,cam,eye,dir,right,vertical,rotation;
     float height,rx,ry,speedKmh;
+    void aim(V angles){
+        rotation=angles;
+        float pitch=rotation.x*rad,yaw=rotation.z*rad;
+        right={cosine(yaw),sine(yaw),0};
+        dir={-sine(yaw)*cosine(pitch),cosine(yaw)*cosine(pitch),sine(pitch)};
+        vertical={sine(yaw)*sine(pitch),-cosine(yaw)*sine(pitch),cosine(pitch)};
+    }
     void update(){
         pos=vector(GET_ENTITY_COORDS,hero,0);
         // Sample before flight writes a new velocity for the next physics step.
         actual=vector(GET_ENTITY_VELOCITY,hero);
         speedKmh=actual.length()*3.6f;
         cam=vector(GET_GAMEPLAY_CAM_COORD);
-        rotation=vector(GET_GAMEPLAY_CAM_ROT,2);
-        float pitch=rotation.x*rad,yaw=rotation.z*rad;
-        right={cosine(yaw),sine(yaw),0};
-        dir={-sine(yaw)*cosine(pitch),cosine(yaw)*cosine(pitch),sine(pitch)};
-        vertical={sine(yaw)*sine(pitch),-cosine(yaw)*sine(pitch),cosine(pitch)};
+        aim(vector(GET_GAMEPLAY_CAM_ROT,2));
         eye=vector(GET_PED_BONE_COORDS,hero,31086,0.f,0.f,.04f);
         height=real(GET_ENTITY_HEIGHT_ABOVE_GROUND,hero);
         auto& r=cfg.Reticle;

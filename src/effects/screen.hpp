@@ -10,13 +10,14 @@ struct Packet {
     Strip foot[2];
     float x,y,radius,ring;             // radius in units of viewport height
     float fastRadius,fast,slowRadius,slow;
-    float aspect,phase,pad0,pad1;
+    float aspect,phase,angle,pad;
+    float mistX,mistY,mistRadius,mist;
     bool live()const{
         return foot[0].outer>0||foot[0].inner>0||foot[1].outer>0||foot[1].inner>0||
-               ring>0||fast>0||slow>0;
+               ring>0||fast>0||slow>0||mist>0;
     }
 };
-static_assert(sizeof(Packet)==7*16);
+static_assert(sizeof(Packet)==8*16);
 constexpr bool fresh(unsigned now,unsigned stamp){return now-stamp<150u;}
 #ifdef BW_TEST
 inline Packet last;

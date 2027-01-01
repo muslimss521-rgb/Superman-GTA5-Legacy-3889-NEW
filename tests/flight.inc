@@ -110,11 +110,11 @@
     assert(flight.current==S::FlightNormal);
     steady=plays;
     cameraPitch=90;
-    for(int i=0;i<100;i++)step();
-    assert(flight.velocity.z>43&&is(lastAnim,"flight_climb"));
+    for(int i=0;i<160;i++)step();
+    assert(flight.velocity.z>38&&flight.velocity.z<=40.01f&&is(lastAnim,"flight_climb"));
     altitude=60;cameraPitch=-90;
-    for(int i=0;i<100;i++)step();
-    assert(flight.velocity.z< -43&&is(lastAnim,"flight_dive"));
+    for(int i=0;i<160;i++)step();
+    assert(flight.velocity.z< -38&&flight.velocity.z>=-40.01f&&is(lastAnim,"flight_dive"));
     cameraPitch=0;cameraYaw=179;
     for(int i=0;i<110;i++)step();
     float yaw=flight.rotation.yaw;
@@ -130,7 +130,7 @@
     interrupted=true;step(20);interrupted=false;step(60);
     assert(plays==steady);
     interrupted=true;step(100);step(170);assert(plays==steady+1);
-    interrupted=false;step(50);assert(resumes&&flight.air);
+    interrupted=false;step(50);assert(idleSamples&&flight.air&&animations.main.progress==0);
     for(int i=0;i<250;i++)step();
     assert(animations.watch.attempts==0);
     falling=true;
@@ -145,8 +145,12 @@
     assert(flight.air&&plays==steady+2&&animations.watch.attempts==0);
     falling=false;
     puts("PASS scoped parachute guard, lingering freefall, confirmed takeover and return to hover");
+    // Intentionally held idle must survive a stationary phase. A moving
+    // loop still exercises genuine stall recovery.
+    assert(animations.main.progress==0);
+    held['A']=true;check("hover_left");steady=plays;
     stall=true;step(300);step(1150);step(170);stall=false;step();
-    assert(plays==steady+3);
+    assert(plays==steady+1&&resumes);held['A']=false;
     stopAir();takeoff();
     // Alternate ordinary flight and hover while the engine reports brief losses.
     for(int i=0;i<6;++i){
@@ -180,7 +184,7 @@
     held[162]=false;step();assert(!landingState(flight.current));stopAir();
     takeoff();altitude=1;held['W']=true;
     for(int i=0;i<200;++i)step();
-    assert(flight.current==S::FlightNormal&&fabs(flight.velocity.y-80)<.1f);
+    assert(flight.current==S::FlightNormal&&fabs(flight.velocity.y-40)<.1f);
     cameraPitch=-80;
     for(int i=0;i<60;++i)step();
     assert(flight.air&&!landingState(flight.current));

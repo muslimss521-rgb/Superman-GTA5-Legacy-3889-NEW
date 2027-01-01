@@ -63,7 +63,7 @@ void wave(Time delay,Time ringMs,Time fastMs,Time slowMs){
     float start=clamp(e.RingStartScale,.1f,4);
     float end=clamp(e.RingCameraScale,start,6);
     layer(fx.ring,clock.ringRetry,"bw_ring",ringMs,clamp(base*(start+(end-start)*blend),.05f,8));
-    if(fx.ring.id)call(loopAlpha,fx.ring.id,clamp(e.SonicBoomFXAlpha,0,1)*clamp(1+depth,0,1));
+    if(fx.ring.id)call(loopAlpha,fx.ring.id,ringOpacity(phase)*clamp(1+depth,0,1));
     if(!fastMs&&!slowMs){fx.echo.stop();fx.slowWave.stop();return;}
 
     // Preserve apparent width when the speed camera opens beyond 55 degrees.

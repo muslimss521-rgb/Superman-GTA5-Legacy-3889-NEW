@@ -5,7 +5,8 @@
 using namespace BW;
 V simPos;
 int corrections;
-bool movingSim,blocked;
+bool movingSim,blocked,cameraDrop;
+int createdCameras,idleSamples;
 int landingSounds,vehicleWaves;
 int roadMade,roadLive,roadCleared;
 bool roadHandle[13];
@@ -38,7 +39,7 @@ float ankleWidth=.16f,ringScale,boneLag;bool isFlightTest;int mistStarts,mistSto
 bool packReady=false,packAccept=true,allowWorld=false;
 int worldFxLoops,worldFxUpdates,worldFxEnds;
 int powerLoops,powerEnds,groundBreaks,shockwaves,cloudStarts,cloudStops,customDust;
-float trailOpacity[23],footScale[2],innerScale[2];int screenRects;
+float trailOpacity[24],footScale[2],innerScale[2];int screenRects;
 bool attached[23],duplicateLeftFoot;
 int expiredLoop;
 bool rejectPed=false;int pedCalls,entityCalls,whiteTrails;
@@ -181,7 +182,7 @@ Word* finish(){
     }
     case DRAW_RECT:++screenRects;break;
     case Fx::loopAlpha:
-        if(args[0]<=22)trailOpacity[args[0]]=value(args[1]);
+        if(args[0]<=23)trailOpacity[args[0]]=value(args[1]);
         break;
     case Fx::loopOffsets:
         assert(argc==7);++offsetCalls;
@@ -306,7 +307,7 @@ Word* finish(){
     }
     case IS_ENTITY_DEAD:response[0]=args[0]==Word(player)&&dead;break;
     case GET_GAMEPLAY_CAM_COORD:
-        if(movingSim){fp(simPos.x);fp(simPos.y-4,1);fp(simPos.z+.4f,2);}
+        if(movingSim){fp(simPos.x);fp(simPos.y-(cameraDrop?0:4),1);fp(simPos.z+.4f,2);}
         break;
     case GET_GAMEPLAY_CAM_ROT:fp(cameraPitch);fp(cameraYaw,2);break;
     case SET_PED_RESET_FLAG:
@@ -322,7 +323,13 @@ Word* finish(){
         float phase=stall?.3f:float(now-started)/animations.main.length+phaseOffset;
         fp(animations.main.loop?phase-int(phase):clamp(phase,0,1));break;
     }
-    case SET_ENTITY_ANIM_CURRENT_TIME:++resumes;phaseOffset=value(args[3]);break;
+    case SET_ENTITY_ANIM_CURRENT_TIME:
+        phaseOffset=value(args[3]);
+        if(phaseOffset==0){
+            assert((is(Text(args[2]),"Levitate_Idle")||is(Text(args[2]),"hover"))&&flight.current==State::HoverIdle);
+            ++idleSamples;
+        }else ++resumes;
+        break;
     case SET_ENTITY_QUATERNION:{
         float q=0;
         for(int k=1;k<=4;k++)q+=value(args[k])*value(args[k]);
@@ -430,7 +437,7 @@ Word* finish(){
     case EXPLODE_VEHICLE:assert(args[0]==22);++explosions;break;
     case GET_VEHICLE_BODY_HEALTH:fp(carBody);break;
     case GET_VEHICLE_ENGINE_HEALTH:fp(carEngine);break;
-    case CREATE_CAM:response[0]=27;break;
+    case CREATE_CAM:++createdCameras;response[0]=27;break;
     case PLAYER_PED_ID:response[0]=player;break;
     case KEYBOARD:
     case DOES_ENTITY_EXIST:case HAS_ENTITY_CLEAR_LOS_TO_ENTITY:case CAN_PED_RAGDOLL:response[0]=1;break;
@@ -521,7 +528,7 @@ int main(){
     assert(cfg.Camera.SpeedFovGain==25&&cfg.Camera.MaxFlightFov==80);
     assert(cfg.Speedometer.Enabled&&cfg.Effects.Hover&&cfg.Effects.CrackMs==4500);
     assert(!configure("README.md")&&!settings.hidden);
-    save(path,"BlackWhite.ini");assert(configure(path));assert(count==715&&cfg.Effects.SonicBoomFXAlpha==1.f);
+    save(path,"BlackWhite.ini");assert(configure(path));assert(count==719&&cfg.Effects.SonicBoomFXAlpha==1.f);
     assert(settings.hidden&&settings.unlimited&&settings.interval==100);
     assert(is(cfg.Reticle.Style,"shield")&&cfg.Overheat.LaserMaxMs==5000&&cfg.Overheat.LaserCooldownMs==4000);
     press(121);assert(enabled&&invincible);
@@ -646,7 +653,7 @@ int main(){
     assert(vision.active);step(10);assert(!vision.active);
     step(3999);assert(!vision.active);step(1);assert(vision.active);
     held['R']=false;step();
-    puts("PASS 715 options, heat carryover, 5 s limit, 4 s cooldown");
+    puts("PASS 719 options, heat carryover, 5 s limit, 4 s cooldown");
     held[32]=true;step();assert(is(lastAnim,"charge"));held[32]=false;step(249);
     assert(!flight.air&&is(lastAnim,"launch"));step(700);
     #include "flight.inc"
@@ -654,6 +661,7 @@ int main(){
     #include "ground_break.inc"
     applySimLimit=true;
     #include "flight_v4.inc"
+    #include "flight_control.inc"
     applySimLimit=false;measured={};assert(simLimit==150.f);
     puts("PASS simulated 150 m/s cap: measured boost, superboost and landing reset");
     current=22;press('F');assert(carry.id==22);press('F');step(520);assert(!carry.id);

@@ -850,6 +850,9 @@ struct AnimationRecoveryOptions {
     }
 };
 struct HoverOptions {
+    float TakeoffHeight;
+    float TakeoffSeconds;
+    bool SteadyIdle;
     float Speed;
     float BackwardMps;
     float SideMps;
@@ -859,10 +862,13 @@ struct HoverOptions {
     float StopEpsilon;
     int ForwardHoldMs;
     void load(const char* s){
-        optional(s,"Speed",Speed,53.333333f);
-        optional(s,"BackwardMps",BackwardMps,50.0f);
-        optional(s,"SideMps",SideMps,100.0f);
-        optional(s,"UpMps",UpMps,200.0f);
+        optional(s,"TakeoffHeight",TakeoffHeight,1.0f);
+        optional(s,"TakeoffSeconds",TakeoffSeconds,1.15f);
+        optional(s,"SteadyIdle",SteadyIdle,true);
+        optional(s,"Speed",Speed,10.666667f);
+        optional(s,"BackwardMps",BackwardMps,14.0f);
+        optional(s,"SideMps",SideMps,12.0f);
+        optional(s,"UpMps",UpMps,10.0f);
         optional(s,"HeightGain",HeightGain,3.5f);
         optional(s,"MaxCorrection",MaxCorrection,3.0f);
         optional(s,"StopEpsilon",StopEpsilon,0.045f);
@@ -1051,6 +1057,7 @@ struct EffectsOptions {
     float PulseBlur;
     int FlashAlpha;
     float CloudAlpha;
+    float VaporOpacity;
     float TrailDensity;
     bool AirTrailPedBone;
     float AirTrailAlpha;
@@ -1126,6 +1133,7 @@ struct EffectsOptions {
         optional(s,"PulseBlur",PulseBlur,0.85f);
         optional(s,"FlashAlpha",FlashAlpha,48);
         optional(s,"CloudAlpha",CloudAlpha,0.48f);
+        optional(s,"VaporOpacity",VaporOpacity,0.78f);
         optional(s,"TrailDensity",TrailDensity,1.0f);
         optional(s,"AirTrailPedBone",AirTrailPedBone,true);
         optional(s,"AirTrailAlpha",AirTrailAlpha,1.0f);

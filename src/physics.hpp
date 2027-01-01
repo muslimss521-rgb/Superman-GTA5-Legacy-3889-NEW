@@ -16,9 +16,9 @@ float steeringStep(float delta,float rate,float response){
 }
 // Ease into a capped turn. Drive the velocity vector and the body from
 // this same heading, including the first frames of a direction reversal.
-float smoothCourse(float yaw,float& guide,float target,float rate,float response){
+float smoothCourse(float yaw,float& guide,float target,float rate,float response,float ease=22.f){
     guide=wrap(guide+steeringStep(wrap(target-guide),rate,response));
-    return wrap(yaw+wrap(guide-yaw)*filterGain(22));
+    return wrap(yaw+wrap(guide-yaw)*filterGain(ease));
 }
 V course(float yaw){return {-sine(yaw*rad),cosine(yaw*rad),0};}
 struct FlightCamera {
@@ -97,9 +97,9 @@ struct FlightRotation {
         auto& r=cfg.FlightRotation;
         bool hover=hovering(s),level=(landingState(s)&&s!=State::LandingPrepare)||s==State::TakeOff||GetPriority(s)==95||s==State::Brake||s==State::AirStop;
         float turn=level?0:wrap(frame.rotation.z+headingOffset-yaw);
-        float rate=reversing()?130.f:r.YawRate*(supersonic(s)?1.f:powered(s)?1.2f:1.45f);
+        float rate=reversing()?130.f:r.YawRate*(supersonic(s)?.82f:powered(s)?.9f:.72f);
         if(level)guide=yaw;
-        else yaw=smoothCourse(yaw,guide,yaw+turn,rate,r.YawResponse*1.8f);
+        else yaw=smoothCourse(yaw,guide,yaw+turn,rate,r.YawResponse*1.25f,13.f);
         float cap=hover?r.HoverMaxRoll:supersonic(s)?r.SuperBoostMaxRoll:powered(s)?r.BoostMaxRoll:r.FlightMaxRoll;
         cap=clamp(cap,0,65);
         // The YCD has already rotated the root. Apply only the residual tilt.
@@ -132,7 +132,7 @@ struct FlightRotation {
             limit=clamp(limit,1,90);
             target=clamp(target,-limit,limit);
         }
-        float gain=filterGain(r.TiltResponse);
+        float gain=filterGain(r.TiltResponse*(hover||cruising(s)?.8f:1.f));
         float rollGain=filterGain(r.TiltResponse*(fabs(bank)<fabs(roll)?.78f:1.f));
         pitch+=(target-pitch)*gain;roll+=((level?0:clamp(bank,-cap,cap))-roll)*rollGain;
         // Pitch, bank and course are already filtered. A second yaw filter
@@ -149,22 +149,31 @@ struct FlightPhysics {
     bool holding;
     void integrate(V desired,float gain,bool hold){
         auto& h=cfg.Hover;
+        float correction=0;
         if(hold){
             if(!holding)anchor=frame.pos.z;
-            desired.z=clamp((anchor-frame.pos.z)*h.HeightGain,-h.MaxCorrection,h.MaxCorrection);
+            // Do not feed the previous climb rate back into the height servo.
+            float gap=anchor-frame.pos.z;
+            float limit=clamp(h.MaxCorrection,0,float(fabs(gap))/dt);
+            if(fabs(gap)>.002f)correction=clamp(gap*h.HeightGain,-limit,limit);
+            velocity.z=desired.z=0;
         }
         holding=hold;
-        // Filter speed separately so a course change cannot carry lateral momentum.
-        float targetSpeed=desired.length(),speed=velocity.length();
-        if(targetSpeed>.001f&&!hold){
-            float next=speed+(targetSpeed-speed)*smoothGain(gain,dt);
-            velocity=desired*(next/targetSpeed);
-        }else if(hold&&(desired.x||desired.y)){
-            float vz=velocity.z+(desired.z-velocity.z)*smoothGain(gain,dt);
-            V flat={desired.x,desired.y,0},old={velocity.x,velocity.y,0};
-            velocity=flat.normal()*(old.length()+(flat.length()-old.length())*smoothGain(gain,dt))+up*vz;
-        }else velocity=velocity+(desired-velocity)*smoothGain(gain,dt);
-        if(velocity.length()<h.StopEpsilon&&desired.length()<h.StopEpsilon)velocity={};
+        float speed=velocity.length(),target=desired.length();
+        float response=smoothGain(gain,dt);
+        V blended=velocity+(desired-velocity)*response;
+        if(speed>.001f&&target>.001f){
+            // A normal bank already follows the filtered body course. For a
+            // strafe or reversal, blend the vectors through zero instead of
+            // redirecting the entire previous speed in one frame.
+            float alignment=velocity.dot(desired)/(speed*target);
+            float follow=clamp((alignment-.96f)/.036f,0,1);
+            V courseVelocity=desired*((speed+(target-speed)*response)/target);
+            blended=blended+(courseVelocity-blended)*(follow*follow);
+        }
+        velocity=blended;
+        if(velocity.length()<h.StopEpsilon&&target<h.StopEpsilon)velocity={};
+        if(hold)velocity.z=correction;
     }
 };
 struct LandingController {

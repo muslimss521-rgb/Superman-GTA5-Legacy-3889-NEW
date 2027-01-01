@@ -132,6 +132,18 @@ bool prepare(Text path){
     complete=true;
     if(n==sizeof(ini)-1||!parse(ini))return false;
     candidate.load();
+    // Upgrade the unmodified BW60/61 speed defaults in memory only. Explicit
+    // values in the new profile and custom values in old profiles win.
+    bool legacy=true;
+    for(int i=0;i<count;++i)if(is(fields[i].section,"Hover")&&is(fields[i].key,"TakeoffHeight"))legacy=false;
+    if(legacy){
+        auto& h=candidate.Hover;
+        if(candidate.Flight.CruiseSpeed==53.333333f)candidate.Flight.CruiseSpeed=26.666667f;
+        if(h.Speed==53.333333f)h.Speed=10.666667f;
+        if(h.BackwardMps==50.f)h.BackwardMps=14.f;
+        if(h.SideMps==100.f)h.SideMps=12.f;
+        if(h.UpMps==200.f)h.UpMps=10.f;
+    }
     auto& r=candidate.AnimationRecovery;
     if(r.MaxAttempts<0||r.MaxAttempts>10||r.RetryMs<80||r.LoadTimeoutMs<200||
        r.StallMs<200||r.ConfirmMs<30||r.StableMs<200||candidate.Animation.StartGraceMs<50||

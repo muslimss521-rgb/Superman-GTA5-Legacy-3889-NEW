@@ -54,6 +54,36 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
     }
     bool air,charging,fast,landed,advancing;
     Time pressed,forwardStart;
+    bool launchHeld;
+    float launchZ;
+    void rise(){
+        // Follow a cubic height curve with a velocity command, never warp.
+        // Saturate on the gap so that even a late update cannot overshoot.
+        float seconds=clamp(cfg.Hover.TakeoffSeconds,.4f,3.f);
+        float step=clamp(HighSpeedMotion::interval(),.001f,.1f);
+        float t=clamp(.001f*age()/seconds,0,1);
+        float end=clamp(t+step/seconds,0,1);
+        auto ease=[](float u){return u*u*(3.f-2.f*u);};
+        float height=anchor-launchZ;
+        float speed=height*(ease(end)-ease(t))/step;
+        float error=launchZ+height*ease(t)-frame.pos.z;
+        float gap=clamp(anchor-frame.pos.z,0,height);
+        float cap=clamp(1.7f*height/seconds,0,gap/step);
+        velocity=up*clamp(speed+error*6.f,0,cap);
+        move(frame.hero,velocity);
+    }
+    void beginRise(){
+        launchHeld=input.down[Fly];
+        launchZ=frame.pos.z;
+        float height=clamp(cfg.Hover.TakeoffHeight,.1f,5.f);
+        float contact=cfg.Landing.ContactHeight;
+        auto surface=Fx::solidBelow(frame.pos,contact+height+.5f);
+        float distance=surface.valid?frame.pos.z-surface.at.z:frame.height;
+        // An airborne activation must never pull the hero down to the ground.
+        anchor=launchZ+height-clamp(distance-contact,0,height);
+        holding=true;
+        velocity={};
+    }
     Timer grace,landing,secondShift;
     float fall;
     int limitOwner;
@@ -141,7 +171,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
             audio(1);
         }
         resetRun();motion={};
-        air=charging=advancing=holding=false;
+        air=charging=advancing=holding=launchHeld=false;
         velocity={};camera={};ground={};secondShift={};fall=0;
     }
     void stop(){
@@ -153,7 +183,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         air=true;charging=landed=false;rotation.start();
         call(SET_RUN_SPRINT_MULTIPLIER_FOR_PLAYER,frame.player,1.f);
         call(SET_ENTITY_HAS_GRAVITY,frame.hero,0);
-        velocity=up*(cfg.Flight.VerticalSpeed*speedScale());grace.set(cfg.Flight.TakeoffGraceMs);
+        beginRise();grace.set(cfg.Flight.TakeoffGraceMs);
         if(cfg.Effects.TakeoffSound)sound("takeoff");
         audio(1,"flight_loop",0.f);
     }
@@ -251,7 +281,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         return real(GET_ANIM_DURATION,v4Dict,turn)>0&&request(target,turn,false,v4Dict);
     }
     void hover(float x,float y,float z){
-        if(y<=.15f&&hovering(current)&&turnAround(current))return;
+        if(fabs(y)<=.15f&&hovering(current)&&turnAround(current))return;
         if(z)request(z>0?S::HoverUp:S::HoverDown,z>0?"hover_up":"hover_down",true);
         else if(x&&(fabs(x)>=fabs(y)))request(x>0?S::HoverRight:S::HoverLeft,x>0?"hover_right":"hover_left",true);
         else if(y)request(y>0?S::HoverForward:S::HoverBackward,y>0?"hover_forward":"hover_back",true);
@@ -259,7 +289,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
     }
     void fly(int mode,float x,float angle){
         float t=cfg.Animation.DirectionThreshold;
-        bool verticalKey=input.down[Fly]||input.down[Descend]||input.down[Land];
+        bool verticalKey=(input.down[Fly]&&!launchHeld)||input.down[Descend]||input.down[Land];
         float steep=call(HAS_ANIM_DICT_LOADED,v4Dict)?(verticalKey?60.f:91.f):15.f;
         int direction=x< -t?1:x>t?2:angle>steep?3:angle< -steep?4:0;
         Text poses[][5]={{cfg.Flight.FlyAnim,"flight_left","flight_right","flight_climb","flight_dive"},
@@ -289,10 +319,6 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         else hover(side,y,z);
     }
     void locomotion(bool shift,bool cruise,bool brake,float x,float y,float z){
-        if(current==S::TakeOff){
-            if(complete())hover(0,0,0);
-            return;
-        }
         bool useV4=call(HAS_ANIM_DICT_LOADED,v4Dict)&&is(cfg.Flight.HoverDict,originalDict)&&
                    is(cfg.Flight.FlyDict,originalDict)&&is(cfg.Flight.SupersonicDict,originalDict);
         // Both presses must occur during one continuous forward input.
@@ -383,8 +409,21 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         }
         for(int axis=30;axis<=31;++axis)call(DISABLE_CONTROL_ACTION,0,axis,1);
         call(DISABLE_CONTROL_ACTION,0,21,1);
+        if(!input.down[Fly])launchHeld=false;
+        if(current==S::TakeOff){
+            if(!complete()||age()<1000.f*clamp(cfg.Hover.TakeoffSeconds,.4f,3.f)){
+                rise();
+                rotation.update(current,0,0);
+                return;
+            }
+            // Finish on the original anchor even if a key is still held.
+            velocity={};
+            hover(0,0,0);
+            move(h,{});return;
+        }
+        bool ascend=input.down[Fly]&&!launchHeld;
         bool lower=input.down[Descend]||input.down[Land];
-        bool canLand=!input.down[Fly]&&!grace.busy()&&current!=S::TakeOff&&
+        bool canLand=!ascend&&!grace.busy()&&
                      current!=S::Interrupted&&current!=S::Recovery;
         bool soft=canLand&&input.down[SoftLand]&&!lower&&!input.x&&!input.y&&!input.down[Supersonic];
         if(soft&&(current==S::HoverIdle||current==S::SoftDescent)){
@@ -429,8 +468,11 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
             request(resume);
             camera.pitch=frame.rotation.x;
         }
-        float x=input.x,y=input.y,z=float(input.down[Fly]-lower);
-        bool brake=y<-.15f&&(powered(current)||cruising(current));
+        float x=input.x,y=input.y,z=float(ascend-lower);
+        // Keep braking after the first frame changes the state to Brake.
+        // Otherwise V4 can apply almost all of the boost speed in reverse.
+        bool brake=y<-.15f&&(powered(current)||cruising(current)||current==S::BoostExit||
+                              (current==S::Brake&&!complete()));
         bool shift=y>.15f&&input.down[Supersonic];
         if(y>.15f&&!advancing)forwardStart=now;
         advancing=y>.15f;
@@ -478,8 +520,9 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         }
         if(stopping)desired={};
         float gain=stopping?f.BrakeDrag:desired.length()<.01f?f.HoverDrag:
-                   fast?clamp(cfg.SuperBoost.Acceleration*1.6f,.001f,.99f):shift?cfg.Boost.Acceleration:f.Acceleration;
-        integrate(desired*speedScale(),gain,slowMode&&!followPitch&&!z&&!stopping&&current!=S::TakeOff);
+                   fast?clamp(cfg.SuperBoost.Acceleration*1.6f,.001f,.99f):shift?cfg.Boost.Acceleration:
+                   f.Acceleration*(slowMode?1.f:.8f);
+        integrate(desired*speedScale(),gain,slowMode&&!followPitch&&!z&&!stopping);
         V stepVelocity=velocity*rate();
         if(ground.valid&&stepVelocity.z<0&&!grace.busy()){
             float gap=clamp(ground.distance-cfg.Landing.ContactHeight,0,10000);

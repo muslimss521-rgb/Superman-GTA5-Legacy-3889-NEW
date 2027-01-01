@@ -24,7 +24,7 @@ struct Renderer {
     ComPtr<ID3D11SamplerState> sampler;
     ComPtr<ID3D11RasterizerState> raster;
     ComPtr<ID3D11BlendState> blend;
-    ComPtr<ID3D11ShaderResourceView> maps[3],source;
+    ComPtr<ID3D11ShaderResourceView> maps[4],source;
     ComPtr<ID3D11Texture2D> copy;
     UINT width=0,height=0;
     DXGI_FORMAT format=DXGI_FORMAT_UNKNOWN;
@@ -66,7 +66,7 @@ struct Renderer {
                SUCCEEDED(d->CreateRasterizerState(&rs,&raster))&&
                SUCCEEDED(d->CreateBlendState(&bs,&blend))&&
                texture(0,Data::ribbon,Data::ribbonSize)&&texture(1,Data::corona,Data::coronaSize)&&
-               texture(2,Data::glass,Data::glassSize);
+               texture(2,Data::glass,Data::glassSize)&&texture(3,Data::mist,Data::mistSize);
     }
     bool scene(const D3D11_TEXTURE2D_DESC& desc){
         if(copy&&source&&width==desc.Width&&height==desc.Height&&format==desc.Format)return true;
@@ -97,17 +97,22 @@ struct Renderer {
         const bool refract=p.fast>0||p.slow>0;
         if(refract&&!scene(desc))return false;
         // Only refraction needs to read the scene. The steady flight pass
-        // uses alpha blending and shades a small rectangle around the heels.
+        // uses alpha blending and shades a small rectangle around the heels and back.
         D3D11_RECT area{0,0,LONG(w),LONG(h)};
         if(!refract&&p.ring<=0){
             float x0=w,x1=0,y0=h,y1=0;
             for(const auto& f:p.foot){
                 if(f.outer<=0&&f.inner<=0)continue;
-                float r=2*f.width*h+2;
+                float r=2.4f*f.width*h+2;
                 x0=std::min(x0,(f.x+std::min(0.f,f.dx))*w-r);
                 x1=std::max(x1,(f.x+std::max(0.f,f.dx))*w+r);
                 y0=std::min(y0,(f.y+std::min(0.f,f.dy))*h-r);
                 y1=std::max(y1,(f.y+std::max(0.f,f.dy))*h+r);
+            }
+            if(p.mist>0){
+                float r=p.mistRadius*h+2;
+                x0=std::min(x0,p.mistX*w-r);x1=std::max(x1,p.mistX*w+r);
+                y0=std::min(y0,p.mistY*h-r);y1=std::max(y1,p.mistY*h+r);
             }
             area={LONG(std::max(0.f,x0)),LONG(std::max(0.f,y0)),
                   LONG(std::min(w,x1)),LONG(std::min(h,y1))};
@@ -127,8 +132,8 @@ struct Renderer {
         ctx->PSSetShader(pixel.Get(),nullptr,0);
         ctx->PSSetConstantBuffers(0,1,constants.GetAddressOf());
         ctx->PSSetSamplers(0,1,sampler.GetAddressOf());
-        ID3D11ShaderResourceView* res[]={maps[0].Get(),maps[1].Get(),maps[2].Get(),refract?source.Get():nullptr};
-        ctx->PSSetShaderResources(0,4,res);
+        ID3D11ShaderResourceView* res[]={maps[0].Get(),maps[1].Get(),maps[2].Get(),refract?source.Get():nullptr,maps[3].Get()};
+        ctx->PSSetShaderResources(0,5,res);
         ctx->Draw(3,0);
         ComPtr<ID3D11CommandList> list;
         if(FAILED(ctx->FinishCommandList(FALSE,&list))){deferred.Reset();return false;}

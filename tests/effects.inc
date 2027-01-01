@@ -65,13 +65,20 @@
     together();
     assert(waveStart[0]==now&&waveScale[1]==1&&waveScale[3]==1&&!triangles);
     assert((Fx::fx.sonic.origin-frame.eye).length()<.001f);
-    bothLayers();assert(trailOpacity[21]==1.f&&trailOpacity[22]==1.f);
+    bothLayers();
+    assert(cfg.Effects.VaporOpacity==.78f);
+    for(int id:{21,22})assert(trailOpacity[id]>.72f&&trailOpacity[id]<=.78f);
+    assert(trailOpacity[15]==.78f&&trailOpacity[23]>.31f&&trailOpacity[23]<.38f);
+    float oldFoot=trailOpacity[21],oldMist=trailOpacity[23];
     now+=120;Fx::tick();together();assert(!screenRects);
+    assert(oldFoot!=trailOpacity[21]&&oldMist!=trailOpacity[23]&&trailOpacity[15]<.78f);
+    assert(!Screen::last.mist&&!Screen::last.ring&&!Screen::last.foot[0].inner);
+    puts("PASS BW62 vapor opacity, evolving native mist and heel density, independent lenses");
     now+=129;Fx::tick();together();assert(waveScale[1]>1&&waveScale[1]==waveScale[3]);
     ++now;Fx::tick();assert(!Fx::fx.echo.id&&Fx::fx.slowWave.id);
     for(int i=0;i<6;i++){
         frame.pos.y+=6.4f;frame.eye.y+=6.4f;frame.cam.y+=6.4f;now+=16;Fx::tick();
-        if(Fx::fx.sonic.origin.y>=frame.cam.y)assert(trailOpacity[15]==1.f);
+        if(Fx::fx.sonic.origin.y>=frame.cam.y)assert(trailOpacity[15]>.63f&&trailOpacity[15]<=.78f);
     }
     assert(Fx::fx.ring.id&&Fx::fx.sonic.origin.y<frame.cam.y&&!screenRects);
     assert((Fx::fx.sonic.origin-frame.pos).y < -3.5f);
@@ -92,7 +99,7 @@
     assert(Fx::fx.trails[0].id==13&&Fx::fx.trails[1].id==14);
     rejectPed=false;
     Fx::fadeTrails();now+=90;Fx::fadeTrails();
-    bothLayers();assert(trailOpacity[21]==.5f&&trailOpacity[22]==.5f);
+    bothLayers();assert(trailOpacity[21]==.5f*Fx::limbAlpha(2)&&trailOpacity[22]==.5f*Fx::limbAlpha(3));
     now+=90;Fx::fadeTrails();
     for(auto& trail:Fx::fx.trails)assert(!trail.id);
     puts("PASS two white layers per foot, diagnostics, bone fallback, shared fade and no airborne polygons");
@@ -107,15 +114,15 @@
         duplicateLeftFoot=false;
         now+=49;Fx::boost(300,false);assert(footStarts==started+3);
         now++;Fx::boost(300,false);bothLayers();
-        assert(footStarts==started+4&&footStops==stopped&&trailOpacity[21]==.55f);
+        assert(footStarts==started+4&&footStops==stopped&&trailOpacity[21]==.55f*Fx::limbAlpha(2));
         Fx::boost(750,true);bothLayers();
-        assert(footStarts==started+4&&innerScale[0]==3.f&&trailOpacity[21]==1.f);
+        assert(footStarts==started+4&&innerScale[0]==3.f&&trailOpacity[21]==Fx::limbAlpha(2));
         expiredLoop=22;Fx::boost(750,true);bothLayers();
         assert(footStarts==started+5&&footStops==stopped+1);
         assert(!Fx::fx.lostFeet[0]&&Fx::fx.lostFeet[1]==1);
         cfg.Effects.FootTrailInnerScale=.25f;
         cfg.Effects.FootTrailAlpha=.5f;Fx::boost(750,true);
-        assert(footScale[0]==6.f&&innerScale[0]==1.5f&&trailOpacity[22]==.5f);
+        assert(footScale[0]==6.f&&innerScale[0]==1.5f&&trailOpacity[22]==Fx::limbAlpha(3));
         cfg.Effects.FootTrailInnerAlpha=0;Fx::boost(750,true);
         assert(footStops==stopped+3&&attached[13]&&attached[14]&&!attached[21]&&!attached[22]);
         cfg.Effects.FootTrailAlpha=0;cfg.Effects.HandTrailAlpha=.7f;Fx::boost(750,true);
@@ -209,12 +216,12 @@
             if(Fx::fx.echo.id)together();
             assert((wavePosition[3]-wavePosition[0]).length()<.001f);
             previous=ringScale;
-            if(depth<0){passed=true;assert(ringScale>2.79f);}else assert(!passed&&trailOpacity[15]==1.f);
+            if(depth<0){passed=true;assert(ringScale>2.79f);}else assert(!passed&&trailOpacity[15]>.63f&&trailOpacity[15]<=.78f);
         }
         assert(passed);
         now+=90;Fx::tick();assert(!Fx::fx.ring.id);
     }
-    puts("PASS ring stays opaque through camera crossing at 30-144 FPS, 2-12 m");
+    puts("PASS translucent ring reaches the camera at 30-144 FPS, 2-12 m");
     Fx::reset();dt=.016f;frame.pos={};frame.cam={0,-5,0};frame.eye={};frame.actual={0,400,0};
     now+=16;Fx::tick();int beforeRing=packStarts[0],beforeFeet=footStarts;
     expiredLoop=13;now+=16;Fx::tick();
@@ -257,7 +264,7 @@
         auto saved=frame;
         const auto cameraConfig=cfg.Camera;
         auto& cam=Fx::fx.chase;
-        hitWorld=false;dt=.016f;
+        hitWorld=false;dt=.016f;float savedY=input.y;input.y=1;
         frame.vertical=up;frame.eye={0,0,.8f};
         float gameplayRange=4;
         auto cameraStep=[&](float speed){
@@ -271,11 +278,11 @@
         settle(0);
         assert(cam.id&&fabs(frame.cam.z-(.8f-.152f*float(tan(50*rad*.5f))))<.002f);
         assert(!chaseBlur&&!cam.vibration&&fabs(chaseFov-50)<.01f);
-        flight.current=State::FlightNormal;settle(80);
+        flight.current=State::FlightNormal;settle(40);
         assert(fabs(chaseFov-51)<.01f&&fabs(cam.range-4.1f)<.01f&&fabs(cam.vibration-.0015f)<.00001f);
-        flight.current=State::Boost;settle(80);
+        flight.current=State::Boost;settle(40);
         assert(fabs(chaseFov-51)<.01f&&chaseBlur<.0001f);
-        settle(200);assert(fabs(chaseFov-52.09091f)<.01f);
+        settle(200);assert(fabs(chaseFov-52.23077f)<.01f);
         gameplayRange=10;settle(300);
         assert(fabs(chaseFov-61.3333f)<.01f&&fabs(frame.cam.y+4.8f)<.01f&&chaseBlur>0);
         float boostBlur=chaseBlur;
@@ -324,7 +331,7 @@
         assert(fabs(chaseFov-55)<.01f&&chaseBlur<.0001f&&cam.vibration<.00001f);
         cfg.Camera=cameraConfig;
         input.down[Telescope]=true;cam.update();assert(!cam.id&&!cam.speed&&!cam.view);
-        input.down[Telescope]=false;hitWorld=true;frame=saved;flight.current=State::Grounded;
+        input.down[Telescope]=false;input.y=savedY;hitWorld=true;frame=saved;flight.current=State::Grounded;
         puts("PASS measured camera FOV, distance, shake, blur, dropout, braking at 30-144 FPS, aim and telescope");
     }
     packReady=true;Fx::loadVapor();assert(Fx::fx.custom);
@@ -475,21 +482,33 @@
                 boneLag=0;
                 auto& p=Screen::last;
                 assert(p.foot[0].x<p.foot[1].x&&p.foot[0].dx<p.foot[1].dx);
-                assert(p.foot[0].inner>0&&p.foot[1].outer>0);
+                assert(p.foot[0].inner>.72f&&p.foot[0].inner<=.78f&&p.foot[1].outer>0);
+                assert(p.mist>.31f&&p.mist<.38f&&p.mistRadius>.05f&&p.mistX<.5f);
+                assert(p.ring<=.78f);
                 assert((p.ring>0)==(now-start<350));
                 assert((p.fast>0)==(now-start<250));
                 assert((p.slow>0)==(now-start<750));
             }
             packAccept=true;now+=60;Fx::tick();
-            assert(!Screen::last.live());
+            assert(!Screen::last.foot[0].inner);
+            // The cloud has an independent 250 ms retry window.
+            assert(bool(Fx::fx.condensation.id)!=(Screen::last.mist>0));
+            now+=200;Fx::tick();
+            assert(Fx::fx.condensation.id&&!Screen::last.live());
             cfg.Effects.ScreenFlightFx=2;now+=16;Fx::tick();
             assert(!Fx::fx.trails[0].id&&Screen::last.foot[0].inner>0);
+            assert(!Fx::fx.condensation.id&&Screen::last.mist>0);
             flight.current=State::BoostExit;now+=16;Fx::tick();now+=90;Fx::tick();
-            assert(fabs(Screen::last.foot[0].inner-.5f)<.001f);
+            assert(fabs(Screen::last.foot[0].inner-.5f*Fx::limbAlpha(2))<.001f);
             now+=91;Fx::tick();assert(!Screen::last.live());
             flight.current=State::SuperBoost;
         }
-        Fx::reset();packReady=false;cfg.Effects.ScreenFlightFx=0;
+        Fx::reset();packReady=false;cfg.Effects.VaporOpacity=0;
+        now+=16;Fx::tick();
+        assert(Screen::last.fast>0&&Screen::last.slow>0);
+        assert(!Screen::last.ring&&!Screen::last.mist&&!Screen::last.foot[0].inner);
+        cfg.Effects.VaporOpacity=.78f;
+        Fx::reset();cfg.Effects.ScreenFlightFx=0;
         now+=16;Fx::tick();assert(!Screen::last.live());
         cfg.Effects.ScreenFlightFx=1;cfg.Effects.AirDistortion=false;
         now+=16;Fx::tick();assert(Screen::last.ring>0&&!Screen::last.fast&&!Screen::last.slow);

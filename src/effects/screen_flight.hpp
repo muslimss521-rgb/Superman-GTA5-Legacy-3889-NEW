@@ -67,7 +67,7 @@ void screenWave(Screen::Packet& p,const FlightView& view){
     float start=.056f*clamp(e.RingStartScale,.1f,4)*size;
     float end=corner*clamp(e.RingCameraScale/2.8f,.3f,2)*clamp(size,.5f,1.5f);
     p.radius=start+(end-start)*sweep;
-    if(!fx.ring.id&&t<1)p.ring=clamp(e.SonicBoomFXAlpha,0,1)*clamp((1-t)*5,0,1);
+    if(!fx.ring.id&&t<1)p.ring=ringOpacity(t)*clamp((1-t)*5,0,1);
     if(!e.AirDistortion)return;
     auto lens=[&](int duration,int id,float strength,float& radius,float& amount){
         if(id||duration<=0||ms>=duration)return;
@@ -84,10 +84,17 @@ void screenFlight(bool air,V correction={}){
     Screen::Packet p{};
     bool missingFoot=fx.lastAlpha>0&&(!fx.trails[0].id||!fx.trails[1].id||
                                      !fx.trails[2].id||!fx.trails[3].id);
-    if(air&&!fx.submerged&&!senses.camera&&screenAllowed()&&(fx.sonic.live()||missingFoot)){
+    bool missingCloud=fx.mistAlpha>0&&!fx.condensation.id;
+    if(air&&!fx.submerged&&!senses.camera&&screenAllowed()&&(fx.sonic.live()||missingFoot||missingCloud)){
         float fov=fx.chase.id?fx.chase.view:real(GET_GAMEPLAY_CAM_FOV);
         FlightView view{clamp(real(GET_ASPECT_RATIO,0),1,4),.5f/float(tan(clamp(fov,25,100)*rad*.5f))};
         p.aspect=view.aspect;p.phase=float(now%480)*(.001f/.48f);
+        p.angle=flowAngle();
+        if(missingCloud&&view.point(fx.mistPoint,p.mistX,p.mistY)){
+            float depth=clamp((fx.mistPoint-frame.cam).dot(frame.dir),.25f,16);
+            p.mistRadius=clamp(.72f*fx.mistSize*view.focus/depth,.045f,.17f);
+            p.mist=fx.mistAlpha;
+        }
         screenFeet(p,view,correction);
         screenWave(p,view);
     }

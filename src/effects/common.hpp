@@ -72,7 +72,32 @@ void report(Text effect,int id,Text slot){
 }
 struct Chase {
     int id;
-    float range,view,lift,blur,vibration,speed,missing;
+    float range,view,lift,blur,vibration,speed,missing,clearance;
+    V orientation;
+    Timer reverse;
+    bool catching,spike;
+    void stabilize(){
+        // Bound sudden engine recentering on S. Leave small mouse movements
+        // untouched and share the accepted angles with aiming and steering.
+        if(id&&(reverse.busy()||catching)){
+            V delta=frame.rotation-orientation;
+            delta.z=wrap(delta.z);
+            bool jump=fabs(delta.z)>65||fabs(delta.x)>50;
+            if(jump&&!spike&&!catching){
+                spike=true;
+                frame.aim(orientation);
+                return;
+            }
+            float scale=clamp(dt,.001f,.05f);
+            V step={clamp(delta.x,-180*scale,180*scale),0,clamp(delta.z,-245*scale,245*scale)};
+            catching=fabs(delta.x-step.x)>.001f||fabs(delta.z-step.z)>.001f;
+            V next=orientation+step;
+            next.z=wrap(next.z);
+            frame.aim(next);
+        }
+        spike=false;
+        orientation=frame.rotation;
+    }
     void close(){
         if(id){
             if(!senses.camera)call(RENDER_SCRIPT_CAMS,0,0,0,1,0,0);
@@ -84,11 +109,17 @@ struct Chase {
         V ray=camera-frame.pos;
         // Exclude river surfaces from camera collisions, retain solid obstacles.
         Contact wall=trace(frame.pos,camera,511 & ~128);
+        float distance=ray.length();
         if(wall.hit){
-            float available=clamp((wall.point-frame.pos).dot(ray.normal())-.25f,0,ray.length());
-            if(available<1){close();return false;}
-            camera=frame.pos+ray.normal()*available;
-        }
+            float available=clamp((wall.point-frame.pos).dot(ray.normal())-.25f,0,distance);
+            if(available<1&&(!id||!reverse.busy())){close();return false;}
+            clearance=clamp(available,.05f,distance);
+        }else if(clearance>0&&clearance<distance){
+            // After a wall, ease back out without closing the active camera.
+            clearance=clamp(clearance+8.f*dt,0,distance);
+            if(clearance>=distance)clearance=0;
+        }else clearance=0;
+        if(clearance>0)camera=frame.pos+ray.normal()*clearance;
         return true;
     }
     void syncMotion(V delta){
@@ -102,10 +133,15 @@ struct Chase {
     }
     void update(){
         auto& c=cfg.Camera;
+        // W and S can overlap for a frame (the movement axis reads zero).
+        if(input.y<-.15f||flight.current==State::Brake||flight.current==State::BoostExit||
+           (input.y<=.15f&&(powered(flight.current)||cruising(flight.current))))reverse.set(260);
+        bool closeView=(frame.cam-frame.pos).length()<1;
         if(!c.FlightFraming||!flight.air||flight.landed||senses.camera||
-           input.down[Telescope]||cfg.Reticle.FollowMouse||(frame.cam-frame.pos).length()<1){
+           input.down[Telescope]||cfg.Reticle.FollowMouse||(closeView&&(!id||!reverse.busy()))){
             close();return;
         }
+        stabilize();
         // Ignore up to 100 ms of missing motion only while still boosting.
         float sample=flight.motion.cameraSpeed();
         if(sample>1.f){speed=sample;missing=0;}
@@ -135,7 +171,8 @@ struct Chase {
         if(!id){
             range=clamp((frame.cam-frame.pos).length(),2,12);
             view=clamp(real(GET_GAMEPLAY_CAM_FOV),40,maxView);
-        }else if(flight.current==State::BoostExit||flight.current==State::Brake||flight.current==State::AirStop){
+        }else if((input.y<=.15f&&powered(flight.current))||flight.current==State::BoostExit||
+                 flight.current==State::Brake||flight.current==State::AirStop){
             // Releasing Shift mid-ramp must not widen the lens while braking.
             if(angle>view)angle=view;
             if(target>range)target=range;
@@ -200,6 +237,8 @@ struct Runtime {
     Timer status;
     bool custom,requestedPack;
     Loop spray,condensation;
+    V mistPoint;
+    float mistAlpha,mistSize;
     Timer cloudRetry;
     Timer sprayRetry,packGrace;
     struct WaveClock {
