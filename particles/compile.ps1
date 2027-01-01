@@ -204,8 +204,9 @@ if ($failures.Count) {
 Write-Host "[=] verification passed."
 
 $names = @($p.EffectRuleDictionary.EffectRules.data_items | ForEach-Object { [string]$_.Name })
-if ($names.Count -ne 2 -or 'bw_condensation' -notin $names -or 'bw_pressure' -notin $names) { throw 'Missing flight rules' }
-if ($p.TextureDictionary.Textures.data_items.Count -ne 2 -or $p.EmitterRuleDictionary.EmitterRules.data_items.Count -ne 2 -or $p.ParticleRuleDictionary.ParticleRules.data_items.Count -ne 2) { throw 'Incomplete flight dictionary' }
+foreach ($name in @('bw_ring','bw_cloud','bw_trail','bw_dust','bw_lens_fast','bw_lens_slow')) {
+    if ($name -notin $names) { throw "Required effect missing: $name" }
+}
 foreach ($texture in $p.TextureDictionary.Textures.data_items) {
     if (!$texture.Data -or $texture.Width -lt 128) { throw 'Missing DDS data' }
 }

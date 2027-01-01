@@ -2,7 +2,7 @@ name: Build BlackWhite.asi
 
 on:
   push:
-    branches: [main]
+    branches: [main, bw60-ptfx]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -69,16 +69,29 @@ jobs:
           if-no-files-found: error
 
   particles:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    runs-on: windows-2022
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Verify the Legacy dictionary and flight rules
-        run: python3 particles/verify.py
+      - uses: actions/checkout@v4
+        with:
+          repository: dexyfex/CodeWalker
+          ref: 427116e38bd2a6e83a8ed6acb3ce93fcbbd01165
+          path: cw
+          persist-credentials: false
+      - name: Build Legacy particle compiler
+        run: dotnet build cw/CodeWalker.Core/CodeWalker.Core.csproj -c Release -o compiler -p:CopyLocalLockFileAssemblies=true
+      - name: Generate vapor maps and flight rules
+        run: python particles/generate.py
+      - name: Compile and read back embedded textures and rules
+        shell: pwsh
+        run: ./particles/compile.ps1 -Xml dist/ptfx/blackwhitefx.ypt.xml -CodeWalker compiler/CodeWalker.Core.dll
+      - name: Check every emitter, material and mip level
+        run: python particles/verify.py dist/ptfx/blackwhitefx.ypt
       - uses: actions/upload-artifact@v4
         with:
           name: BlackWhite-Particles-OpenIV
-          path: particles/blackwhitefx.ypt
+          path: dist/ptfx/blackwhitefx.ypt
           if-no-files-found: error
