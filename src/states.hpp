@@ -50,10 +50,13 @@ struct AnimationStateMachine {
         if(to==S::HoverLeft||to==S::HoverRight)return b.HoverSide;
         return b.DefaultMs;
     }
+    float riseDuration()const{return clamp(cfg.Hover.TakeoffSeconds,.4f,3.f);}
     bool complete()const{
+        if(current==S::TakeOff){
+            if(age()<1000.f*riseDuration())return false;
+            if(animations.main.loop)return true;
+        }
         if(skipped)return true;
-        if(current==S::TakeOff&&animations.main.loop)
-            return age()>=1000.f*clamp(cfg.Hover.TakeoffSeconds,.4f,3.f);
         if(v4Active()){
             // Use the entry of long manoeuvres without extending control lock.
             if(current==S::BoostStart||current==S::SuperBoostStart)return age()>=blend;

@@ -116,12 +116,10 @@ struct AnimationManager {
                 }
                 watch.restoring=false;
             }
-            // The supplied idle loops have vertical motion baked into their
-            // root bones. Sample the neutral pose only while actually idle.
-            // Lost tasks still need normal recovery, a held phase does not.
+            // Only the original fallback dictionary still needs this option.
+            // Levitate_Idle runs through all frames, including during lift.
             bool fixed=idle&&cfg.Hover.SteadyIdle&&main.loop&&
-                ((is(main.dict,"gtaxdev@flight_v4")&&is(main.name,"Levitate_Idle"))||
-                 (is(main.dict,"gtaxdev@flight")&&is(main.name,"hover")));
+                       is(main.dict,"gtaxdev@flight")&&is(main.name,"hover");
             if(fixed){
                 phase=0;
                 call(SET_ENTITY_ANIM_CURRENT_TIME,frame.hero,main.dict,main.name,phase);

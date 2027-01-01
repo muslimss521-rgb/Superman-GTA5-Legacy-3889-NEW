@@ -99,9 +99,11 @@ struct FlightRotation {
     void update(State s,float x,float angle,float headingOffset=0){
         auto& r=cfg.FlightRotation;
         bool hover=hovering(s),level=(landingState(s)&&s!=State::LandingPrepare)||s==State::TakeOff||GetPriority(s)==95||s==State::Brake||s==State::AirStop;
-        float turn=level?0:wrap(frame.rotation.z+headingOffset-yaw);
+        // The lift keeps pitch and bank level. Horizontal input can already steer.
+        bool keepYaw=level&&!(s==State::TakeOff&&(fabs(x)>.15f||fabs(input.y)>.15f));
+        float turn=keepYaw?0:wrap(frame.rotation.z+headingOffset-yaw);
         float rate=reversing()?130.f:r.YawRate*(supersonic(s)?.82f:powered(s)?.9f:.72f);
-        if(level)guide=yaw;
+        if(keepYaw)guide=yaw;
         else yaw=smoothCourse(yaw,guide,yaw+turn,rate,r.YawResponse*1.25f,13.f);
         float cap=hover?r.HoverMaxRoll:supersonic(s)?r.SuperBoostMaxRoll:powered(s)?r.BoostMaxRoll:r.FlightMaxRoll;
         cap=clamp(cap,0,65);
@@ -162,6 +164,11 @@ struct FlightPhysics {
             velocity.z=desired.z=0;
         }
         holding=hold;
+        accelerate(desired,gain);
+        if(hold)velocity.z=correction;
+    }
+    void accelerate(V desired,float gain){
+        auto& h=cfg.Hover;
         float speed=velocity.length(),target=desired.length();
         float response=smoothGain(gain,dt);
         V blended=velocity+(desired-velocity)*response;
@@ -176,7 +183,6 @@ struct FlightPhysics {
         }
         velocity=blended;
         if(velocity.length()<h.StopEpsilon&&target<h.StopEpsilon)velocity={};
-        if(hold)velocity.z=correction;
     }
 };
 struct LandingController {

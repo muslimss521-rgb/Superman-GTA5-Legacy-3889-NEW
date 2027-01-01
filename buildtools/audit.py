@@ -71,7 +71,7 @@ superboost_anim SuperBoost Резервный отдельный словарь
 """
 mapping={x[0]:x[1:] for x in (line.split(' ',2) for line in roles.strip().splitlines())}
 rows=['# Измерения YCD','',
- 'Время в секундах из интервала клипа и скорости. Режим выбран по назначению и совпадению поз, а не по флагу движка. Движение персонажа задаёт скорость сущности. Во всех последовательностях число ссылок Root Motion равно нулю. Локальные движения корня сохранены.',
+ 'Время в секундах из интервала клипа и скорости. Режим выбран по назначению и совпадению поз, а не по флагу движка. Движение персонажа задаёт скорость сущности. Во всех последовательностях число ссылок Root Motion равно нулю. В Levitate_Idle высота корня выровнена по первому кадру. Остальные дорожки сохранены.',
  '', 'Углы X/Y в градусах для начального и конечного кватернионов корня в порядке Y·X. Z в метрах. Размах — максимальное отклонение от первого кадра по позиции и вращению. Шов — наибольшее отличие первого и последнего кадров среди всех локальных дорожек. Кости 0 и 11816 проверены на каждом кадре. Проверка не учитывает пропорции игровой модели.',
  '', 'AirStop удерживает конец торможения, LandingPrepare задаёт заход по Ctrl до контакта. Grounded и Disabled освобождают слой. В V4 после Kneeling_Tired управление возвращается игре. V4 имеет приоритет при загрузке. Таблица старого словаря также показывает резервные назначения.']
 seen=set()
@@ -135,6 +135,9 @@ for f in sorted(glob.glob('anims/*')):
    return round(math.degrees(2*math.atan2(x,w)),2),round(math.degrees(2*math.atan2(y,w)),2)
   assert all(len(p)==n and all(math.isfinite(x) for q in p.values() for x in q)
              and all(abs(sum(x*x for x in q)-1)<.002 for (_,t),q in p.items() if t==1) for p in poses)
+  if name=='Levitate_Idle':
+   assert len({pose[0,0][2] for pose in poses})==1, 'Idle height varies across frames'
+   assert any(span(k)>.001 for k in tracks if k[0]!=0 and k[1]==1), 'Idle body animation is static'
   assert name not in seen
   seen.add(name)
   timing.append('{"%s",%d},'%(name,round(1000*(end-start)/rate)))

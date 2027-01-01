@@ -14,13 +14,13 @@
     v4Ready=true;
     int groundPlays=plays;
     held[32]=true;step();assert(flight.current==S::Charge&&plays==groundPlays);
-    held[32]=false;check("launch",200);step(900);
+    held[32]=false;check("launch",90);step(900);
     auto liftV4=[&](){
         altitude=50;cameraYaw=cameraPitch=0;held[32]=true;step();
-        check("Levitate_Idle",250);
+        check("Levitate_Idle",140);
         int startPlays=plays;
         assert(animations.main.loop&&flight.current==S::TakeOff);
-        held[32]=false;check("Levitate_Idle",1150);
+        held[32]=false;check("Levitate_Idle",750);
         assert(flight.current==S::HoverIdle&&plays==startPlays);
         step(770);
     };

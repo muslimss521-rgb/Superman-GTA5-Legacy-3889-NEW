@@ -2,32 +2,41 @@
     assert(fabs(cfg.Flight.CruiseSpeed*flight.speedScale()-40)<.01f);
     assert(cfg.Hover.BackwardMps==14&&cfg.Hover.SideMps==12&&cfg.Hover.UpMps==10);
     assert(cfg.Hover.TakeoffHeight==1&&cfg.Hover.SteadyIdle);
+    assert(cfg.Hover.TakeoffSeconds==.75f&&cfg.Hover.TakeoffHoldMs==140&&cfg.Keys.TapHoldMs==250);
     movingSim=true;
     for(int fps:{30,47,60,90,120,144})for(bool modern:{false,true}){
         v4Ready=modern;altitude=cfg.Landing.ContactHeight;
         simPos=measured={};cameraPitch=cameraYaw=0;
         int ms=(1000+fps/2)/fps;
-        held[32]=true;step(ms);step(250);
-        assert(flight.air&&flight.current==S::TakeOff&&!gravity&&commandedVelocity.length()==0);
+        held[32]=true;step(ms);step((modern?140:250)-1);
+        assert(!flight.air);
+        step(1);
+        assert(flight.air&&flight.current==S::TakeOff&&!gravity);
+        assert(commandedVelocity.z>0&&commandedVelocity.z<.5f);
         int launchPlays=plays;
         float peak=0;int playsAtRest=0,poses=idleSamples;
         for(int i=1;i<=5*fps;++i){
             float before=simPos.z;
             // Keep Space down across both the end of the ramp and the clip.
             step(i*1000/fps-(i-1)*1000/fps);
-            if(modern)assert(plays==launchPlays&&is(lastAnim,"Levitate_Idle")&&animations.main.progress==0);
+            if(modern){
+                float phase=float(now-started)/animations.main.length;
+                assert(plays==launchPlays&&is(lastAnim,"Levitate_Idle")&&idleSamples==poses);
+                assert(fabs(animations.main.progress-(phase-int(phase)))<.0001f);
+                assert(flight.current==(i*1000/fps<750?S::TakeOff:S::HoverIdle));
+            }
             assert(simPos.z>=before-.0001f&&simPos.z<=1.001f);
-            assert(commandedVelocity.z>=-.0001f&&commandedVelocity.z<=1.50f);
+            assert(commandedVelocity.z>=-.0001f&&commandedVelocity.z<=2.27f);
             assert(!commandedVelocity.x&&!commandedVelocity.y);
             if(commandedVelocity.z>peak)peak=commandedVelocity.z;
-            if(i==fps/2)assert(simPos.z>.30f&&simPos.z<.48f);
+            if(i==fps/2)assert(simPos.z>.68f&&simPos.z<.80f);
             if(i==fps*2)playsAtRest=plays;
             if(i>fps*2){
                 assert(flight.current==S::HoverIdle&&flight.holding&&fabs(simPos.z-1)<.003f);
-                assert(commandedVelocity.length()==0&&playsAtRest==plays&&animations.main.progress==0);
+                assert(commandedVelocity.length()==0&&playsAtRest==plays&&(modern||animations.main.progress==0));
             }
         }
-        assert(peak>1.25f&&idleSamples-poses>fps*2);
+        assert(peak>1.92f&&(modern||idleSamples-poses>fps*2));
         held[32]=false;step(ms);held[32]=true;step(ms);
         assert(commandedVelocity.z>0&&commandedVelocity.z<2);
         for(int i=0;i<fps;++i)step(ms);
@@ -98,7 +107,47 @@
         }
         stopAir();
     }
+    v4Ready=true;
+    for(int fps:{30,47,60,90,120,144})for(int key:{'W','A','S','D'}){
+        altitude=cfg.Landing.ContactHeight;
+        simPos=measured={};cameraPitch=cameraYaw=0;
+        held[32]=true;step(16);step(140);
+        int startPlays=plays,warps=corrections;
+        assert(flight.current==S::TakeOff);
+        for(int i=1;i<=fps;++i){
+            if(i==fps/4){held[key]=true;held[32]=false;}
+            float before=simPos.z;
+            step(i*1000/fps-(i-1)*1000/fps);
+            assert(simPos.z>=before-.0001f&&simPos.z<=1.001f&&warps==corrections);
+            if(i*1000/fps<750){
+                assert(flight.current==S::TakeOff&&plays==startPlays&&is(lastAnim,"Levitate_Idle"));
+            }else assert(flight.current!=S::TakeOff&&fabs(simPos.z-1)<.01f);
+            if(held[key]){
+                float speed=(key=='W'||key=='S')?commandedVelocity.y:commandedVelocity.x;
+                assert((key=='W'||key=='D')?speed>0:speed<0);
+            }
+        }
+        held[key]=false;
+        stopAir();
+    }
+    // A held direction works on the very first frame. Turning and then
+    // releasing it partway up must not restart idle or change target height.
+    altitude=cfg.Landing.ContactHeight;
+    simPos=measured={};cameraPitch=-65;cameraYaw=55;
+    held[32]=held['W']=true;step(16);step(139);step(1);
+    assert(commandedVelocity.y>0&&flight.current==S::TakeOff);
+    int liftPlays=plays;
+    for(int i=0;i<17;++i)step(16);
+    assert(flight.rotation.yaw>0&&commandedVelocity.x<0&&commandedVelocity.z>0);
+    float forward=commandedVelocity.y;
+    held[32]=held['W']=false;step(16);
+    assert(commandedVelocity.y>0&&commandedVelocity.y<forward);
+    for(int i=0;i<60;++i)step(16);
+    assert(plays==liftPlays&&flight.current==S::HoverIdle&&fabs(simPos.z-1)<.003f);
+    cameraYaw=cameraPitch=0;
+    stopAir();
     v4Ready=false;altitude=1;simPos=measured={};movingSim=false;
+    puts("PASS BW66 V4 140 ms hold, 750 ms lift, uninterrupted idle loop, WASD during lift and across handoff at six frame rates");
     puts("PASS BW62 at 30/47/60/90/120/144 FPS: 1 m launch, held Space, fresh climb and stable idle in both dictionaries");
     puts("PASS BW63 one idle task across V4 liftoff, sustained S recenter, deliberate look, release and yaw wrap");
     puts("PASS BW62 directional limits, smooth strafe and course, SuperBoost to S through zero with continuous camera");

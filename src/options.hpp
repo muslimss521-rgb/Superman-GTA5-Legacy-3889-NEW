@@ -852,6 +852,7 @@ struct AnimationRecoveryOptions {
 struct HoverOptions {
     float TakeoffHeight;
     float TakeoffSeconds;
+    int TakeoffHoldMs;
     bool SteadyIdle;
     float Speed;
     float BackwardMps;
@@ -863,7 +864,8 @@ struct HoverOptions {
     int ForwardHoldMs;
     void load(const char* s){
         optional(s,"TakeoffHeight",TakeoffHeight,1.0f);
-        optional(s,"TakeoffSeconds",TakeoffSeconds,1.15f);
+        optional(s,"TakeoffSeconds",TakeoffSeconds,0.75f);
+        optional(s,"TakeoffHoldMs",TakeoffHoldMs,140);
         optional(s,"SteadyIdle",SteadyIdle,true);
         optional(s,"Speed",Speed,10.666667f);
         optional(s,"BackwardMps",BackwardMps,14.0f);
