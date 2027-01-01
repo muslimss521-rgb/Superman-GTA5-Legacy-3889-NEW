@@ -470,7 +470,9 @@
             for(int i=0;i<fps;++i){
                 now=start+i*1000/fps;
                 frame.pos.y+=710*dt;frame.cam=frame.pos+V{.48f,-5.3f,-.2f};
-                Fx::tick();
+                boneLag=i%2==0?0:450.f*dt;
+                Fx::tick({0,boneLag,0});
+                boneLag=0;
                 auto& p=Screen::last;
                 assert(p.foot[0].x<p.foot[1].x&&p.foot[0].dx<p.foot[1].dx);
                 assert(p.foot[0].inner>0&&p.foot[1].outer>0);
@@ -495,8 +497,16 @@
         Screen::supported=true;now+=16;Fx::tick();assert(Screen::last.live());
         assert(Screen::fresh(29,0xfffffff0u)&&!Screen::fresh(150,0xfffffff0u));
         Fx::reset();assert(!Screen::last.live());
+        packReady=allowWorld=true;packAccept=Screen::supported=false;
+        cfg.Effects.AirDistortion=true;
+        now+=16;Fx::tick();assert(worldFxLoops==7&&worldFxUpdates==7&&!Screen::last.live());
+        frame.cam.y+=5;frame.pos.y+=5;
+        now+=16;Fx::tick();assert(worldFxLoops==7&&worldFxUpdates==14);
+        Fx::reset();assert(worldFxEnds==7);
+        packReady=allowWorld=false;packAccept=Screen::supported=true;
+        puts("PASS BW61 missing callback, same dictionary at moving world positions, cleanup");
         frame=saved;cfg.Effects=options;flight.current=state;isFlightTest=oldFlightTest;dt=oldDt;
-        puts("PASS BW61 2556 km/h, 30/47/60/120 FPS, projected feet, fade, clocks, recovery and reset");
+        puts("PASS BW61 2556 km/h, 30/47/60/120 FPS, delayed foot samples, fade, clocks, recovery and reset");
     }
     packReady=false;frame.cam=oldCam;frame.dir=oldDir;
     flight={};altitude=1;frame.actual={};Fx::reset();

@@ -18,7 +18,11 @@ __declspec(dllexport) void presentCallbackUnregister(void (*cb)(void*)){
 
 int main(){
     attach(GetModuleHandleA(nullptr));
-    check(callback&&available(),"ScriptHookV Present callback signatures");
+    check(callback&&!available(),"ScriptHookV Present callback signatures");
+    // No frame has been submitted. An idle callback verifies the dispatch
+    // path without dereferencing any swap chain or modifying the context.
+    int idle=0;
+    callback(&idle);check(available(),"idle callback");
     detach();check(!callback&&!available(),"unregister");
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> immediate;
@@ -73,7 +77,12 @@ int main(){
         p.foot[0]={.47f,.49f,-.08f,.23f,.025f,.55f,1,.5f};
         p.foot[1]={.53f,.49f,.08f,.23f,.025f,.55f,1,.5f};
         test(p,"heels");
+        auto checker=original;
+        std::fill(original.begin(),original.end(),0xd0f7f7f7u);
+        test(p,"heels against bright sky");
         p={};p.x=p.y=.5f;p.radius=.25f;p.ring=1;
+        test(p,"rings against bright sky");
+        original=checker;
         test(p,"rings");
         p.ring=0;p.fastRadius=.26f;p.fast=.027f;
         test(p,"fast refraction",true);

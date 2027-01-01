@@ -38,12 +38,26 @@ def check(value, label):
         raise ValueError(f'Failed to verify {label}')
 
 
+def game_name_id(label):
+    # The unsigned JOAAT keys used to look up rules by name in a GTA dictionary.
+    n = 0
+    for c in label.lower().encode('ascii'):
+        n = (n+c)*1025 & 0xffffffff
+        n ^= n >> 6
+    n = n*9 & 0xffffffff
+    return (n ^ (n >> 11))*32769 & 0xffffffff
+
+
 def table(offset, key, spec):
     dictionary = ptr(offset)
     entries = ptr(dictionary+0x30)
     total = count(dictionary+0x38)
     rows = [ptr(entries+8*i) for i in range(total)]
+    check(count(dictionary+0x28) == total, 'dictionary key count')
+    keys = unpack_from('<'+'I'*total, data, ptr(dictionary+0x20))
+    check(list(keys) == sorted(set(keys)), 'sorted unique game name IDs')
     mapping = {name(row+key): row for row in rows}
+    check(tuple(map(game_name_id, mapping)) == keys, f'rule lookup at {offset:#x}')
     check(len(mapping) == total and set(mapping) == {e.findtext('Name') for e in spec},
           f'dictionary {offset:#x} ({sorted(mapping)})')
     return mapping

@@ -55,7 +55,9 @@ float4 PSMain(Pixel p):SV_TARGET {
         vapor=saturate(outside*.92+inside*.63)*front.w;
     }
     float opacity=1-(1-feet)*(1-vapor);
-    float3 tint=float3(.92,.966,1);
+    // Give the thin condensation fringe a blue-grey edge so the white
+    // centre remains distinct even on a bright overcast sky.
+    float3 tint=lerp(float3(.48,.60,.69),float3(.97,.99,1),smoothstep(.10,.60,opacity));
     if(lenses.y+lenses.w>0) {
         float2 delta=refractOffset(d,lenses.x,lenses.y)+refractOffset(d,lenses.z,lenses.w);
         float3 rgb=scene.SampleLevel(linearClamp,p.uv+delta/metric,0).rgb;

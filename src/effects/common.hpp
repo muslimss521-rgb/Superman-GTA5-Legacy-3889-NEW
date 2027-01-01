@@ -185,6 +185,17 @@ constexpr TrailSource trailSources[]={
     {18905,-1,false,"left hand"},      {57005,-1,false,"right hand"}
 };
 constexpr int trailCount=sizeof(trailSources)/sizeof(trailSources[0]);
+struct FlightLoop : Loop {
+    bool world;
+    void stop(){Loop::stop();world=false;}
+};
+bool screenAllowed(){return cfg.Effects.ScreenFlightFx>0&&Screen::available();}
+bool heelPoint(int i,V correction,V& heel){
+    heel=vector(GET_PED_BONE_COORDS,frame.hero,trailSources[i].bone,0.f,0.f,-.055f);
+    // Some skeleton updates still expose the pre-SpeedAssist bone.
+    if((heel-frame.pos).length()>2.f)heel=heel+correction;
+    return (heel-frame.pos).length()<=2.f;
+}
 struct Runtime {
     Timer status;
     bool custom,requestedPack;
@@ -197,9 +208,9 @@ struct Runtime {
         Timer ringRetry,fastRetry,slowRetry;
     } waveClock;
     float trailSpeed,sonicSpeed;
-    Loop trails[trailCount],ring,echo; Timer retry[trailCount];
+    FlightLoop trails[trailCount],ring,echo; Timer retry[trailCount];
     Chase chase;
-    Loop slowWave;
+    FlightLoop slowWave;
     bool fading;
     Time fadeStart;
     float lastAlpha,trailSize;

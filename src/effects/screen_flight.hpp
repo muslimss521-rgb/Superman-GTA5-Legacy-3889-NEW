@@ -14,7 +14,7 @@ struct FlightView {
         return x>=0&&x<=1&&y>=0&&y<=1;
     }
 };
-void screenFeet(Screen::Packet& p,const FlightView& view){
+void screenFeet(Screen::Packet& p,const FlightView& view,V correction){
     auto& e=cfg.Effects;
     float alpha=fx.lastAlpha;
     if(fx.fading)alpha*=1-clamp(float(now-fx.fadeStart)/clamp(e.TrailFadeMs,1,1000),0,1);
@@ -26,8 +26,8 @@ void screenFeet(Screen::Packet& p,const FlightView& view){
         float outer=fx.trails[i].id?0:limbAlpha(i)*alpha;
         float inner=fx.trails[i+2].id?0:limbAlpha(i+2)*alpha;
         if(outer<=0&&inner<=0)continue;
-        V heel=vector(GET_PED_BONE_COORDS,frame.hero,trailSources[i].bone,0.f,0.f,-.055f);
-        if((heel-frame.pos).length()>2.f)continue;
+        V heel{};
+        if(!heelPoint(i,correction,heel))continue;
         Screen::Strip s{};
         if(!view.point(heel,s.x,s.y))continue;
         // Look back along the 3D flight path, stopping short of the near
@@ -80,14 +80,15 @@ void screenWave(Screen::Packet& p,const FlightView& view){
     lens(e.DistortionMs,fx.echo.id,.027f,p.fastRadius,p.fast);
     lens(e.SlowDistortionMs,fx.slowWave.id,.016f,p.slowRadius,p.slow);
 }
-void screenFlight(bool air){
+void screenFlight(bool air,V correction={}){
     Screen::Packet p{};
-    if(air&&!fx.submerged&&!senses.camera&&cfg.Effects.ScreenFlightFx>0&&Screen::available()&&
-       (fx.sonic.live()||fx.lastAlpha>0)){
+    bool missingFoot=fx.lastAlpha>0&&(!fx.trails[0].id||!fx.trails[1].id||
+                                     !fx.trails[2].id||!fx.trails[3].id);
+    if(air&&!fx.submerged&&!senses.camera&&screenAllowed()&&(fx.sonic.live()||missingFoot)){
         float fov=fx.chase.id?fx.chase.view:real(GET_GAMEPLAY_CAM_FOV);
         FlightView view{clamp(real(GET_ASPECT_RATIO,0),1,4),.5f/float(tan(clamp(fov,25,100)*rad*.5f))};
         p.aspect=view.aspect;p.phase=float(now%480)*(.001f/.48f);
-        screenFeet(p,view);
+        screenFeet(p,view,correction);
         screenWave(p,view);
     }
     if(p.live()!=fx.usingScreen){

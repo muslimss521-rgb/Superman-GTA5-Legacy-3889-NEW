@@ -34,8 +34,9 @@ int heatSparks,heatFlames,hitMarkers;
 int particles,triangles,peakOpacity;
 int starts[3],stops[3],footStarts,footStops,soilHits,offsetCalls;
 char selectedAsset[90];
-float ankleWidth=.16f,ringScale;bool isFlightTest;int mistStarts,mistStops;float chaseBlur,chaseFov;
-bool packReady=false,packAccept=true;
+float ankleWidth=.16f,ringScale,boneLag;bool isFlightTest;int mistStarts,mistStops;float chaseBlur,chaseFov;
+bool packReady=false,packAccept=true,allowWorld=false;
+int worldFxLoops,worldFxUpdates,worldFxEnds;
 int powerLoops,powerEnds,groundBreaks,shockwaves,cloudStarts,cloudStops,customDust;
 float trailOpacity[23],footScale[2],innerScale[2];int screenRects;
 bool attached[23],duplicateLeftFoot;
@@ -161,6 +162,11 @@ Word* finish(){
         }
         if(is(selectedAsset,Fx::pack)){
             Text name=Text(args[0]);
+            if(allowWorld){
+                assert(!packAccept&&argc==12&&value(args[7])>0);
+                assert(is(name,"bw_trail")||is(name,"bw_ring")||is(name,"bw_lens_fast")||is(name,"bw_lens_slow"));
+                response[0]=200+worldFxLoops++;break;
+            }
             if(is(name,"bw_wind")||is(name,"bw_frost")||is(name,"bw_heat")){
                 response[0]=30+powerLoops++%60;break;
             }
@@ -179,6 +185,12 @@ Word* finish(){
         break;
     case Fx::loopOffsets:
         assert(argc==7);++offsetCalls;
+        if(args[0]>=200&&allowWorld){
+            V offset={value(args[1]),value(args[2]),value(args[3])};
+            if(args[0]<204)assert(fabs(offset.y-frame.pos.y+.8f)<.005f);
+            else assert((offset-Fx::fx.sonic.origin).length()<.005f);
+            ++worldFxUpdates;break;
+        }
         assert(args[0]!=13&&args[0]!=14&&args[0]!=21&&args[0]!=22);
         if(args[0]>=15&&args[0]<=18)
             wavePosition[args[0]-15]={value(args[1]),value(args[2]),value(args[3])};
@@ -214,6 +226,7 @@ Word* finish(){
         if(args[0]==15)ringScale=value(args[1]);
         assert(argc==2&&value(args[1])>0);break;
     case Fx::loopStop:
+        if(args[0]>=200&&allowWorld){++worldFxEnds;break;}
         if(args[0]==23){++cloudStops;break;}
         if(args[0]>=30&&args[0]<90){++powerEnds;break;}
         if(args[0]>=100){++mistStops;break;}
@@ -367,7 +380,7 @@ Word* finish(){
             fp(p.x);fp(p.y,1);fp(p.z,2);break;
         }
         if(args[0]==Word(frame.hero)&&isFlightTest){
-            fp(frame.pos.x+(args[1]==14201?-ankleWidth:ankleWidth));fp(frame.pos.y-.8f,1);fp(frame.pos.z,2);break;
+            fp(frame.pos.x+(args[1]==14201?-ankleWidth:ankleWidth));fp(frame.pos.y-.8f-boneLag,1);fp(frame.pos.z,2);break;
         }
         if(args[1]==14201||args[1]==52301)fp(args[1]==14201?-.16f:.16f);
         if(args[0]!=1)fp(5,1);

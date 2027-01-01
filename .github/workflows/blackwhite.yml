@@ -2,7 +2,7 @@ name: Build BlackWhite.asi
 
 on:
   push:
-    branches: [main, bw60-ptfx]
+    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:

@@ -40,16 +40,23 @@ void wave(Time delay,Time ringMs,Time fastMs,Time slowMs){
 
     // Retry only the failed source. Recovery cannot reset the shared clock
     // or produce a second pulse behind the camera.
-    auto layer=[&](Loop& loop,Timer& retry,Text name,Time duration,float scale){
+    auto layer=[&](FlightLoop& loop,Timer& retry,Text name,Time duration,float scale){
         if(elapsed>=duration||preferScreen()){loop.stop();return;}
         if(loop.id&&!call(loopAlive,loop.id)){loop.id=0;retry={};}
         if(!loop.id&&fx.custom&&!fx.packGrace.running&&depth>0&&retry.every(50)){
             call(SELECT_PARTICLE,pack);
             loop.id=call(loopEntity,name,frame.hero,offset,rotation,scale,0,0,0);
+            loop.world=false;
+            if(!loop.id&&!screenAllowed()){
+                call(SELECT_PARTICLE,pack);
+                loop.id=call(loopAt,name,center,particleRotation(axis),scale,0,0,0,0);
+                loop.world=loop.id!=0;
+            }
             report(name,loop.id,"wave");
         }
         if(!loop.id)return;
-        call(loopOffsets,loop.id,offset,rotation);
+        if(loop.world)call(loopOffsets,loop.id,center,particleRotation(axis));
+        else call(loopOffsets,loop.id,offset,rotation);
         call(loopScale,loop.id,scale);
     };
     float base=clamp(e.SonicBoomFXSize,.05f,4);

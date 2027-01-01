@@ -26,7 +26,7 @@ def unwind(m):
 def windows(text):
     text = text.replace('__isoc23_strtol','strtol')
     text = re.sub(r'(?m)^\s*\.(file|weak|local|section\s+\.note).*','',text)
-    text = re.sub(r'\.section\s+\.rodata.*','.section .rdata,"dr"',text)
+    text = re.sub(r'\.section\s+\.(?:rodata|data\.rel\.ro).*','.section .rdata,"dr"',text)
     text = re.sub(r'\.section\s+\.text.*','.text',text)
     text = re.sub(r'\.type\s+(\S+), @function\n\1:\n(.*?)\s*\.size\s+\1,[^\n]*',unwind,text,flags=re.S)
     text = re.sub(r'(?m)^\s*\.(type|size).*','',text)
@@ -34,7 +34,7 @@ def windows(text):
         'KERNEL32':'GetTickCount GetModuleFileNameA GetModuleHandleA GetProcAddress GetCurrentProcessId',
         'USER32':'GetForegroundWindow GetAsyncKeyState GetWindowThreadProcessId',
         'WINMM':'mciSendStringA',
-        'msvcrt':'memset memcpy strlen strcmp sin acos cos pow sqrt exp strstr atof atoi sprintf strchr strrchr strtol fopen fread fclose fprintf',
+        'msvcrt':'memset memcpy strlen strcmp sin acos cos pow sqrt asinf atan2f sqrtf tanf exp strstr atof atoi sprintf strchr strrchr strtol fopen fread fclose fprintf',
         'ScriptHookV':'scriptWait'
     }
     for dll, names in libs.items():

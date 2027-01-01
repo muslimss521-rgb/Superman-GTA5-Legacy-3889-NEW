@@ -97,7 +97,7 @@ void tick(V correction={}){
         if(measured)fx.trailSpeed=trailMps;
         if(axis.length()>.5f)fx.trailAxis=axis;
         // The distance curve fills the path without restarting either layer.
-        boost(trailMps,sonic);
+        boost(trailMps,sonic,correction);
     }
     condensation(fast&&trails&&!fx.submerged&&!jump,sonic,axis,trailMps);
     if(moving&&!plainForward&&speed>1){
@@ -110,7 +110,7 @@ void tick(V correction={}){
     bool allowWave=air&&!fx.submerged&&e.SuperBoost&&cfg.Flight.SonicBoom;
     if(!allowWave){clearWave();fx.wasSuper=false;}
     else superboost(sonic,axis,speed);
-    screenFlight(air);
+    screenFlight(air,correction);
     wind(sonic&&e.SuperBoost?2:fast&&e.Boost?1:0);
     fx.wasPowered=fast;fx.axis=axis;fx.speed=speed;
     fx.lastPos=frame.pos;fx.sample=now;fx.sampled=true;
@@ -123,10 +123,10 @@ void tick(V correction={}){
             if(trailSources[i].foot>=0)++feet[trailSources[i].foot];
         }
         char summary[112];
+        Text renderer=fx.usingScreen||(e.ScreenFlightFx&&!Screen::available())?Screen::status():"native";
         sprintf(summary,"YPT %s  Trails %d/%d  Feet %d/%d  Ring %d  Lens %d/2  %s",
             fx.custom?"loaded":"missing",trailsLive,wanted,feet[0],feet[1],int(fx.ring.id!=0),
-            int(fx.echo.id!=0)+int(fx.slowWave.id!=0),
-            fx.usingScreen?Screen::status():!e.ScreenFlightFx||Screen::available()?"native":Screen::status());
+            int(fx.echo.id!=0)+int(fx.slowWave.id!=0),renderer);
         label(summary,.24f,.16f,.34f);
     }
     if(e.DebugFx){

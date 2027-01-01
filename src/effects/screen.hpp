@@ -25,6 +25,13 @@ inline unsigned submitted;
 inline bool available(){return supported;}
 inline void submit(const Packet& p,unsigned stamp){last=p;submitted=stamp;}
 inline const char* status(){return supported?"DX11":"unavailable";}
+#elif !defined(_WIN32)
+// The standalone Linux cross-build has no Windows SDK or offline HLSL compiler.
+inline bool available(){return false;}
+inline void submit(const Packet&,unsigned){}
+inline const char* status(){return "DX11 unavailable";}
+inline void attach(void*){}
+inline void detach(){}
 #else
 bool available();
 void submit(const Packet& p,unsigned stamp);

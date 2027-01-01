@@ -52,7 +52,7 @@ void fadeTrails(){
         if(fx.trails[i].id)call(loopAlpha,fx.trails[i].id,alpha);
     }
 }
-void boost(float speed,bool super){
+void boost(float speed,bool super,V correction={}){
     float fraction=clamp(speed/modeSpeed(super),0,1);
     float size=super?cfg.Effects.SuperBoostTrailMax/14.f:cfg.Effects.BoostTrailMax/6.f;
     float density=clamp(cfg.Effects.TrailDensity,0,2);
@@ -83,21 +83,35 @@ void boost(float speed,bool super){
             Text name="bw_trail";
             int bone=int(call(GET_PED_BONE_INDEX,frame.hero,src.bone));
             if(bone<0){logLine("Trail bone missing",src.label);continue;}
-            auto attach=[&](Word native){
-                call(SELECT_PARTICLE,pack);
-                int id=int(call(native,name,frame.hero,src.foot>=0?V{0,0,-.055f}:V{},V{},bone,scale,0,0,0));
-                // Never resize or stop an existing source via a duplicate handle.
+            auto uniqueId=[&](int id){
                 for(auto& other:fx.trails)if(other.id==id)return 0;
                 return id;
             };
+            auto attach=[&](Word native){
+                call(SELECT_PARTICLE,pack);
+                return uniqueId(call(native,name,frame.hero,src.foot>=0?V{0,0,-.055f}:V{},V{},bone,scale,0,0,0));
+            };
+            trail.world=false;
             if(cfg.Effects.AirTrailPedBone)trail.id=attach(loopPedBone);
             if(!trail.id)trail.id=attach(loopBone);
+            // Without a Present callback, try the same YPT rule in world space.
+            V heel{};
+            if(!trail.id&&src.foot>=0&&!screenAllowed()&&heelPoint(i,correction,heel)){
+                call(SELECT_PARTICLE,pack);
+                trail.id=uniqueId(call(loopAt,name,heel,V{},scale,0,0,0,0));
+                trail.world=trail.id!=0;
+            }
             if(trail.id||cfg.Effects.DebugFx||fx.logRetry.every(2500))
                 report(name,trail.id,src.label);
             if(!trail.id)++fx.failedStarts;
             else call(loopColour,trail.id,1.f,1.f,1.f,0);
         }
         if(trail.id){
+            if(trail.world){
+                V heel{};
+                if(!heelPoint(i,correction,heel)){trail.stop();continue;}
+                call(loopOffsets,trail.id,heel,V{});
+            }
             call(loopAlpha,trail.id,fx.lastAlpha*alpha);
             call(loopScale,trail.id,scale);
         }

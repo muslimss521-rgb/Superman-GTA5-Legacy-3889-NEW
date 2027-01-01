@@ -140,7 +140,7 @@ struct Renderer {
     }
 };
 
-enum State {Absent,Waiting,Ready,Failed};
+enum State {Absent,Waiting,Standby,Ready,Failed};
 std::atomic<int> state{Absent};
 SRWLOCK mailbox=SRWLOCK_INIT;
 Packet current{};
@@ -152,11 +152,17 @@ Registration removeCallback=nullptr;
 
 void present(void* ptr){
     if(!ptr)return;
-    const unsigned now=GetTickCount();
     AcquireSRWLockShared(&mailbox);
     Packet p=current;
     const unsigned last=stamp;
     ReleaseSRWLockShared(&mailbox);
+    const unsigned now=GetTickCount();
+    // An exported registration function alone does not mean this runtime
+    // actually dispatches Present. Keep world-space recovery until it does.
+    const int mode=state.load();
+    if(mode==Absent)return;
+    if(mode==Waiting||(mode==Failed&&now-last>3000))state.store(Standby);
+    else if(mode==Failed)return;
     if(!p.live()||!fresh(now,last)){
         if(renderer.device&&now-last>1500)renderer=Renderer{};
         return;
@@ -175,18 +181,19 @@ void present(void* ptr){
 
 bool available(){
     const int s=state.load();
-    return s==Waiting||s==Ready;
+    return s==Standby||s==Ready;
 }
 const char* status(){
     switch(state.load()){
     case Waiting:return "DX11 waiting";
+    case Standby:return "DX11 starting";
     case Ready:return "DX11";
     case Failed:return "DX11 error";
     default:return "DX11 unavailable";
     }
 }
 void submit(const Packet& p,unsigned time){
-    if(!available())return;
+    if(!available()&&p.live())return;
     AcquireSRWLockExclusive(&mailbox);
     current=p;
     if(p.live())stamp=time;
