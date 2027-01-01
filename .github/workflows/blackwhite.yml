@@ -2,7 +2,7 @@ name: Build BlackWhite.asi
 
 on:
   push:
-    branches: [main, bw60-ptfx]
+    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -23,6 +23,8 @@ jobs:
           python3 configure.py
           python3 buildtools/audit.py
           git diff --exit-code -- src/options.hpp docs/YCD.md tests/durations.inc
+      - name: Verify the shipped dictionary and C++ effect names
+        run: python3 particles/verify.py
       - name: Test gameplay with simulated GTA calls
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -no-pie tests/simulation.cpp -o simulation

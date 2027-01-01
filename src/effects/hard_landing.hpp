@@ -39,6 +39,10 @@ void drawCloud(){
 // All landing materials get a visible burst. Never reduce unknown surfaces
 // to the faint background dust used by hover and low passes.
 bool landingBurst(Kind k,V p,float scale){
+    if(fx.custom){
+        Text name=k==Kind::Water?"bw_splash":"bw_dust";
+        return fx.budget.emit(name,p,scale*(k==Kind::Soil?1.18f:1.f),true,pack);
+    }
     if(k==Kind::Water)return dust(k,p,scale,true);
     bool started=fx.budget.emit("ent_dst_dust",p,scale*(k==Kind::Soil?1.24f:1.f),true);
     if(k==Kind::Grass)fx.budget.emit("ent_amb_wind_grass_dir",p,scale*.65f,true);
@@ -71,17 +75,19 @@ void groundImpact(const Surface& s,float power,V incoming){
     float scale=clamp(e.HardDustScale,0,3)*(.36f+.64f*a.power);
     if(s.water){
         landingBurst(Kind::Water,s.at,scale);
-        if(e.PowerParticles&&fx.custom)fx.budget.emit("water_rev",s.at,.5f+.5f*power,true,pack);
         fx.ripple.set(s.at,up,radius,580);
         return;
     }
     auto material=GroundBreaks::material(s);
+    fx.ground.stamp(s,material,power);
     fx.ground.place(s,material);
+    // Reserve the first slot for the requested dust even under a low burst cap.
+    bool puff=landingBurst(a.type,s.at,scale);
     if(e.PowerParticles&&fx.custom){
-        if(material!=GroundBreaks::Count)fx.budget.emit("ground_break",s.at,scale,true,pack);
-        fx.budget.emit("shockwave",s.at,.5f+.5f*power,true,pack);
+        if(material!=GroundBreaks::Count)fx.budget.emit("bw_debris",s.at,scale,true,pack);
+        fx.budget.emit("bw_pressure",s.at,.5f+.5f*power,true,pack);
     }
-    if(landingBurst(a.type,s.at,scale))
+    if(puff)
         a.pulse.set(s.at,s.normal,radius,Time(clamp(e.LandingDustTailMs,0,5000)));
     else startCloud(s,false,power);
 }
@@ -95,8 +101,8 @@ void aftermath(){
     if(!pulse.live())return;
     float ms=float(now-pulse.start);
     float strength=clamp(cfg.Effects.HardDustScale,0,3)*(.33f+.67f*a.power);
-    // Tiny ballistic chips settle at the original contact, without objects or forces.
-    if(ms>=60&&a.type!=Kind::Water&&a.type!=Kind::Metal){
+    // Without the custom pack, draw a few ballistic chips around the original contact.
+    if(!fx.custom&&ms>=60&&a.type!=Kind::Water&&a.type!=Kind::Metal){
         for(int i=0;i<8;i++){
             float t=(ms-60-i*12)*.001f;
             float vz=2.2f+.31f*i;
@@ -106,7 +112,7 @@ void aftermath(){
             line(p,p+d*.035f,103,95,89,int(155*(1-pulse.phase())));
         }
     }
-    if(ms>=60&&ms<180&&a.type==Kind::Road){
+    if(!fx.custom&&ms>=60&&ms<180&&a.type==Kind::Road){
         int slot=1+int((ms-60)/30);
         if(slot>a.bits){
             a.bits=slot;
@@ -119,7 +125,7 @@ void aftermath(){
     float end=clamp(cfg.Effects.LandingFrontMs,0,2000);
     if(ms<100||ms>=end)return;
     float t=(ms-100)/(end-100);
-    int slot=1+int(t*12);
+    int slot=1+int(t*(fx.custom?5:12));
     if(slot<=a.clouds)return;
     a.clouds=slot;
     V d=radial(pulse.normal,slot*2.4f);

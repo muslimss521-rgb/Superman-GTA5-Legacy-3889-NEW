@@ -511,7 +511,7 @@ struct Carry {
         int e=projectile;projectile=0;
         V p=where(e);
         if(person(e)&&living(e))call(APPLY_DAMAGE_TO_PED,e,300,0);
-        Fx::powerFx("shockwave",p,1);
+        Fx::powerFx("bw_pressure",p,1);
         around(p,3,3,[&](int other,V,int type){
             if(other==e||!call(0x17FFC1B2BA35A494ULL,e,other))return;
             if(!type&&!call(IS_PED_A_PLAYER,other))call(APPLY_DAMAGE_TO_PED,other,400,0);

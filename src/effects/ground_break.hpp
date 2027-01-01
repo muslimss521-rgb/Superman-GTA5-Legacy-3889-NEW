@@ -59,6 +59,40 @@ struct GroundBreaks {
             }
         }
     } marks[4];
+    // Standard game surface damage survives the short-lived raised mesh.
+    // Keep ownership per handle so cleanup never erases a neighbouring decal.
+    static constexpr Word addDecal=0xB302244A1839BDADULL,removeDecal=0xED3F346429CCD659ULL,
+                          decalAlive=0xC694D74949CAFD0CULL;
+    struct RoadMark {
+        int id;
+        V anchor;
+        Time start,life;
+        void clear(){
+            if(id&&call(decalAlive,id))call(removeDecal,id);
+            *this={};
+        }
+    } road[12];
+    void stamp(const Surface& s,Model type,float power){
+        Time ms=Time(clamp(cfg.Effects.RoadDecalMs,0,60000));
+        if(!ms||(type!=Asphalt&&type!=Stone))return;
+        if(type==Stone&&!s.match("concrete")&&!s.match("concrete_pothole")&&
+           !s.match("concrete_pavement")&&!s.match("paving_slab"))return;
+        RoadMark* slot=&road[0];
+        for(auto& d:road){
+            if(d.id&&(s.at-d.anchor).length()<1.25f){slot=&d;break;}
+            if(!d.id||(slot->id&&now-d.start>now-slot->start))slot=&d;
+        }
+        V n=s.normal.normal();
+        V side=cross({0,1,0},n).normal();
+        if(now&256)side=cross(n,side);
+        int pattern=power<.35f?4310:((now&512)?5000:5001);
+        float size=2.2f+clamp(power,0,1)*2.8f;
+        slot->clear();
+        int id=call(addDecal,pattern,s.at+n*.015f,n*(-1),side,size,size,
+                    .24f,.22f,.20f,.93f,float(ms)*.001f,0,0,0);
+        if(id<=0){if(cfg.Effects.DebugFx)logLine("Road decal rejected");return;}
+        *slot={id,s.at,now,ms};
+    }
     int hashes[Count],available;
     bool checked;
     void prepare(){
@@ -101,8 +135,16 @@ struct GroundBreaks {
         *slot={hashes[type],0,s.at-s.normal*.045f,s.normal,now,duration};
         if(cfg.Effects.DebugFx)logLine("Ground break",names[type]);
     }
-    void update(){for(auto& m:marks)m.update();}
+    void update(){
+        for(auto& m:marks)m.update();
+        for(auto& d:road)if(d.id){
+            Time age=now-d.start;
+            if(age>=d.life)d.clear();
+            else if(age>100&&!call(decalAlive,d.id))d={};
+        }
+    }
     void reset(){
+        for(auto& d:road)d.clear();
         for(auto& m:marks)m.clear();
         for(int h:hashes)if(h)call(SET_MODEL_AS_NO_LONGER_NEEDED,h);
         *this={};

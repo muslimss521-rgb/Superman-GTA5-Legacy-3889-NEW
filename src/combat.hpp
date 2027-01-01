@@ -56,7 +56,7 @@ struct CombatState {
         if(upper)shove(e,up*c.UppercutForce);
         else if(take){if(c.TakedownLaunch)shove(e,forward*c.TakedownLaunchForce+up*8);}
         else shove(e,(forward*cfg.Strength.PunchForce+up*cfg.Strength.PunchLift)*scale);
-        Fx::powerFx("shockwave",where(e),1.f);
+        Fx::powerFx("bw_pressure",where(e),1.f);
         sound("super_punch");
     }
     bool tick(){

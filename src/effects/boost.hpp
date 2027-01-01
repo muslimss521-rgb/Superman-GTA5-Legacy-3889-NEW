@@ -79,7 +79,7 @@ void boost(float speed,bool super){
             if(src.foot>=0)++fx.lostFeet[src.foot];
         }
         if(!trail.id&&fx.custom&&!fx.packGrace.running&&fx.retry[i].every(50)){
-            Text name="air_trail";
+            Text name="bw_trail";
             int bone=int(call(GET_PED_BONE_INDEX,frame.hero,src.bone));
             if(bone<0){logLine("Trail bone missing",src.label);continue;}
             auto attach=[&](Word native){

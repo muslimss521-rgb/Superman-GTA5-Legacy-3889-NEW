@@ -187,7 +187,8 @@ constexpr int trailCount=sizeof(trailSources)/sizeof(trailSources[0]);
 struct Runtime {
     Timer status;
     bool custom,requestedPack;
-    Loop spray;
+    Loop spray,condensation;
+    Timer cloudRetry;
     Timer sprayRetry,packGrace;
     struct WaveClock {
         Time start;
@@ -266,7 +267,7 @@ void reset(){
     audio(4);
     fx.ground.reset();
     fx.chase.close();
-    fx.slowWave.stop();
+    fx.condensation.stop();fx.slowWave.stop();
     for(auto& trail:fx.trails)trail.stop();
     fx.ring.stop();fx.echo.stop();fx.spray.stop();
     if(fx.requestedPack)call(unloadPack,pack);

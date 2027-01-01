@@ -29,7 +29,7 @@ void touchdown(){
     if(!s.valid||(s.water&&fx.waterContact))return;
     bool soft=c.kind==Landing::Soft;
     if(soft?!cfg.Effects.SoftLanding:!cfg.Effects.HardLanding)return;
-    if(!s.water&&!s.object&&(s.match("tarmac")||s.match("tarmac_painted")||s.match("tarmac_pothole"))){
+    if(!fx.custom&&!s.water&&!s.object&&(s.match("tarmac")||s.match("tarmac_painted")||s.match("tarmac_pothole"))){
         float size=soft?cfg.Effects.SoftDustScale:cfg.Effects.HardDustScale*(.55f+clamp(c.speed/140.f,0,.8f));
         fx.budget.emit("scr_burial_dirt",s.at,size,true,burial);
     }

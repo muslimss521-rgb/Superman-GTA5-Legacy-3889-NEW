@@ -13,7 +13,7 @@ void hover(){
     fx.wash.set(int(320-140*intensity));
     fx.azimuth=wrap(fx.azimuth+137.5f);
     V p=s.at+radial(s.normal,fx.azimuth*rad)*(.24f+.45f*intensity);
-    spark(pack,s.water?"water_rev":"thunderclap_dust",p,.12f*intensity);
+    spark(pack,s.water?"bw_splash":"bw_gust",p,.12f*intensity);
 }
 constexpr Word waveHeight=0xF6829842C06AE524ULL;
 void waterWake(V p,V side,float speed,float proximity){
@@ -22,7 +22,7 @@ void waterWake(V p,V side,float speed,float proximity){
     float u=clamp((speed-minimum)/(full-minimum),0,1);
     float power=(.28f+.72f*u)*proximity;
     fx.wakePower=power;
-    // One water_turbulance effect drives the five emitters in the YPT.
+    // Keep one wake source on the water even as the hero moves between frames.
     float scale=clamp(cfg.Effects.WaterSprayScale,0,3)*power;
     if(fx.custom&&scale>.025f){
         V rotation={0,0,float(atan2(side.y,side.x))/rad};
@@ -30,8 +30,8 @@ void waterWake(V p,V side,float speed,float proximity){
         if(spray.id&&!call(loopAlive,spray.id))spray.id=0;
         if(!spray.id&&fx.sprayRetry.every(600)){
             call(SELECT_PARTICLE,pack);
-            spray.id=call(loopAt,"water_turbulance",p,rotation,scale,0,0,0,0);
-            report("water_turbulance",spray.id,"surface");
+            spray.id=call(loopAt,"bw_wake",p,rotation,scale,0,0,0,0);
+            report("bw_wake",spray.id,"surface");
         }
         if(spray.id){
             call(loopOffsets,spray.id,p,rotation);
@@ -63,7 +63,7 @@ void lowPass(V velocity,bool dry){
     fx.wakePower=0;
     if(!dry||!fx.pass.every(95))return;
     Surface s=below(frame.pos-velocity.normal()*1.35f,height);
-    if(s.valid&&!s.water)spark(pack,"thunderclap_dust",s.at,.12f*clamp((height-frame.pos.z+s.at.z)/3.5f,0,1));
+    if(s.valid&&!s.water)spark(pack,"bw_gust",s.at,.12f*clamp((height-frame.pos.z+s.at.z)/3.5f,0,1));
 }
 }
 
@@ -82,7 +82,7 @@ void crossing(bool active,bool jump){
         V p=fx.lastPos+(frame.pos-fx.lastPos)*t;
         p.z=z+.06f;
         float scale=clamp(frame.actual.length()/180.f,.6f,2.2f);
-        spark(pack,"water_rev",p,scale);
+        spark(pack,"bw_splash",p,scale);
     }
     fx.lastGap=gap;fx.waterKnown=true;fx.submerged=wet;
 }

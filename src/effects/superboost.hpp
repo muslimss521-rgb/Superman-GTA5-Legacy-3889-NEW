@@ -52,7 +52,7 @@ void wave(Time delay,Time ringMs,Time fastMs,Time slowMs){
     float base=clamp(e.SonicBoomFXSize,.05f,4);
     float start=clamp(e.RingStartScale,.1f,4);
     float end=clamp(e.RingCameraScale,start,6);
-    layer(fx.ring,clock.ringRetry,"sonic_boom",ringMs,clamp(base*(start+(end-start)*blend),.05f,8));
+    layer(fx.ring,clock.ringRetry,"bw_ring",ringMs,clamp(base*(start+(end-start)*blend),.05f,8));
     if(!clock.started){
         // Wait for the actual ring handle, including late YPT loads. The
         // first distortion calls run in this same frame with elapsed == 0.
@@ -69,8 +69,8 @@ void wave(Time delay,Time ringMs,Time fastMs,Time slowMs){
     float nearHero=clamp(e.DistortionStartScale,.1f,4);
     float nearCamera=clamp(e.DistortionCameraScale,.1f,4)*wide;
     float scale=clamp(base*(nearHero+(nearCamera-nearHero)*blend),.05f,8);
-    layer(fx.echo,clock.fastRetry,"air_distortion",fastMs,scale);
-    layer(fx.slowWave,clock.slowRetry,"air_distortion_slower",slowMs,scale);
+    layer(fx.echo,clock.fastRetry,"bw_lens_fast",fastMs,scale);
+    layer(fx.slowWave,clock.slowRetry,"bw_lens_slow",slowMs,scale);
 }
 void superboost(bool active,V axis,float speed){
     const auto& e=cfg.Effects;

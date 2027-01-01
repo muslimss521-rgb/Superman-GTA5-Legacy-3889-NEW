@@ -356,7 +356,7 @@ struct Vision {
                           index==3?fx.BlastFirstHit:0;
                 if(bonus>0)call(APPLY_DAMAGE_TO_PED,e,int(clamp(bonus,0,10000)),1);
                 if(index==1){
-                    Fx::powerFx("laser_hit_haze",p,.55f);
+                    Fx::powerFx("bw_sear",p,.55f);
                     call(SET_PED_TO_RAGDOLL,e,1000,1200,0,0,0,0);
                     sound("laser_cut");
                 }
@@ -368,7 +368,7 @@ struct Vision {
                 auto s=status(e);
                 if(s&&!s->ash.running){
                     s->alpha=call(GET_ENTITY_ALPHA,e);s->ash.set(12000);
-                    Fx::powerFx("solar_exp",p,.38f);
+                    Fx::powerFx("bw_flash",p,.38f);
                     call(SET_ENTITY_ALPHA,e,0,0);
                 }
             }
@@ -470,8 +470,8 @@ struct Vision {
         if(index!=0&&impact.hit)call(DRAW_LIGHT_WITH_RANGE,impact.point+up*.15f,l.ColorR,l.ColorG,l.ColorB,7.f,gain*3);
         if(impact.hit){
             if(index==0&&cfg.Effects.Lasers)call(DRAW_LIGHT_WITH_RANGE,impact.point-dir*.08f,255,85,20,1.3f,gain*2.f);
-            bool custom=cfg.Effects.Lasers&&index!=4&&haze.follow("laser_hit_haze",impact.point,dir,.42f);
-            if(custom&&vapor.every(175))Fx::powerFx("eyes_smoke",center,.12f);
+            bool custom=cfg.Effects.Lasers&&index!=4&&haze.follow("bw_heat",impact.point,dir,.42f);
+            if(custom&&vapor.every(175))Fx::powerFx("bw_steam",center,.12f);
             if(!custom&&(index==0||index==2)&&cfg.Effects.Lasers){
                 float scale=l.PtfxScale>0?clamp(l.PtfxScale,.02f,2.f):(index==0?.30f:.22f);
                 flare.update(index,impact.object,impact.point-dir*.035f,scale);

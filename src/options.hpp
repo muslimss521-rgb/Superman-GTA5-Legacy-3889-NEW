@@ -1030,6 +1030,7 @@ struct EffectsOptions {
     float HoverRange;
     float WindGain;
     int CrackMs;
+    int RoadDecalMs;
     bool Brake;
     bool LowPass;
     bool TakeoffSound;
@@ -1048,6 +1049,7 @@ struct EffectsOptions {
     float SonicBoomFXAlpha;
     float PulseBlur;
     int FlashAlpha;
+    float CloudAlpha;
     float TrailDensity;
     bool AirTrailPedBone;
     float AirTrailAlpha;
@@ -1102,6 +1104,7 @@ struct EffectsOptions {
         optional(s,"HoverRange",HoverRange,5.0f);
         optional(s,"WindGain",WindGain,1.6f);
         optional(s,"CrackMs",CrackMs,4500);
+        optional(s,"RoadDecalMs",RoadDecalMs,20000);
         optional(s,"Brake",Brake,true);
         optional(s,"LowPass",LowPass,true);
         optional(s,"TakeoffSound",TakeoffSound,false);
@@ -1120,6 +1123,7 @@ struct EffectsOptions {
         optional(s,"SonicBoomFXAlpha",SonicBoomFXAlpha,1.0f);
         optional(s,"PulseBlur",PulseBlur,0.85f);
         optional(s,"FlashAlpha",FlashAlpha,48);
+        optional(s,"CloudAlpha",CloudAlpha,0.48f);
         optional(s,"TrailDensity",TrailDensity,1.0f);
         optional(s,"AirTrailPedBone",AirTrailPedBone,true);
         optional(s,"AirTrailAlpha",AirTrailAlpha,1.0f);

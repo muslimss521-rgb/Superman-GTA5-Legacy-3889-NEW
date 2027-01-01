@@ -6,10 +6,10 @@
     packReady=true;Fx::events.launch=true;Fx::tick();Fx::tick();
     assert(particles==before+1&&Fx::fx.launch.pulse.live());
     now+=500;Fx::tick();flight.air=true;flight.current=State::HoverIdle;
-    fxGrass=true;Fx::tick();assert(is(selectedAsset,Fx::pack)&&is(lastParticle,"thunderclap_dust"));
+    fxGrass=true;Fx::tick();assert(is(selectedAsset,Fx::pack)&&is(lastParticle,"bw_gust"));
     fxGrass=false;fxWater=true;now+=330;Fx::tick();Fx::tick();
-    assert(is(selectedAsset,Fx::pack)&&is(lastParticle,"water_rev"));
-    fxWater=false;now+=500;Fx::tick();Fx::tick();assert(is(selectedAsset,Fx::pack)&&is(lastParticle,"thunderclap_dust"));
+    assert(is(selectedAsset,Fx::pack)&&is(lastParticle,"bw_splash"));
+    fxWater=false;now+=500;Fx::tick();Fx::tick();assert(is(selectedAsset,Fx::pack)&&is(lastParticle,"bw_gust"));
     frame.actual={0,42,0};flight.current=State::FlightNormal;altitude=20;
     assert(cfg.Effects.HandTrailAlpha==0&&cfg.Effects.FootTrailAlpha==1);
     assert(cfg.Effects.FootTrailOuterAlpha==.55f&&cfg.Effects.FootTrailInnerAlpha==1.f);
@@ -30,7 +30,12 @@
     input.y=0;flight.current=State::Boost;frame.actual={0,42,0};Fx::tick();assert(Fx::fx.bend>0);
     assert(Fx::fx.trails[0].id==13&&Fx::fx.trails[1].id==14&&trailOpacity[13]>0);
     bothLayers();
-    Fx::reset();packReady=false;
+    assert(Fx::fx.condensation.id==23&&cloudStarts==cloudStops+1);
+    expiredLoop=23;now+=16;Fx::tick();assert(!expiredLoop&&Fx::fx.condensation.id==23);
+    cfg.Effects.CloudAlpha=0;Fx::tick();assert(!Fx::fx.condensation.id);
+    cfg.Effects.CloudAlpha=.48f;Fx::tick();assert(Fx::fx.condensation.id==23);
+    Fx::reset();packReady=false;assert(cloudStarts==cloudStops);
+    puts("PASS BW60 independent back cloud, restart after lost handle and cleanup");
     int initialFeet=packFeet,initialPed=pedCalls,initialWhite=whiteTrails;
     Fx::tick();assert(Fx::fx.wind==1&&!Fx::fx.trails[0].id);
     Fx::reset();triangles=0;
@@ -360,7 +365,7 @@
         altitude=1.5f;before=particles;update();assert(particles==before);
         input.y=0;flight.current=State::Boost;frame.actual={0,165,0};
         altitude=1.5f;fxWater=true;waterLevel=-2;update();
-        assert(is(selectedAsset,Fx::pack)&&is(lastParticle,"thunderclap_dust"));
+        assert(is(selectedAsset,Fx::pack)&&is(lastParticle,"bw_gust"));
         waterLevel=-1;now+=110;update();assert(Fx::fx.spray.id==17);
         assert(!Fx::fx.landings[3]);fxWater=false;
     }
@@ -382,7 +387,7 @@
     altitude=.6f;now+=16;Fx::tick();assert(!Fx::fx.wakePower);
     altitude=12;waterLevel=-8;now+=16;Fx::tick();assert(!Fx::fx.wakePower);
     packReady=true;waterLevel=2;now+=200;Fx::crossing(true,false);
-    assert(Fx::fx.submerged&&is(lastParticle,"water_rev"));
+    assert(Fx::fx.submerged&&is(lastParticle,"bw_splash"));
     waterLevel=-2;now+=200;Fx::crossing(true,false);
     assert(!Fx::fx.submerged&&is(selectedAsset,Fx::pack));
     packReady=false;fxWater=false;input.y=0;frame.pos={};
@@ -440,6 +445,15 @@
     auto hit=[&](Fx::Landing kind,float speed){
         Fx::events.contact={kind,floor,speed,up*(-speed)};Fx::tick();
     };
+    packReady=true;
+    int dustCount=customDust,soilCount=soilHits,oldMarks=roadMade;
+    hit(Fx::Landing::Soft,2);
+    assert(customDust==dustCount+1&&roadMade==oldMarks&&soilHits==soilCount);
+    hit(Fx::Landing::Hard,110);
+    assert(customDust==dustCount+2&&roadMade==oldMarks+1&&soilHits==soilCount);
+    assert(roadLive==1&&roadWidth==5.f&&roadSeconds==20.f);
+    Fx::reset();packReady=false;assert(!roadLive);
+    puts("PASS BW60 custom dust on X and hard impact, road damage only on hard impact");
     int soil=soilHits;hit(Fx::Landing::Hard,110);assert(soilHits==soil+1);
     assert(Fx::fx.slam.pulse.live()&&liveProps()==1&&props[0].model==701);
     assert(Fx::fx.slam.pulse.size==14);

@@ -2,6 +2,7 @@
 from pathlib import Path
 from struct import unpack_from
 import hashlib
+import re
 import sys
 import zlib
 
@@ -50,6 +51,13 @@ def table(offset, key, spec):
 
 check(name(0x10) == asset.stem == 'blackwhitefx', 'dictionary name')
 effects = table(0x48, 0x20, source.effects)
+# The compiler job receives no ASI sources or packaged YPT. The Linux job
+# checks the complete repository and enforces a 1:1 runtime contract.
+if len(sys.argv) == 1:
+    src = Path(__file__).resolve().parents[1]/'src'
+    used = {s for p in src.rglob('*') if p.suffix in ('.hpp', '.cpp')
+            for s in re.findall(r'"(bw_[a-z0-9_]+)"', p.read_text(encoding='utf-8'))}
+    check(used == set(effects), f'C++ / YPT mismatch: {sorted(used ^ set(effects))}')
 emitters = table(0x50, 0x20, source.emitters)
 particles = table(0x38, 0x120, source.particles)
 for rule in source.effects:

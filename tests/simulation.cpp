@@ -7,6 +7,10 @@ V simPos;
 int corrections;
 bool movingSim,blocked;
 int landingSounds,vehicleWaves;
+int roadMade,roadLive,roadCleared;
+bool roadHandle[13];
+float roadWidth,roadSeconds;
+V roadCentre;
 bool held[256];
 extern "C" {
 unsigned GetCurrentProcessId(){return 100;}
@@ -32,7 +36,7 @@ int starts[3],stops[3],footStarts,footStops,soilHits,offsetCalls;
 char selectedAsset[90];
 float ankleWidth=.16f,ringScale;bool isFlightTest;int mistStarts,mistStops;float chaseBlur,chaseFov;
 bool packReady=false,packAccept=true;
-int powerLoops,powerEnds,groundBreaks,shockwaves;
+int powerLoops,powerEnds,groundBreaks,shockwaves,cloudStarts,cloudStops,customDust;
 float trailOpacity[23],footScale[2],innerScale[2];int screenRects;
 bool attached[23],duplicateLeftFoot;
 int expiredLoop;
@@ -107,6 +111,25 @@ Word* finish(){
         *reinterpret_cast<int*>(args[5])=supportObject;
         *reinterpret_cast<unsigned*>(args[4])=surfaceMaterial;
         response[0]=surfaceStatus;break;
+    case Fx::GroundBreaks::addDecal:{
+        assert(argc==20&&(args[0]==4310||args[0]==5000||args[0]==5001));
+        roadCentre={value(args[1]),value(args[2]),value(args[3])};
+        V dir={value(args[4]),value(args[5]),value(args[6])};
+        V side={value(args[7]),value(args[8]),value(args[9])};
+        assert(dir.z<0&&fabs(dir.length()-1)<.001f&&fabs(side.length()-1)<.001f);
+        assert(fabs(dir.dot(side))<.001f&&!args[17]&&!args[18]&&!args[19]);
+        roadWidth=value(args[10]);roadSeconds=value(args[16]);
+        assert(roadWidth==value(args[11])&&roadWidth>=2&&roadWidth<=5.01f);
+        for(int i=1;i<=12;i++)if(!roadHandle[i]){
+            response[0]=i;roadHandle[i]=true;++roadLive;++roadMade;break;
+        }
+        assert(response[0]>0);break;
+    }
+    case Fx::GroundBreaks::decalAlive:
+        assert(argc==1&&args[0]>0&&args[0]<=12);response[0]=roadHandle[args[0]];break;
+    case Fx::GroundBreaks::removeDecal:
+        assert(args[0]>0&&args[0]<=12&&roadHandle[args[0]]);
+        roadHandle[args[0]]=false;--roadLive;++roadCleared;break;
     case SELECT_PARTICLE:save(selectedAsset,Text(args[0]));break;
     case SET_CAM_FOV:chaseFov=value(args[1]);break;
     case 0x6F0F77FBA9A8F2E6ULL:chaseBlur=value(args[1]);break;
@@ -115,9 +138,13 @@ Word* finish(){
         {
             assert(is(selectedAsset,Fx::pack));
             Text name=Text(args[0]);
-            assert(!is(name,"air_trail"));
-            int index=is(name,"sonic_boom")?0:is(name,"air_distortion")?1:3;
-            assert(index!=3||is(name,"air_distortion_slower"));
+            if(is(name,"bw_cloud")){
+                if(packAccept){++cloudStarts;response[0]=23;}
+                break;
+            }
+            assert(!is(name,"bw_trail"));
+            int index=is(name,"bw_ring")?0:is(name,"bw_lens_fast")?1:3;
+            assert(index!=3||is(name,"bw_lens_slow"));
             if(packAccept&&rejectWave!=index){
                 ++packStarts[index];response[0]=15+index;
                 waveStart[index]=now;
@@ -134,12 +161,11 @@ Word* finish(){
         }
         if(is(selectedAsset,Fx::pack)){
             Text name=Text(args[0]);
-            if(is(name,"windfx")||is(name,"windfreezefx")||is(name,"laserfxv2")||is(name,"laserfxv2_t")||
-               is(name,"solar_beam_inner")||is(name,"laserfxv2_50fps")||is(name,"laser_hit_haze")){
+            if(is(name,"bw_wind")||is(name,"bw_frost")||is(name,"bw_heat")){
                 response[0]=30+powerLoops++%60;break;
             }
-            int index=is(name,"sonic_boom")?0:is(name,"air_distortion")?1:is(name,"air_distortion_slower")?3:2;
-            assert(argc==12&&value(args[7])>0&&(index!=2||is(name,"water_turbulance")));
+            int index=is(name,"bw_ring")?0:is(name,"bw_lens_fast")?1:is(name,"bw_lens_slow")?3:2;
+            assert(argc==12&&value(args[7])>0&&(index!=2||is(name,"bw_wake")));
             if(packAccept){++packStarts[index];response[0]=15+index;}
             break;
         }
@@ -167,7 +193,7 @@ Word* finish(){
         if(code==Fx::loopPedBone){++pedCalls;if(rejectPed)break;}
         else ++entityCalls;
         if(is(selectedAsset,Fx::pack)){
-            assert(is(Text(args[0]),"air_trail"));
+            assert(is(Text(args[0]),"bw_trail"));
             if(!packAccept)break;
         }else assert(false);
         assert(args[8]==14201||args[8]==52301||args[8]==18905||args[8]==57005);
@@ -188,6 +214,7 @@ Word* finish(){
         if(args[0]==15)ringScale=value(args[1]);
         assert(argc==2&&value(args[1])>0);break;
     case Fx::loopStop:
+        if(args[0]==23){++cloudStops;break;}
         if(args[0]>=30&&args[0]<90){++powerEnds;break;}
         if(args[0]>=100){++mistStops;break;}
         if(args[0]>=15&&args[0]<=18){++packStops[args[0]-15];break;}
@@ -197,7 +224,8 @@ Word* finish(){
         assert(args[0]>=10&&args[0]<=12);++stops[args[0]-10];break;
     case Fx::loopAlive:
         if(expiredLoop&&int(args[0])==expiredLoop){
-            if(expiredLoop>=15&&expiredLoop<=18)++packStops[expiredLoop-15];
+            if(expiredLoop==23)++cloudStops;
+            else if(expiredLoop>=15&&expiredLoop<=18)++packStops[expiredLoop-15];
             else{assert(attached[expiredLoop]);attached[expiredLoop]=false;++footStops;}
             expiredLoop=0;
         }else response[0]=1;
@@ -211,10 +239,11 @@ Word* finish(){
            (V{value(args[1]),value(args[2]),value(args[3])}-vision.impact.point).length()<.24f)++hitMarkers;
         break;
     case START_PARTICLE_FX_NON_LOOPED_AT_COORD:
-        if(is(selectedAsset,Fx::pack)&&is(Text(args[0]),"ground_break")){
+        if(is(Text(args[0]),"bw_dust")){assert(is(selectedAsset,Fx::pack));++customDust;}
+        if(is(selectedAsset,Fx::pack)&&is(Text(args[0]),"bw_debris")){
             ++groundBreaks;lastGround={value(args[1]),value(args[2]),value(args[3])};
         }
-        if(is(selectedAsset,Fx::pack)&&is(Text(args[0]),"shockwave")){
+        if(is(selectedAsset,Fx::pack)&&is(Text(args[0]),"bw_pressure")){
             ++shockwaves;lastWave={value(args[1]),value(args[2]),value(args[3])};
         }
         if(vision.active&&vision.index==0){
@@ -475,10 +504,11 @@ void step(int ms=16){
 void press(int key){held[key]=1;step();held[key]=0;step();}
 int main(){
     assert(configure("BlackWhite-Reference.ini")&&!settings.hidden);
+    assert(cfg.Effects.RoadDecalMs==20000&&cfg.Effects.CloudAlpha==.48f);
     assert(cfg.Camera.SpeedFovGain==25&&cfg.Camera.MaxFlightFov==80);
     assert(cfg.Speedometer.Enabled&&cfg.Effects.Hover&&cfg.Effects.CrackMs==4500);
     assert(!configure("README.md")&&!settings.hidden);
-    save(path,"BlackWhite.ini");assert(configure(path));assert(count==712&&cfg.Effects.SonicBoomFXAlpha==1.f);
+    save(path,"BlackWhite.ini");assert(configure(path));assert(count==714&&cfg.Effects.SonicBoomFXAlpha==1.f);
     assert(settings.hidden&&settings.unlimited&&settings.interval==100);
     assert(is(cfg.Reticle.Style,"shield")&&cfg.Overheat.LaserMaxMs==5000&&cfg.Overheat.LaserCooldownMs==4000);
     press(121);assert(enabled&&invincible);
@@ -603,7 +633,7 @@ int main(){
     assert(vision.active);step(10);assert(!vision.active);
     step(3999);assert(!vision.active);step(1);assert(vision.active);
     held['R']=false;step();
-    puts("PASS 712 options, heat carryover, 5 s limit, 4 s cooldown");
+    puts("PASS 714 options, heat carryover, 5 s limit, 4 s cooldown");
     held[32]=true;step();assert(is(lastAnim,"charge"));held[32]=false;step(249);
     assert(!flight.air&&is(lastAnim,"launch"));step(700);
     #include "flight.inc"

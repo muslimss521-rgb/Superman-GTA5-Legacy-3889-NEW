@@ -39,7 +39,7 @@ struct Powers {
             }
             if(f.Ignite)call(START_ENTITY_FIRE,e);
         });
-        Fx::powerFx("solar_exp",frame.pos,1.f);
+        Fx::powerFx("bw_flash",frame.pos,1.f);
         boom(frame.pos,f.ExplosionType);shake(f.CameraShake);sound("solar_flare_emp");
     }
     void tick(bool free){
@@ -55,8 +55,8 @@ struct Powers {
         }
         if(queued!=Actions&&!action.busy()){
             if(queued==ThunderClap){
-                Fx::powerFx("thunderclap_dust",frame.pos,1);
-                Fx::powerFx("shockwave_sphere",frame.pos,1);
+                Fx::powerFx("bw_gust",frame.pos,1);
+                Fx::powerFx("bw_pressure",frame.pos,1);
                 auto& t=cfg.ThunderClap;wave(frame.pos,t.Radius,t.Force,t.Lift,-1,.7f);sound("thunder_clap");
             }else if(Fx::events.contact.kind==Fx::Landing::None){
                 auto& l=cfg.Landing;
@@ -79,7 +79,7 @@ struct Powers {
             auto& t=cfg.Tornado;
             animations.spec(Layer::Power,cfg.Animations.Tornado);
             if(!flight.ownsBody())call(SET_ENTITY_HEADING,frame.hero,real(GET_ENTITY_HEADING,frame.hero)+t.SpinRate*dt*60);
-            wind.follow("windfx",frame.pos,up,1.3f);
+            wind.follow("bw_wind",frame.pos,up,1.3f);
             if(!spin.every(60))return;
             bool hit=tornadoHit.every(500);
             around(frame.pos,t.Radius,7,[&](int v,V d,int type){
@@ -94,7 +94,7 @@ struct Powers {
         float range=mode==1?f.Range:g.Range;
         float angle=(mode==1?f.ConeAngle:g.ConeAngle)*rad*.5f;
         V origin=frame.eye+frame.dir*.3f;
-        wind.follow(mode==1?"windfreezefx":"windfx",origin,frame.dir,.8f);
+        wind.follow(mode==1?"bw_frost":"bw_wind",origin,frame.dir,.8f);
         if(mode==1){
             auto stream=[&](int i,int n){
                 float a=i*6.283185f/clamp(n,1,128)+now*.002f;

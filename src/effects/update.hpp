@@ -48,11 +48,11 @@ void tick(V correction={}){
     fx.budget.begin();
     fx.ground.prepare();
     if(fx.preload.every(1000)){
-        if(e.PowerParticles||e.Lasers||e.Boost||e.SuperBoost||e.LowPass||e.HardLanding)loadVapor();
-        if((e.HardLanding||e.SoftLanding)&&!call(HAS_NAMED_PTFX_ASSET_LOADED,burial))call(REQUEST_NAMED_PTFX_ASSET,burial);
+        if(e.PowerParticles||e.Lasers||e.Boost||e.SuperBoost||e.LowPass||e.HardLanding||e.SoftLanding||e.Hover||e.Takeoff)loadVapor();
+        if(!fx.custom&&(e.HardLanding||e.SoftLanding)&&!call(HAS_NAMED_PTFX_ASSET_LOADED,burial))call(REQUEST_NAMED_PTFX_ASSET,burial);
     }
     // Notice a completed streaming request before the next 1 s preload poll.
-    bool burst=events.punch.valid||events.contact.kind==Landing::Hard;
+    bool burst=events.punch.valid||events.contact.kind!=Landing::None;
     if(fx.packGrace.running||((burst||(fast&&(sonic?e.SuperBoost:e.Boost)))&&
        !fx.custom&&call(HAS_NAMED_PTFX_ASSET_LOADED,pack)))
         loadVapor();
@@ -97,6 +97,7 @@ void tick(V correction={}){
         // The distance curve fills the path without restarting either layer.
         boost(trailMps,sonic);
     }
+    condensation(fast&&trails&&!fx.submerged&&!jump,sonic,axis,trailMps);
     if(moving&&!plainForward&&speed>1){
         V side=lateral(axis);
         if(e.Turns)turns(axis);
