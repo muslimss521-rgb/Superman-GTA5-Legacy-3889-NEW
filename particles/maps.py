@@ -107,6 +107,9 @@ def block(pixels, colored):
     a8 = bytes([hi, lo])+indices.to_bytes(6, 'little')
     if not colored:
         return a8 + b'\xff\xff\x00\x00\x00\x00\x00\x00'
+    # Resolve near-identical channel spans deterministically across libm
+    # implementations before selecting the two endpoints of a normal block.
+    pixels = [tuple(round(c*65536)/65536 for c in p[:3]) for p in pixels]
     axis = max(range(3), key=lambda k: max(p[k] for p in pixels)-min(p[k] for p in pixels))
     first = max(pixels, key=lambda p: p[axis])
     last = min(pixels, key=lambda p: p[axis])

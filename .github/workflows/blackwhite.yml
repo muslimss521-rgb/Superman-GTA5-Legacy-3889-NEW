@@ -75,6 +75,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /particles/*.py
+            /particles/compile.ps1
+            /buildtools/ground_icon.png
       - uses: actions/checkout@v4
         with:
           repository: dexyfex/CodeWalker
@@ -84,14 +89,20 @@ jobs:
       - name: Build Legacy particle compiler
         run: dotnet build cw/CodeWalker.Core/CodeWalker.Core.csproj -c Release -o compiler -p:CopyLocalLockFileAssemblies=true
       - name: Generate vapor maps and flight rules
-        run: python particles/generate.py
+        run: |
+          if (Test-Path particles/blackwhitefx.ypt) { throw 'Expected a source-only checkout' }
+          python particles/generate.py
       - name: Compile and read back embedded textures and rules
         shell: pwsh
         run: ./particles/compile.ps1 -Xml dist/ptfx/blackwhitefx.ypt.xml -CodeWalker compiler/CodeWalker.Core.dll
       - name: Check every emitter, material and mip level
         run: python particles/verify.py dist/ptfx/blackwhitefx.ypt
+      - name: Make a particles-only OpenIV installer
+        run: python particles/installer.py
       - uses: actions/upload-artifact@v4
         with:
           name: BlackWhite-Particles-OpenIV
-          path: dist/ptfx/blackwhitefx.ypt
+          path: |
+            dist/ptfx/blackwhitefx.ypt
+            dist/ptfx/BlackWhite-FX.oiv
           if-no-files-found: error
