@@ -18,7 +18,7 @@ Kind kind(const Surface& s){
     if(s.water)return Kind::Water;
     if(s.object&&vehicle(s.object))return Kind::Metal;
     if(s.match("tarmac")||s.match("tarmac_painted")||s.match("tarmac_pothole")||
-       s.match("concrete")||s.match("concrete_pothole")||s.match("paving_slab"))return Kind::Road;
+       s.match("concrete")||s.match("concrete_pothole")||s.match("concrete_pavement")||s.match("paving_slab"))return Kind::Road;
     if(s.match("grass")||s.match("grass_short")||s.match("grass_long"))return Kind::Grass;
     if(s.match("sand_loose")||s.match("sand_compact")||s.match("sand_wet")||s.match("mud_soft")||
        s.match("dirt_track")||s.match("soil")||s.match("gravel_small")||s.match("mud_hard"))return Kind::Soil;

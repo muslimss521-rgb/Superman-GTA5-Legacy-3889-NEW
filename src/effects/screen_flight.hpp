@@ -87,7 +87,8 @@ void screenWater(Screen::Packet& p,const FlightView& view){
         V ray=(out*(.29f+.12f*intensity)-forward).normal();
         if(!projectWake(view,origin,ray,s))continue;
         s.width=clamp((.36f+.25f*intensity)*view.focus/depth,.015f,.075f);
-        s.outer=clamp(1.25f*intensity,0,.92f);
+        // Keep increasing all the way to the surface, even at full speed.
+        s.outer=intensity*(1.12f-.20f*intensity);
         p.wake[i]=s;
     }
 }
@@ -205,9 +206,9 @@ void screenFlight(bool air,V correction={}){
     }
     if(screenAllowed()&&!senses.camera)screenGround(p.ground);
     if(cfg.Effects.DebugFx){
-        if(!fx.projectedCuts&&p.ground.count)logLine("BW68 projecting landing cracks",Screen::status());
+        if(!fx.projectedCuts&&p.ground.count)logLine("BW69 projecting landing cracks",Screen::status());
         if(!fx.projectedLenses&&(p.fast>0||p.slow>0))
-            logLine(p.fast>0&&p.slow>0?"BW68 refraction 2/2":"BW68 refraction 1/2",Screen::status());
+            logLine(p.fast>0&&p.slow>0?"BW69 refraction 2/2":"BW69 refraction 1/2",Screen::status());
     }
     fx.projectedCuts=int(p.ground.count);
     fx.projectedLenses=int(p.fast>0)+int(p.slow>0);

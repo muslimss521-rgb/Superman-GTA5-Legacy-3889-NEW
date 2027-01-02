@@ -417,8 +417,8 @@
         assert(!Fx::fx.landings[3]);fxWater=false;
     }
     packReady=false;Fx::reset();flight.current=State::FlightNormal;input.y=1;
-    assert(cfg.Effects.WaterMaxHeight==3.f&&cfg.Effects.WaterMinSpeed==12.f);
-    fxWater=true;waterLevel=-3;altitude=10;frame.actual={0,11,0};dt=.016f;
+    assert(cfg.Effects.WaterMaxHeight==5.f&&cfg.Effects.WaterMinSpeed==12.f);
+    fxWater=true;waterLevel=-5;altitude=10;frame.actual={0,11,0};dt=.016f;
     triangles=0;
     for(int i=0;i<8;i++){now+=16;frame.pos=frame.pos+frame.actual*dt;Fx::tick();}
     assert(!triangles&&!Fx::fx.wakePower&&!Fx::fx.spray.id);
@@ -429,15 +429,15 @@
     assert(Fx::fx.wakePower>low);
     float peak=Fx::fx.wakePower;
     frame.actual={0,200,0};now+=16;Fx::tick();assert(Fx::fx.wakePower==peak);
-    assert(fabs(peak-.5f)<.001f);
-    waterLevel=-3.001f;now+=16;Fx::tick();assert(!Fx::fx.wakePower);
+    assert(fabs(peak-.1f)<.001f);
+    waterLevel=-5.001f;now+=16;Fx::tick();assert(!Fx::fx.wakePower);
     waterLevel=-2;now+=16;Fx::tick();
     int pressureBefore=waterEdits;
     now+=16;frame.pos.y+=12;Fx::tick();
     assert(waterEdits==pressureBefore+3&&Fx::fx.wakePower>peak);
     assert(lastWaterHeight<waterLevel&&lastWaterHeight>waterLevel-.2f);
     waterLevel=-.5f;now+=16;Fx::tick();assert(Fx::fx.wakePower>peak);
-    waterLevel=-3;
+    waterLevel=-5;
     pressureBefore=waterEdits;
     altitude=.6f;now+=16;Fx::tick();assert(!Fx::fx.wakePower&&pressureBefore==waterEdits);
     altitude=12;waterLevel=-8;now+=16;Fx::tick();assert(!Fx::fx.wakePower);
@@ -446,30 +446,50 @@
     waterLevel=-2;now+=200;Fx::crossing(true,false);
     assert(!Fx::fx.submerged&&is(selectedAsset,Fx::pack));
     Fx::reset();frame.pos={};flight.current=State::HoverIdle;input.y=0;
-    frame.actual={};waterLevel=-3.01f;before=particles;now+=300;Fx::tick();
+    frame.actual={};waterLevel=-5.01f;before=particles;now+=300;Fx::tick();
     assert(particles==before);
-    waterLevel=-3.f;now+=16;Fx::tick();
+    waterLevel=-5.f;now+=16;Fx::tick();
     assert(particles==before+1&&is(lastParticle,"bw_splash")&&!Fx::fx.spray.id);
     input.y=1;
     for(float speed:{40.f,300.f,750.f}){
         flight.current=speed<100?State::FlightNormal:speed<500?State::Boost:State::SuperBoost;
         frame.actual={0,speed,0};
         int startsBefore=packStarts[2],endsBefore=packStops[2];
-        waterLevel=-3.001f;now+=16;Fx::tick();assert(!Fx::fx.spray.id);
-        waterLevel=-3;now+=16;Fx::tick();
+        waterLevel=-5.001f;now+=16;Fx::tick();assert(!Fx::fx.spray.id);
+        waterLevel=-5;now+=16;Fx::tick();
         assert(Fx::fx.spray.id==17&&Fx::fx.wakePower>0&&packStarts[2]==startsBefore+1);
-        assert(fabs(wavePosition[2].z+2.945f)<.001f);
-        float atEdge=Fx::fx.wakePower;
-        waterLevel=-.45f;now+=16;Fx::tick();
-        assert(Fx::fx.wakePower>atEdge&&packStarts[2]==startsBefore+1);
-        waterLevel=-3.001f;now+=16;Fx::tick();
+        assert(fabs(wavePosition[2].z+4.945f)<.001f);
+        float atEdge=Fx::fx.wakePower,power=atEdge,scale=waveScale[2],alpha=trailOpacity[17];
+        float depth=waterLevel-lastWaterHeight,radius=lastWaterRadius;
+        for(float gap:{4.f,3.f,2.f,1.f,.45f,0.f}){
+            waterLevel=-gap;now+=16;Fx::tick();
+            assert(Fx::fx.wakePower>power&&packStarts[2]==startsBefore+1);
+            assert(waveScale[2]>scale&&trailOpacity[17]>alpha);
+            assert(waterLevel-lastWaterHeight>depth&&lastWaterRadius>radius);
+            assert(fabs(waterLevel-lastWaterHeight-.26f*Fx::fx.wakePower)<.00001f);
+            power=Fx::fx.wakePower;scale=waveScale[2];alpha=trailOpacity[17];
+            depth=waterLevel-lastWaterHeight;radius=lastWaterRadius;
+        }
+        assert(fabs(power-10*atEdge)<.0001f);
+        waterLevel=-5.001f;now+=16;Fx::tick();
         assert(!Fx::fx.spray.id&&!Fx::fx.wakePower&&packStops[2]==endsBefore+1);
     }
-    waterLevel=-3;cfg.Effects.WaterMaxHeight=0;now+=16;Fx::tick();
+    assert(!Fx::waterProximity(-.001f)&&!Fx::waterProximity(5.001f));
+    assert(fabs(Fx::waterProximity(2.5f)-.55f)<.0001f);
+    cfg.Effects.WaterDepression=0;
+    pressureBefore=waterEdits;waterLevel=-2;now+=16;Fx::tick();
+    assert(waterEdits==pressureBefore&&Fx::fx.spray.id);
+    cfg.Effects.WaterDepression=.26f;
+    // Sample the actual crest for the threshold, but displace water relative
+    // to the still surface so the resulting depression cannot accumulate.
+    waterLevel=-5.4f;waveOffset=.5f;now+=16;Fx::tick();
+    assert(Fx::fx.wakePower>0&&fabs(Fx::fx.lastGap-4.9f)<.001f&&lastWaterHeight<waterLevel);
+    waveOffset=0;now+=16;Fx::tick();assert(!Fx::fx.wakePower);
+    waterLevel=-5;cfg.Effects.WaterMaxHeight=0;now+=16;Fx::tick();
     assert(!Fx::fx.wakePower&&!Fx::fx.spray.id);
-    cfg.Effects.WaterMaxHeight=3;
+    cfg.Effects.WaterMaxHeight=5;
     packReady=false;fxWater=false;input.y=0;frame.pos={};
-    puts("PASS BW67 wave surface cutoff at 3.000 m, no wake at 3.001 m, hover, cruise, boosts, bridge and submersion");
+    puts("PASS BW69 wave surface cutoff at 5.000 m, no wake at 5.001 m, hover, cruise, boosts, bridge and submersion");
     Fx::reset();triangles=peakOpacity=0;
     Fx::superboost(true,up,400);
     assert(!Fx::fx.ring.id&&!triangles);
@@ -663,6 +683,12 @@
     Fx::reset();flight.air=true;flight.current=State::LandingPrepare;
     flight.ground={};before=particles;Fx::tick();Fx::tick();
     assert(particles==before+1&&Fx::fx.ripple.live()&&flight.air&&!Fx::fx.landings[3]);
+    Fx::reset();waterLevel=-cfg.Landing.ContactHeight-.3f;waveOffset=.4f;
+    before=particles;now+=16;Fx::tick();
+    assert(Fx::fx.waterContact&&fabs(Fx::fx.ripple.origin.z-waterLevel-waveOffset-.025f)<.001f);
+    waveOffset=0;waterLevel=.3f;now+=240;Fx::tick();
+    assert(particles==before+1&&Fx::fx.submerged&&!liveProps()&&!roadLive);
+    puts("PASS BW69 wave crest touchdown makes one splash, no duplicate crossing or dry mark");
     flight={};fxWater=false;
     puts("PASS contact effects on vehicle, grass, unknown surface, solid object and water");
     Fx::reset();cfg.Effects={};

@@ -11,7 +11,7 @@ void waterEntry(){
     float height=cfg.Landing.ContactHeight;
     V pos=frame.pos;
     float z=0;
-    if(!call(waterHeight,pos,&z)||pos.z-height>z+.03f)return;
+    if(!waveAt(pos,z)||pos.z-height>z+.03f)return;
     if(flight.ground.valid&&flight.ground.support.at.z>=z)return;
     if(pos.z<z&&(!fx.sampled||fx.lastPos.z-height<z))return;
     fx.waterContact=true;
@@ -29,7 +29,7 @@ void touchdown(){
     if(!s.valid||(s.water&&fx.waterContact))return;
     bool soft=c.kind==Landing::Soft;
     if(soft?!cfg.Effects.SoftLanding:!cfg.Effects.HardLanding)return;
-    if(!fx.custom&&!s.water&&!s.object&&(s.match("tarmac")||s.match("tarmac_painted")||s.match("tarmac_pothole"))){
+    if(!fx.custom&&!s.water&&fixedSupport(s.object)&&(s.match("tarmac")||s.match("tarmac_painted")||s.match("tarmac_pothole"))){
         float size=soft?cfg.Effects.SoftDustScale:cfg.Effects.HardDustScale*(.55f+clamp(c.speed/140.f,0,.8f));
         fx.budget.emit("scr_burial_dirt",s.at,size,true,burial);
     }
@@ -40,6 +40,7 @@ void touchdown(){
         hardLanding(s,c);
         return;
     }
+    if(!soft&&!s.water)fx.ground.stamp(s,GroundBreaks::material(s),0);
     V p=s.at+radial(s.normal,0)*.12f;
     Kind k=kind(s);
     if(!landingBurst(k,p,soft?clamp(cfg.Effects.SoftDustScale,0,.35f):.74f))

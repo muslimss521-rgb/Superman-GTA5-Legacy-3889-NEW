@@ -51,7 +51,7 @@ int rejectWave=-1;
 bool fxWater,fxGrass,assets=true,particleOK=true;
 int surfaceStatus=2,supportObject=0;unsigned surfaceMaterial=1001;
 int waterEdits,crackStarts;
-float lastWaterHeight;
+float lastWaterHeight,lastWaterRadius,waveOffset,highestFace;
 V rayStart;float waterLevel=-.5f;
 struct SimMark {
     int model,opacity;
@@ -104,6 +104,10 @@ Word* finish(){
     case HAS_ENTITY_COLLIDED_WITH_ANYTHING:response[0]=collided;break;
     case Fx::drawPoly:
         assert(argc==13&&args[12]<=255);
+        for(int i=0;i<9;i+=3){
+            float height=value(args[i+2])+altitude-grade*value(args[i]);
+            if(height>highestFace)highestFace=height;
+        }
         if(int(args[12])>peakOpacity)peakOpacity=int(args[12]);
         ++triangles;break;
     case Fx::materialResult:
@@ -251,10 +255,10 @@ Word* finish(){
         break;
     case Fx::modifyWater:
         assert(argc==4&&fxWater&&value(args[3])>0&&value(args[3])<3.3f);
-        ++waterEdits;lastWaterHeight=value(args[2]);break;
+        ++waterEdits;lastWaterHeight=value(args[2]);lastWaterRadius=value(args[3]);break;
     case Fx::waveHeight:
     case Fx::waterHeight:
-        if(fxWater){*reinterpret_cast<float*>(args[3])=waterLevel;response[0]=1;}
+        if(fxWater){*reinterpret_cast<float*>(args[3])=waterLevel+(code==Fx::waveHeight?waveOffset:0);response[0]=1;}
         break;
     case DRAW_MARKER:
         if(vision.active&&vision.index==0&&args[0]==28&&
@@ -561,7 +565,7 @@ int main(){
     assert(cfg.Camera.SpeedFovGain==25&&cfg.Camera.MaxFlightFov==80);
     assert(cfg.Speedometer.Enabled&&cfg.Effects.Hover&&cfg.Effects.CrackMs==4500);
     assert(!configure("README.md")&&!settings.hidden);
-    save(path,"BlackWhite.ini");assert(configure(path));assert(count==733&&cfg.Effects.SonicBoomFXAlpha==1.f);
+    save(path,"BlackWhite.ini");assert(configure(path));assert(count==734&&cfg.Effects.SonicBoomFXAlpha==1.f);
     assert(settings.hidden&&settings.unlimited&&settings.interval==100);
     assert(is(cfg.Reticle.Style,"shield")&&cfg.Overheat.LaserMaxMs==5000&&cfg.Overheat.LaserCooldownMs==4000);
     press(121);assert(enabled&&invincible);
@@ -686,7 +690,7 @@ int main(){
     assert(vision.active);step(10);assert(!vision.active);
     step(3999);assert(!vision.active);step(1);assert(vision.active);
     held['R']=false;step();
-    puts("PASS 733 options, heat carryover, 5 s limit, 4 s cooldown");
+    puts("PASS 734 options, heat carryover, 5 s limit, 4 s cooldown");
     held[32]=true;step();assert(is(lastAnim,"charge"));held[32]=false;step(249);
     assert(!flight.air&&is(lastAnim,"launch"));step(700);
     // Retain full regression coverage for the optional hold controls.

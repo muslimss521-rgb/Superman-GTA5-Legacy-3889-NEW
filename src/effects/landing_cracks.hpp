@@ -1,15 +1,9 @@
 #pragma once
-#include "events.hpp"
+#include "ground_break.hpp"
 namespace BW::Fx {
 constexpr Word drawPoly=0xAC26716048436851ULL;
 
 void crackBurst(V point,float scale);
-// Some map sections are returned as static object handles. Reject actual
-// vehicles, actors and movable props, rather than all nonzero handles.
-inline bool fixedSupport(int object){
-    constexpr Word isStatic=0x1218E6886D3D8327ULL;
-    return !object||object==-1||(exists(object)&&call(IS_ENTITY_AN_OBJECT,object)&&call(isStatic,object));
-}
 
 // A depth-tested mark in world space. Sample the floor once per
 // joint, then reuse the vertices even when the camera or player moves.
@@ -21,12 +15,24 @@ struct LandingCracks {
         bool fork;
     };
     struct Cut {V a,b,c,d;bool lip;};
+    // Two adjacent, verified crack paths bound a piece of paving. Its outer
+    // edge stays on the road while its inner edge kicks up and settles.
+    struct Slab {
+        V a,b,c,d;
+        float rise,tilt;
+        int tone;
+    };
     struct Mark {
         V centre,normal;
         Time start,life;
         unsigned seed;
         Branch arms[11];
         Cut cuts[47]; // seven main paths of five cuts and four forks of three
+        Slab slabs[7];
+        int slabCount,roots;
+        float lift;
+        Time slabLife;
+        bool asphalt;
         int branches,count,stage;
         float particleSize,clearance,opacity;
         Timer visibility;
@@ -41,6 +47,16 @@ struct LandingCracks {
             bool hard=mode==Landing::Hard,soft=mode==Landing::Soft;
             int steps=hard?5:soft?3:4;
             int paths=hard?7:soft?4:5;
+            if(!soft&&cfg.Effects.CrackMs>0){
+                auto type=GroundBreaks::material(s);
+                if(GroundBreaks::pavement(s,type)){
+                    roots=paths;
+                    slabLife=Time(clamp(cfg.Effects.CrackMs,0,15000));
+                    if(slabLife>life)slabLife=life;
+                    asphalt=type==GroundBreaks::Asphalt;
+                    lift=hard?.19f+.24f*strength:.09f;
+                }
+            }
             // Extend beyond the landing pose so the cape and dust do not
             // hide the entire fracture from a low trailing camera.
             float radius=hard?2.75f+1.25f*strength:soft?1.32f:2.1f;
@@ -89,16 +105,41 @@ struct LandingCracks {
                 arms[branches++]={arm.tip,axis,cross(normal,axis)*half,arm.stride*.66f,half,3,false};
             }
         }
-        void update(){
+        void splitPaving(){
+            // After the second growth step both tips must have support. An
+            // arm cut short by water, a curb or a vehicle cannot form a slab.
+            for(int i=0;i<roots;++i){
+                const auto& left=arms[i];
+                const auto& right=arms[(i+1)%roots];
+                if(!left.left||!right.left)continue;
+                V l=left.tip-centre,r=right.tip-centre;
+                if(cross(l,r).dot(normal)<.12f)continue;
+                V base=centre+normal*.012f;
+                V a=base+(l*.78f+r*.22f)*(.48f+.08f*noise());
+                V b=base+(l*.19f+r*.81f)*(.50f+.09f*noise());
+                V c=base+(l*.90f+r*.10f)*(.91f+.08f*noise());
+                V d=base+(l*.12f+r*.88f)*(.88f+.10f*noise());
+                slabs[slabCount++]={a,b,c,d,lift*(.79f+.21f*noise()),.72f+.24f*noise(),
+                                     (asphalt?77:134)+int(17*noise())};
+            }
+            if(cfg.Effects.DebugFx&&slabCount)logLine("BW69 raised pavement",asphalt?"asphalt":"concrete");
+        }
+        void update(const GroundBreaks& ground){
             opacity=0;
             if(!life)return;
             Time age=now-start;
             if(age>=life){life=0;return;}
+            // If an optional streamed model becomes available, it takes over
+            // for this contact only. Never draw two sets of fragments.
+            if(slabLife&&(age>=slabLife||ground.raisedAt(centre))){
+                slabLife=0;slabCount=0;
+            }
             // Grow all arms together over a few frames. No repeated probes
             // once the paths have been laid out.
             if(stage<5&&age>=Time(stage*36)){
                 int active=branches,first=count;
                 for(int i=0;i<active;++i)extend(arms[i]);
+                if(stage==1&&slabLife)splitPaving();
                 // Emit on new, verified tips only. Rotate the selected arm
                 // as the fissure grows. Never emit again on an old segment.
                 int added=count-first;
@@ -129,6 +170,26 @@ struct LandingCracks {
                 if(c.lip&&distance<14)
                     face(c.b,c.b+(c.b-c.a)*.36f,c.d,187,172,147,120);
             }
+            if(!slabCount||distance>=20)return;
+            float t=clamp((float(age)-36.f)/120.f,0,1.7f);
+            float settle=1-(t-1)*(t-1);
+            float fadeOut=clamp(float(slabLife-age)/clamp(slabLife*.2f,1,700),0,1);
+            fade*=fadeOut*clamp((20-distance)*.25f,0,1);
+            for(int i=0;i<slabCount;++i){
+                const auto& s=slabs[i];
+                V rise=normal*(s.rise*settle*fadeOut);
+                V a=s.a+rise,b=s.b+rise*s.tilt;
+                // Dark broken faces, a narrow exposed lip and translucent
+                // tops keep the road's own grain visible between the seams.
+                face(s.a,s.b,a,37,33,28,246);
+                face(s.b,b,a,53,47,40,246);
+                face(s.a,a,s.c,55,49,41,234);
+                face(s.b,s.d,b,41,36,32,237);
+                int v=s.tone;
+                face(a,b,s.c,v,v-2,v-5,196);
+                face(s.c,b,s.d,v+13,v+11,v+6,172);
+                face(a,b,a+(s.c-a)*.09f,209,196,171,161);
+            }
         }
     } marks[3];
     void place(const Surface& s,Landing mode,float speed){
@@ -143,6 +204,6 @@ struct LandingCracks {
         slot->begin(s,mode,strength,duration);
         if(cfg.Effects.DebugFx)logLine("Landing crack armed",mode==Landing::Hard?"hard":mode==Landing::Soft?"soft":"normal");
     }
-    void update(){for(auto& mark:marks)mark.update();}
+    void update(const GroundBreaks& ground){for(auto& mark:marks)mark.update(ground);}
 };
 }

@@ -135,13 +135,17 @@ bool prepare(Text path){
     // Upgrade the unmodified BW60/61 speed defaults in memory only. Explicit
     // values in the new profile and custom values in old profiles win.
     bool legacy=true,legacyCamera=true,legacyWater=true,legacyRise=true,legacyBoost=true;
+    bool legacyWake=true;
     for(int i=0;i<count;++i){
         if(is(fields[i].section,"Boost")&&is(fields[i].key,"Toggle"))legacyBoost=false;
         if(is(fields[i].section,"Hover")){
             if(is(fields[i].key,"TakeoffHeight"))legacy=false;
             if(is(fields[i].key,"TakeoffHoldMs"))legacyRise=false;
         }
-        if(is(fields[i].section,"Effects")&&is(fields[i].key,"WaterEdgeStrength"))legacyWater=false;
+        if(is(fields[i].section,"Effects")){
+            if(is(fields[i].key,"WaterEdgeStrength"))legacyWater=false;
+            if(is(fields[i].key,"WaterDepression"))legacyWake=false;
+        }
         if(is(fields[i].section,"Camera")&&(is(fields[i].key,"FastFrameSide")||
                                            is(fields[i].key,"FastFrameDrop")))legacyCamera=false;
     }
@@ -150,12 +154,16 @@ bool prepare(Text path){
         if(candidate.Hover.TakeoffSeconds==1.15f)candidate.Hover.TakeoffSeconds=.75f;
         if(candidate.Keys.TapHoldMs!=250)candidate.Hover.TakeoffHoldMs=candidate.Keys.TapHoldMs;
     }
-    if(legacyWater){
-        if(candidate.Effects.WaterMaxHeight==5.f)candidate.Effects.WaterMaxHeight=1.f;
-        if(candidate.Effects.WaterMinSpeed==55.f)candidate.Effects.WaterMinSpeed=12.f;
+    auto& fx=candidate.Effects;
+    if(legacyWater&&fx.WaterMinSpeed==55.f)fx.WaterMinSpeed=12.f;
+    // BW65/66 and BW67/68 shipped different height limits. Match stock pairs
+    // only, so custom profiles (including disabled water) keep their settings.
+    if(legacyWake&&(legacyWater||fx.WaterEdgeStrength==.5f)&&
+       (fx.WaterMaxHeight==3.f||(legacyBoost&&fx.WaterMaxHeight==1.f))){
+        fx.WaterMaxHeight=5.f;
+        fx.WaterEdgeStrength=.10f;
     }
     if(legacyBoost){
-        if(candidate.Effects.WaterMaxHeight==1.f)candidate.Effects.WaterMaxHeight=3.f;
         if(candidate.Effects.HandTrailAlpha==0)candidate.Effects.HandTrailAlpha=.68f;
         if(candidate.AnimationBlending.GroundTakeOff==200)candidate.AnimationBlending.GroundTakeOff=360;
     }

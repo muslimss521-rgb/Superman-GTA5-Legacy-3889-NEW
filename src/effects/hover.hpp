@@ -34,6 +34,9 @@ void hover(){
 }
 constexpr Word waveHeight=0xF6829842C06AE524ULL;
 constexpr Word modifyWater=0xC443FD757C3BA637ULL;
+bool waveAt(V pos,float& z){
+    return call(waveHeight,pos,&z)||call(waterHeight,pos,&z);
+}
 bool openWater(V pos,float z){
     // A bridge, pier or boat between the player and the wave blocks the wind.
     int ticket=call(PROBE,pos+up*.035f,V{pos.x,pos.y,z},19,frame.hero,7),hit=0,id=0;
@@ -41,10 +44,11 @@ bool openWater(V pos,float z){
     return ticket&&call(_GET_RAYCAST_RESULT,ticket,&hit,&point,&normal,&id)==2&&
            (!hit||point.z<z);
 }
-void waterPressure(float scale){
+void waterPressure(float amplitude,float proximity){
     // Depress a narrow patch relative to the local unmodified water level.
     // Sample at most two extra points when a fast step skips the camera.
-    if(scale<=.025f)return;
+    float depth=clamp(cfg.Effects.WaterDepression,0,1);
+    if(depth<=0||amplitude*proximity<=.025f)return;
     V delta=frame.pos-fx.lastPos;
     int samples=1;
     if(fx.hadWake&&delta.length()<55.f)samples=int(clamp(1+delta.length()/4.f,1,3));
@@ -52,27 +56,28 @@ void waterPressure(float scale){
         V pos=frame.pos-delta*(float(i)/samples);
         float still=0;
         if(!call(waterHeight,pos,&still))continue;
-        float force=clamp(scale,0,1.5f);
+        float local=proximity;
         if(i){
             float z=still;
             if(!call(waveHeight,pos,&z))z=still;
-            float proximity=waterProximity(pos.z-z);
-            if(proximity<=0||!openWater(pos,z))continue;
-            force=clamp(force,0,proximity);
+            local=waterProximity(pos.z-z);
+            if(amplitude*local<=.025f||!openWater(pos,z))continue;
         }
+        float force=clamp(amplitude*local,0,1.5f);
         // Height precedes radius (citizenfx/natives #535).
-        call(modifyWater,pos.x,pos.y,still-.18f*force,.65f+1.75f*force);
+        call(modifyWater,pos.x,pos.y,still-depth*force,.65f+1.75f*force);
     }
 }
 void waterWake(V p,V side,float speed,float proximity){
     float minimum=clamp(cfg.Effects.WaterMinSpeed,12,1999);
     float full=clamp(cfg.Effects.WaterFullSpeed,minimum+1,2000);
     float u=clamp((speed-minimum)/(full-minimum),0,1);
-    float power=(.28f+.72f*u)*proximity;
-    fx.wakePower=power;
+    float flow=.28f+.72f*u;
+    fx.wakePower=flow*proximity;
     // Keep one wake source on the water even as the hero moves between frames.
-    float scale=clamp(cfg.Effects.WaterSprayScale,0,3)*power;
-    waterPressure(scale);
+    float amplitude=clamp(cfg.Effects.WaterSprayScale,0,3)*flow;
+    float scale=amplitude*proximity;
+    waterPressure(amplitude,proximity);
     if(fx.custom&&scale>.025f){
         V rotation={0,0,float(atan2(side.y,side.x))/rad};
         auto& spray=fx.spray;
@@ -85,6 +90,7 @@ void waterWake(V p,V side,float speed,float proximity){
         if(spray.id){
             call(loopOffsets,spray.id,p,rotation);
             call(loopScale,spray.id,scale);
+            call(loopAlpha,spray.id,.28f+.72f*proximity);
             return;
         }
         // Some installations reject loop handles while accepting bursts.
@@ -99,8 +105,8 @@ bool waterPass(V flat,float speed){
     V p={frame.pos.x,frame.pos.y,z+.055f};
     if(speed>=clamp(cfg.Effects.WaterMinSpeed,12,1999)){
         waterWake(p,cross(flat.normal(),up),speed,proximity);
-    }else if(cfg.Effects.Hover&&cfg.Effects.WaterSprayScale>0&&fx.waterMist.every(200)){
-        spark(pack,"bw_splash",p,.16f*proximity*clamp(cfg.Effects.WaterSprayScale,0,3));
+    }else if(cfg.Effects.Hover&&cfg.Effects.WaterSprayScale>0&&fx.waterMist.every(int(290-150*proximity))){
+        spark(pack,"bw_splash",p,.24f*proximity*clamp(cfg.Effects.WaterSprayScale,0,3));
     }
     return true;
 }
@@ -116,12 +122,12 @@ namespace BW::Fx {
 void crossing(bool active,bool jump){
     if(!active||jump){fx.waterKnown=fx.submerged=false;return;}
     float z=0;
-    if(!call(waveHeight,frame.pos,&z)&&!call(waterHeight,frame.pos,&z)){
+    if(!waveAt(frame.pos,z)){
         fx.waterKnown=fx.submerged=false;return;
     }
     float gap=frame.pos.z-z;
     bool wet=gap<(fx.submerged?.18f:-.18f);
-    if(fx.waterKnown&&wet!=fx.submerged&&fx.splash.every(190)){
+    if(fx.waterKnown&&wet!=fx.submerged&&!(wet&&fx.waterContact)&&fx.splash.every(190)){
         float travel=fx.lastGap-gap;
         float t=fabs(travel)>.001f?clamp(fx.lastGap/travel,0,1):1;
         V p=fx.lastPos+(frame.pos-fx.lastPos)*t;

@@ -60,7 +60,7 @@ void tick(V correction={}){
     touchdown();
     if(events.punch.valid)groundImpact(events.punch,1.f,{});
     fx.ground.update();
-    fx.cracks.update();
+    fx.cracks.update(fx.ground);
     drawCloud();
     if(e.Takeoff)takeoff();
     aftermath();
@@ -154,8 +154,13 @@ void tick(V correction={}){
         sprintf(msg,"Slow %d  Sonic %d  Refraction %d  Lost %u/%u  Failed %u",
             fx.slowWave.id,fx.ring.id,fx.echo.id,fx.lostFeet[0],fx.lostFeet[1],fx.failedStarts);
         label(msg,.025f,.145f,.32f);
+        if(fx.waterKnown&&fx.lastGap>=0&&fx.lastGap<10){
+            sprintf(msg,"BW69  Water %.2f m  Height factor %.0f%%  Wake %.0f%%",
+                    fx.lastGap,100.f*waterProximity(fx.lastGap),100.f*fx.wakePower);
+            label(msg,.025f,.195f,.32f);
+        }
         if(fx.projectedCuts||fx.projectedLenses){
-            sprintf(msg,"BW68  DX11 cracks %d  lenses %d/2  %s",fx.projectedCuts,fx.projectedLenses,Screen::status());
+            sprintf(msg,"BW69  DX11 cracks %d  lenses %d/2  %s",fx.projectedCuts,fx.projectedLenses,Screen::status());
             label(msg,.025f,.17f,.32f);
         }
         if(fast){

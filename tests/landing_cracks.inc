@@ -101,6 +101,53 @@
     Fx::reset();
     puts("PASS BW68 grounded cracks on static roads survive failed short probes, camera motion and DX11 loss");
 
+    auto activeMark=[&]() -> Fx::LandingCracks::Mark& {
+        assert(live()==1);
+        for(auto& m:Fx::fx.cracks.marks)if(m.life)return m;
+        abort();
+    };
+    // Test the actual drawn faces, including the raised inner edge and its
+    // settling arc. No optional ground models or Direct3D pass are loaded.
+    cfg.Effects.RoadDecalMs=20000;cfg.Effects.CrackMs=4500;
+    Screen::supported=false;grade=.16f;
+    for(unsigned material:{1001u,1002u}){
+        Fx::reset();surfaceMaterial=material;
+        supportObject=material==1001?0:33;staticFloor=true;
+        now=0xffffff10u;
+        contact(Mode::Hard);
+        assert(!liveProps()&&roadLive==1&&roadWidth==5);
+        auto& m=activeMark();
+        assert(!m.slabCount);
+        now+=55;highestFace=0;Fx::tick();
+        assert(m.slabCount>=4&&m.slabCount<=7&&m.asphalt==(material==1001));
+        float initial=highestFace;
+        now=m.start+156;highestFace=0;Fx::tick();
+        float peak=highestFace;
+        assert(initial>.03f&&peak>initial&&peak>.25f&&peak<.5f);
+        now=m.start+350;highestFace=0;Fx::tick();
+        assert(highestFace>.1f&&highestFace<peak);
+        now=m.start+4500;highestFace=0;Fx::tick();
+        assert(!m.slabCount&&m.count==47&&highestFace<.03f&&roadLive==1);
+        now=m.start+20000;triangles=0;Fx::tick();
+        assert(!live()&&!roadLive&&!triangles);
+    }
+    puts("PASS BW69 built-in asphalt and concrete lift, settle and vanish independently of persistent cuts and decal");
+    Fx::reset();surfaceMaterial=1001;grade=0;
+    contact(Mode::Normal);completeMark();
+    assert(activeMark().slabCount&&roadLive==1&&roadWidth<3);
+    Fx::reset();contact(Mode::Soft);completeMark();
+    assert(!activeMark().slabCount&&!roadLive&&live());
+    Fx::reset();surfaceMaterial=1004;contact(Mode::Hard);completeMark();
+    assert(!activeMark().slabCount&&!roadLive&&live());
+    Fx::reset();surfaceMaterial=1002;groundInstalled=true;groundLoaded=false;
+    contact(Mode::Hard);completeMark();
+    assert(activeMark().slabCount&&!liveProps()&&roadLive);
+    groundLoaded=true;now+=20;Fx::tick();
+    assert(liveProps()==1&&!activeMark().slabCount&&roadLive==1);
+    Fx::reset();groundInstalled=false;staticFloor=false;supportObject=0;
+    Screen::supported=true;surfaceMaterial=1001;
+    puts("PASS BW69 normal Ctrl, gentle X, sand and late optional model keep a single layer of raised paving");
+
     for(int i=0;i<5;++i){
         now+=50;frame.pos.x=i*4.f;contact(Mode::Hard);
         assert(live()==(i<3?i+1:3));

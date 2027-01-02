@@ -112,14 +112,18 @@
     frame.pos={0,0,0};frame.cam={.45f,-7.4f,.94f};frame.aim({});
     flight.current=State::SuperBoost;frame.actual={0,750,0};
     Fx::fx.chase.id=27;Fx::fx.chase.view=80;
-    packReady=false;fxWater=true;waterLevel=-3.f;altitude=20;
-    now+=17;Fx::tick();
-    assert(Screen::last.wake[0].outer>0&&Screen::last.wake[1].outer>0);
-    assert(Screen::last.wake[0].dx<0&&Screen::last.wake[1].dx>0);
-    waterLevel=-3.01f;now+=17;Fx::tick();
+    packReady=false;fxWater=true;altitude=20;
+    float foam=0;
+    for(float gap:{5.f,4.f,3.f,2.f,1.f,.5f,0.f}){
+        waterLevel=-gap;now+=17;Fx::tick();
+        assert(Screen::last.wake[0].outer>foam&&Screen::last.wake[1].outer>foam);
+        assert(Screen::last.wake[0].dx<0&&Screen::last.wake[1].dx>0);
+        foam=Screen::last.wake[0].outer;
+    }
+    waterLevel=-5.01f;now+=17;Fx::tick();
     assert(!Screen::last.wake[0].outer&&!Screen::last.wake[1].outer);
     fxWater=false;altitude=1;waterLevel=-.5f;
-    puts("PASS BW67 four separate bones through banking and vertical motion, native hand fallback and two 3m foam crests");
+    puts("PASS BW69 four separate bones, native hand fallback and stronger twin foam crests from 5m to surface");
     Fx::reset();frame=saved;flight=savedFlight;
     packReady=oldReady;packAccept=oldAccept;hitWorld=oldHit;isFlightTest=oldFlightTest;
     puts("PASS BW64 heel anchoring, longitudinal wakes in banks, climbs and dives, single cloud ring and DX11 recovery");

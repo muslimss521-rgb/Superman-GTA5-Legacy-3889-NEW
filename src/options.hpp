@@ -1102,6 +1102,7 @@ struct EffectsOptions {
     float WaterFullSpeed;
     float WaterMaxHeight;
     float WaterEdgeStrength;
+    float WaterDepression;
     float BoostTrailMax;
     float SuperBoostTrailMax;
     int BrakeFadeMs;
@@ -1181,8 +1182,9 @@ struct EffectsOptions {
         optional(s,"WaterSprayScale",WaterSprayScale,1.0f);
         optional(s,"WaterMinSpeed",WaterMinSpeed,12.0f);
         optional(s,"WaterFullSpeed",WaterFullSpeed,200.0f);
-        optional(s,"WaterMaxHeight",WaterMaxHeight,3.0f);
-        optional(s,"WaterEdgeStrength",WaterEdgeStrength,0.5f);
+        optional(s,"WaterMaxHeight",WaterMaxHeight,5.0f);
+        optional(s,"WaterEdgeStrength",WaterEdgeStrength,0.10f);
+        optional(s,"WaterDepression",WaterDepression,0.26f);
         optional(s,"BoostTrailMax",BoostTrailMax,6.0f);
         optional(s,"SuperBoostTrailMax",SuperBoostTrailMax,14.0f);
         optional(s,"BrakeFadeMs",BrakeFadeMs,360);

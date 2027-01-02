@@ -10,7 +10,7 @@ struct GroundBreaks {
         "nibsuper_ground_break_terrain","nibsuper_ground_break_sand"
     };
     static Model material(const Surface& s){
-        if(!s.valid||s.water||s.object||!s.material||s.normal.z<cfg.Landing.MinGroundNormal)return Count;
+        if(!s.valid||s.water||!s.material||!fixedSupport(s.object)||s.normal.z<cfg.Landing.MinGroundNormal)return Count;
         if(s.match("tarmac")||s.match("tarmac_painted")||s.match("tarmac_pothole"))return Asphalt;
         if(s.match("sand_loose")||s.match("sand_compact")||s.match("sand_wet")||
            s.match("sand_track")||s.match("sand_dry_deep"))return Sand;
@@ -59,6 +59,10 @@ struct GroundBreaks {
             }
         }
     } marks[4];
+    bool raisedAt(V hit)const{
+        for(const auto& m:marks)if(m.id&&(m.anchor-hit).length()<1.25f)return true;
+        return false;
+    }
     // Standard game surface damage survives the short-lived raised mesh.
     // Keep ownership per handle so cleanup never erases a neighbouring decal.
     static constexpr Word addDecal=0xB302244A1839BDADULL,removeDecal=0xED3F346429CCD659ULL,
@@ -72,11 +76,13 @@ struct GroundBreaks {
             *this={};
         }
     } road[12];
+    static bool pavement(const Surface& s,Model type){
+        return type==Asphalt||(type==Stone&&(s.match("concrete")||s.match("concrete_pothole")||
+               s.match("concrete_pavement")||s.match("paving_slab")));
+    }
     void stamp(const Surface& s,Model type,float power){
         Time ms=Time(clamp(cfg.Effects.RoadDecalMs,0,60000));
-        if(!ms||(type!=Asphalt&&type!=Stone))return;
-        if(type==Stone&&!s.match("concrete")&&!s.match("concrete_pothole")&&
-           !s.match("concrete_pavement")&&!s.match("paving_slab"))return;
+        if(!ms||!pavement(s,type))return;
         RoadMark* slot=&road[0];
         for(auto& d:road){
             if(d.id&&(s.at-d.anchor).length()<1.25f){slot=&d;break;}
@@ -107,7 +113,7 @@ struct GroundBreaks {
         }
         char msg[72];
         sprintf(msg,"Ground break models registered %d/%d",available,int(Count));
-        logLine(msg,available==Count?"OK":"Check BlackWhite-GroundBreak.oiv");
+        logLine(msg,available==Count?"OK":"Built-in paving available");
     }
     // A wide, rigid prop would float over the edge of a roof or a cliff.
     static bool supported(const Surface& s){
@@ -116,7 +122,7 @@ struct GroundBreaks {
         for(int i=0;i<4;i++){
             V edge=s.at+(i<2?side:along)*(i%2?1.55f:-1.55f);
             Surface floor=solidBelow(edge+up*.35f,.7f);
-            if(!floor.valid||floor.object||floor.normal.dot(s.normal)<.85f||
+            if(!floor.valid||!fixedSupport(floor.object)||floor.normal.dot(s.normal)<.85f||
                fabs(floor.at.z-edge.z)>.22f)return false;
             float z=0;
             if(call(waterHeight,edge+up*.35f,&z)&&z>floor.at.z+.025f)return false;

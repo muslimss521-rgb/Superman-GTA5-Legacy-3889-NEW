@@ -8,6 +8,12 @@ struct Surface {
     bool valid,water;
     bool match(Text name)const{return material&&material==unsigned(call(GET_HASH_KEY,name));}
 };
+// Static road meshes can carry an object handle. Mobile props, actors and
+// vehicles must never acquire a terrain mark fixed in world coordinates.
+inline bool fixedSupport(int object){
+    constexpr Word isStatic=0x1218E6886D3D8327ULL;
+    return !object||object==-1||(exists(object)&&call(IS_ENTITY_AN_OBJECT,object)&&call(isStatic,object));
+}
 // Always read the synchronous ticket once. Only the visual pass considers water.
 Surface solidBelow(V pos,float range,bool material=true){
     int ticket=call(PROBE,pos,pos-up*range,19,frame.hero,7),hit=0,object=0;
