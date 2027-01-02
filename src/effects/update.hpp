@@ -166,14 +166,14 @@ void tick(V correction={}){
         label(msg,.025f,.145f,.32f);
         if(fx.waterKnown&&fx.lastGap>=-.5f&&fx.lastGap<10){
             if(auto* boat=Wake::current())
-                sprintf(msg,"BW71  Water %.2f m  Wake %.0f%%  Core %d/2  Sound ID %s",
+                sprintf(msg,"BW72  Water %.2f m  Wake %.0f%%  Core %d/2  Sound ID %s",
                         fx.lastGap,100.f*fx.wakePower,boat->EmitterCount(),boat->HasSoundSlot()?"yes":"no");
-            else sprintf(msg,"BW71  Water %.2f m  Height factor %.0f%%  Wake %.0f%%",
+            else sprintf(msg,"BW72  Water %.2f m  Height factor %.0f%%  Wake %.0f%%",
                          fx.lastGap,100.f*waterProximity(fx.lastGap),100.f*fx.wakePower);
             label(msg,.025f,.195f,.32f);
         }
         if(fx.projectedCuts||fx.projectedLenses){
-            sprintf(msg,"BW71  DX11 cracks %d  lenses %d/2  %s",fx.projectedCuts,fx.projectedLenses,Screen::status());
+            sprintf(msg,"BW72  DX11 cracks %d  lenses %d/2  %s",fx.projectedCuts,fx.projectedLenses,Screen::status());
             label(msg,.025f,.17f,.32f);
         }
         if(fast){

@@ -73,7 +73,7 @@ void enable(){
     if(cfg.General.NoRagdoll)call(SET_PED_CAN_RAGDOLL,frame.hero,0);
     for(auto& list:pool)list.loaded=false;
     logLine(call(DOES_ANIM_DICT_EXIST,v4Dict)?"Flight V4 registered":"Flight V4 missing, using legacy",v4Dict);
-    enabled=true;notify("BlackWhite BW71 ON");
+    enabled=true;notify("BlackWhite BW72 ON");
 }
 void updateMod(bool startup){
     int hero=call(PLAYER_PED_ID);
@@ -103,6 +103,7 @@ void updateMod(bool startup){
             memcpy(remaining,cooldown,sizeof(cooldown));
             disable();commitSettings();
             if(Wake::session)Wake::session->reload();
+            if(Impact::current)Impact::current->Reload();
             if(active){
                 enable();vision.index=index;vision.heat=heat;powers.breath=breath;
                 memcpy(cooldown,remaining,sizeof(cooldown));
@@ -191,8 +192,9 @@ void script(){
         logLine("Missing or incomplete profile:",path);
         do{scriptWait(1500);}while(!configure(path));
     }
-    logLine("BlackWhite BW71 ready. Flight dictionary:",cfg.Flight.HoverDict);
+    logLine("BlackWhite BW72 ready. Flight dictionary:",cfg.Flight.HoverDict);
     Wake::Session waterWake(directory);
+    Impact::Session landingImpact(waterWake.file);
     logLine("Optional beam pack:",cfg.Lasers.BeamDlcName);
     logLine("Flight FX renderer",Screen::status());
     bool first=true;Time last=GetTickCount();

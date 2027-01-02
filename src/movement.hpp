@@ -229,7 +229,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
     }
     void touch(float speed,bool super=false){
         auto& l=cfg.Landing;
-        bool hard=speed>=l.ShockwaveMinSpeed;
+        bool hard=Impact::hard(speed);
         S target=super?S::LandingSuperBoost:hard?S::LandingHard:S::LandingSoft;
         auto normal=clip(cfg.Animations.Landing);
         Text dict=super?cfg.Flight.HoverDict:normal.dict;
@@ -250,6 +250,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
         releaseLimit();landed=true;fall=0;sonic(false);velocity={};move(frame.hero,{});
         if(hard&&(air||!landing.busy())){
             landing.set(650);
+            if(Impact::installed())return; // contact is consumed once by LandingImpact
             float power=clamp((speed-l.ShockwaveMinSpeed)/clamp(cfg.Effects.LandingFullSpeed-l.ShockwaveMinSpeed,1,10000),0,1);
             float strength=.5f+.5f*power;
             wave(frame.pos,l.ShockRadius,l.ShockForce*strength,l.ShockLift*strength,-1,
@@ -276,8 +277,10 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
             return;
         }
         float vz=vector(GET_ENTITY_VELOCITY,h).z;
-        if(frame.height>1.3f){landed=false;if(-vz>fall)fall=-vz;}
-        else if(!landed&&fall>=cfg.Landing.ShockwaveMinSpeed){touch(fall);return;}
+        if(frame.height>1.3f||(Impact::installed()&&call(Impact::isInAir,h))){
+            landed=false;if(-vz>fall)fall=-vz;
+        }
+        else if(!landed&&Impact::hard(fall)){touch(fall);return;}
         else fall=0;
         if(current==S::Jump&&complete())request(S::Grounded);
         if(input.tap[Fly]){

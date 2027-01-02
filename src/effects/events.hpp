@@ -1,4 +1,9 @@
 #pragma once
+namespace BW::Impact {
+constexpr Word isInAir=0x886E37EC497200B6ULL;
+bool installed();
+bool hard(float speed);
+}
 namespace BW::Fx {
 constexpr Word materialResult=0x65287525D951F6BEULL,waterHeight=0x8EE6B53CE13A9794ULL;
 struct Surface {

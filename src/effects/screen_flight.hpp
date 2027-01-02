@@ -206,9 +206,9 @@ void screenFlight(bool air,V correction={}){
     }
     if(screenAllowed()&&!senses.camera)screenGround(p.ground);
     if(cfg.Effects.DebugFx){
-        if(!fx.projectedCuts&&p.ground.count)logLine("BW71 projecting landing cracks",Screen::status());
+        if(!fx.projectedCuts&&p.ground.count)logLine("BW72 projecting landing cracks",Screen::status());
         if(!fx.projectedLenses&&(p.fast>0||p.slow>0))
-            logLine(p.fast>0&&p.slow>0?"BW71 refraction 2/2":"BW71 refraction 1/2",Screen::status());
+            logLine(p.fast>0&&p.slow>0?"BW72 refraction 2/2":"BW72 refraction 1/2",Screen::status());
     }
     fx.projectedCuts=int(p.ground.count);
     fx.projectedLenses=int(p.fast>0)+int(p.slow>0);

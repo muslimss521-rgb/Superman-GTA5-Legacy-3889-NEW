@@ -297,6 +297,7 @@
         assert(!flight.fast&&!flight.boost.active);
     }
     cfg.Boost.Toggle=false;
+    #include "landing_impact.inc"
     missingFist=true;
     liftV4();held[162]=true;flight.velocity.z=-5;
     verifyLanding(S::LandingSoft,"Kneeling_Tired");

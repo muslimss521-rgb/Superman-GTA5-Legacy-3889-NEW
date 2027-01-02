@@ -39,10 +39,13 @@ require(len(names)==27 and names-mapped=={'Jump_Start','Jump_air','custom_anim',
 require('Landing_Fist' in names and b'Landing_Fist' in asi,'Missing Ctrl landing clip or binding')
 water=configparser.ConfigParser(interpolation=None)
 water.read('Superman.ini',encoding='utf-8')
-require(water.sections()==['WaterWakeEffect'] and len(water['WaterWakeEffect'])==12,
+require(water.sections()==['WaterWakeEffect','LandingImpact'] and len(water['WaterWakeEffect'])==12,
         'Missing WaterWakeEffect profile')
 require(all(term in asi for term in (b'Superman.ini',b'WaterWakeEffect',b'water_boat_wash',
                                       b'water_boat_bow',b'BOAT_WATER_LOOP')), 'Missing boat wake bindings')
+require(len(water['LandingImpact'])==11 and all(term in asi for term in
+        (b'LandingImpact',b'ent_dst_concrete_large',b'LANDING_GEAR_HARD',b'SMALL_EXPLOSION_SHAKE')),
+        'Missing LandingImpact profile or bindings')
 files={'BlackWhite.asi':asi,'BlackWhite.ini':Path('BlackWhite.ini').read_bytes(),
        'Superman.ini':Path('Superman.ini').read_bytes()}
 install=Path('GTA5')

@@ -367,9 +367,11 @@ void wind(int mode){
 bool preferScreen(){return cfg.Effects.ScreenFlightFx==2&&Screen::available();}
 }
 #include "native_wake.hpp"
+#include "native_landing.hpp"
 namespace BW::Fx {
 void reset(){
     if(auto* boat=Wake::current())boat->Shutdown();
+    if(Impact::current)Impact::current->Shutdown();
     Screen::submit({},now);
     if(flight.air&&cfg.Sound.Enabled&&fx.volume){
         mciSendStringA("setaudio bw1 volume to 0",nullptr,0,nullptr);

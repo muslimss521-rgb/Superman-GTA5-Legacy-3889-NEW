@@ -21,6 +21,7 @@ void waterEntry(){
     fx.ripple.set(p,up,soft?.8f:strength*3,500);
 }
 void touchdown(){
+    updateImpact();
     const auto& c=events.contact;
     if(c.kind==Landing::None){waterEntry();return;}
     if(!c.support.valid)return;
@@ -28,6 +29,7 @@ void touchdown(){
     Surface s=visible(c.support,frame.pos,cfg.Landing.ContactHeight+.12f);
     if(!s.valid||(s.water&&fx.waterContact))return;
     bool soft=c.kind==Landing::Soft;
+    if(Impact::installed()&&!soft&&!s.water)return;
     if(soft?!cfg.Effects.SoftLanding:!cfg.Effects.HardLanding)return;
     if(!fx.custom&&!s.water&&fixedSupport(s.object)&&(s.match("tarmac")||s.match("tarmac_painted")||s.match("tarmac_pothole"))){
         float size=soft?cfg.Effects.SoftDustScale:cfg.Effects.HardDustScale*(.55f+clamp(c.speed/140.f,0,.8f));

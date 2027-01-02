@@ -41,7 +41,7 @@ struct LandingCracks {
             seed=1664525u*seed+1013904223u;
             return float(seed>>8)*(2.f/16777216.f)-1.f;
         }
-        void begin(const Surface& s,Landing mode,float strength,Time duration){
+        void begin(const Surface& s,Landing mode,float strength,Time duration,float diameter){
             *this={};
             centre=s.at;normal=s.normal;start=now;life=duration;seed=now^0xc96a32u;
             bool hard=mode==Landing::Hard,soft=mode==Landing::Soft;
@@ -59,7 +59,7 @@ struct LandingCracks {
             }
             // Extend beyond the landing pose so the cape and dust do not
             // hide the entire fracture from a low trailing camera.
-            float radius=hard?2.75f+1.25f*strength:soft?1.32f:2.1f;
+            float radius=diameter>0?diameter*.5f:hard?2.75f+1.25f*strength:soft?1.32f:2.1f;
             float width=hard?.078f+.038f*strength:soft?.033f:.055f;
             // The rendered sand and turf can sit above the collision plane.
             bool loose=s.match("sand_loose")||s.match("sand_compact")||s.match("sand_dry_deep")||
@@ -122,7 +122,7 @@ struct LandingCracks {
                 slabs[slabCount++]={a,b,c,d,lift*(.79f+.21f*noise()),.72f+.24f*noise(),
                                      (asphalt?77:134)+int(17*noise())};
             }
-            if(cfg.Effects.DebugFx&&slabCount)logLine("BW71 raised pavement",asphalt?"asphalt":"concrete");
+            if(cfg.Effects.DebugFx&&slabCount)logLine("BW72 raised pavement",asphalt?"asphalt":"concrete");
         }
         void update(const GroundBreaks& ground){
             opacity=0;
@@ -192,8 +192,8 @@ struct LandingCracks {
             }
         }
     } marks[3];
-    void place(const Surface& s,Landing mode,float speed){
-        Time duration=Time(clamp(cfg.Effects.LandingCrackMs,0,60000));
+    void place(const Surface& s,Landing mode,float speed,float diameter=0,Time lifeOverride=0){
+        Time duration=lifeOverride?lifeOverride:Time(clamp(cfg.Effects.LandingCrackMs,0,60000));
         if(!duration||!s.valid||s.water||!fixedSupport(s.object)||s.normal.z<cfg.Landing.MinGroundNormal)return;
         Mark* slot=&marks[0];
         for(auto& m:marks){
@@ -201,7 +201,7 @@ struct LandingCracks {
             if(!m.life||(slot->life&&now-m.start>now-slot->start))slot=&m;
         }
         float strength=clamp(speed/clamp(cfg.Effects.LandingFullSpeed,1,10000),0,1);
-        slot->begin(s,mode,strength,duration);
+        slot->begin(s,mode,strength,duration,diameter);
         if(cfg.Effects.DebugFx)logLine("Landing crack armed",mode==Landing::Hard?"hard":mode==Landing::Soft?"soft":"normal");
     }
     void update(const GroundBreaks& ground){for(auto& mark:marks)mark.update(ground);}

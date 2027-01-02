@@ -139,4 +139,48 @@ void aftermath(){
     if(!s.valid||s.water!=(a.type==Kind::Water))return;
     landingBurst(kind(s),s.at,strength*(1-t)*(1-t)*(1+d.dot(a.drift)));
 }
+
+// A controlled dive ends at the floor probe. The flight flag stays set
+// for Landing_Fist, so waiting for it to clear would delay the hit by 750 ms.
+void updateImpact(){
+    auto* impact=Impact::current;
+    if(!impact)return;
+    const auto& c=events.contact;
+    bool manual=c.kind!=Landing::None;
+    State state=flight.current;
+    if(!cfg.Effects.HardLanding||c.kind==Landing::Soft||state==State::SoftDescent||
+       state==State::SoftTouchdown||(!manual&&(impactPose(state)||state==State::LandingRecovery||
+       (flight.air&&flight.landed)))){
+        impact->CancelFall();
+        impact->TickEffects();
+        return;
+    }
+    Surface support=c.support;
+    if(manual){
+        impact->TickEffects();
+        auto site=visible(support,frame.pos,cfg.Landing.ContactHeight+.12f);
+        if(!support.valid||!site.valid||site.water||!fixedSupport(support.object)){
+            impact->CancelFall();
+            return;
+        }
+        if(!impact->TriggerGroundCrack(frame.hero,c.speed,&support.at.z))return;
+    }else{
+        // Non-flight falls use the native in-air transition and cached frame velocity.
+        if(!impact->Update(frame.hero,flight.air))return;
+        support=solidBelow(frame.pos,2.1f);
+        if(!support.valid)support={{},up,0,0,true,false};
+    }
+    const auto& hit=impact->LastHit();
+    support.at={hit.x,hit.y,hit.z};
+    if(fixedSupport(support.object)&&kind(support)!=Kind::Metal){
+        Time life=Time(impact->Config().DecalDuration*1000.f+.5f);
+        fx.cracks.place(support,Landing::Hard,hit.speed,hit.size,life);
+        fx.ground.place(support,GroundBreaks::material(support));
+    }
+    if(cfg.Effects.DebugFx){
+        char info[112];
+        sprintf(info,"speed %.1f m/s, size %.1f m, radius %.1f m, force %.1f",hit.speed,hit.size,hit.radius,hit.force);
+        logLine("BW72 LandingImpact",info);
+    }
+}
 }

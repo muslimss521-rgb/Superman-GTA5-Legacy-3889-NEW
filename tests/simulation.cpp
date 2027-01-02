@@ -96,7 +96,11 @@ bool v4Ready=false,missingFist=false;
 bool v4Used[sizeof(timings)/sizeof(timings[0])];
 bool loadedDict=true,missingClip=false;int probes,wallProbe;
 char lastWeapon[80],lastAnim[100];
-int enumerate(int type,int* out,int){
+int enumerate(int type,int* out,int count){
+    if(Impact::current&&type==0&&count==1024){
+        int ids[]={player,12,13,14,15,16};
+        memcpy(out,ids,sizeof ids);return 6;
+    }
     if(type==0){out[0]=12;out[1]=13;return 2;}
     if(type==1){out[0]=22;return 1;}
     return 0;
@@ -104,8 +108,10 @@ int enumerate(int type,int* out,int){
 void begin(Word h){code=h;argc=0;}
 void push(Word v){assert(argc<40);args[argc++]=v;}
 void fp(float v,int i=0){memcpy(response+i,&v,4);}
+#include "impact_calls.hpp"
 Word* finish(){
     memset(response,0,sizeof(response));
+    if(Impact::current&&impactCall())return response;
     switch(code){
     #include "wake_audio.inc"
     case HAS_ENTITY_COLLIDED_WITH_ANYTHING:response[0]=collided;break;

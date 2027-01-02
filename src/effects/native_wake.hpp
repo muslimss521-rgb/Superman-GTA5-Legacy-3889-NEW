@@ -94,7 +94,7 @@ struct Session {
         // A pre-BW71 installation with no section keeps the original YPT wake.
         if(GetPrivateProfileStringA("WaterWakeEffect",nullptr,"",keys,sizeof keys,file))
             boat.emplace(file);
-        logLine("BW71 WaterWake",!boat?"BW70 YPT":boat->Config().Enabled?"core wash + bow":"disabled");
+        logLine("BW72 WaterWake",!boat?"BW70 YPT":boat->Config().Enabled?"core wash + bow":"disabled");
     }
 };
 inline WaterWake* current(){
