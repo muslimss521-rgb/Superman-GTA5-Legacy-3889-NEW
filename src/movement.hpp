@@ -230,9 +230,14 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
     void touch(float speed,bool super=false){
         auto& l=cfg.Landing;
         bool hard=speed>=l.ShockwaveMinSpeed;
-        if(super)request(S::LandingSuperBoost,"superboost_to_land");
-        else one(hard?S::LandingHard:S::LandingSoft,cfg.Animations.Landing);
-        if(!landingState(current)||current==S::LandingPrepare)return;
+        S target=super?S::LandingSuperBoost:hard?S::LandingHard:S::LandingSoft;
+        auto normal=clip(cfg.Animations.Landing);
+        Text dict=super?cfg.Flight.HoverDict:normal.dict;
+        // Only Ctrl reaches touch() in flight. X uses SoftTouchdown.
+        if(Text pose=v4LandingPose(dict,air))request(target,pose,false,v4Dict);
+        else request(target,super?"superboost_to_land":normal.name,false,dict);
+        if(current!=target)return;
+        if(cfg.Debug.LogTransitions&&!skipped)logLine("Landing clip",animations.main.name);
         boost={};
         if(air){
             Fx::events.contact={hard?Fx::Landing::Hard:Fx::Landing::Normal,ground.support,speed,ground.incoming};
@@ -255,7 +260,7 @@ struct FlightController:FlightPhysics,AnimationStateMachine {
     void finishLanding(){
         if(air)rotation.update(current,0,0);
         if(!complete())return;
-        if(v4Active()&&is(animations.main.name,"Kneeling_Tired")){
+        if(v4Active()&&impactPose(current)){
             if(request(S::Grounded))restore();
         }
         else if(current==S::LandingSuperBoost)request(S::LandingRecovery,"recover");

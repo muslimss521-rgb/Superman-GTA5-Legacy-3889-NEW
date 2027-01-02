@@ -122,7 +122,7 @@ struct LandingCracks {
                 slabs[slabCount++]={a,b,c,d,lift*(.79f+.21f*noise()),.72f+.24f*noise(),
                                      (asphalt?77:134)+int(17*noise())};
             }
-            if(cfg.Effects.DebugFx&&slabCount)logLine("BW69 raised pavement",asphalt?"asphalt":"concrete");
+            if(cfg.Effects.DebugFx&&slabCount)logLine("BW70 raised pavement",asphalt?"asphalt":"concrete");
         }
         void update(const GroundBreaks& ground){
             opacity=0;

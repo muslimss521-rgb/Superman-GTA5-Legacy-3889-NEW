@@ -86,7 +86,7 @@ float cameraPitch,cameraYaw,surfaceNormal=1,phaseOffset,lookX,lookY;
 bool legPose;V knees[2],ankles[2];float appliedYaw,appliedPitch;
 bool dead,interrupted,falling,stall;
 int guardMask,forcedStarts;
-bool v4Ready=false;
+bool v4Ready=false,missingFist=false;
 bool v4Used[sizeof(timings)/sizeof(timings[0])];
 bool loadedDict=true,missingClip=false;int probes,wallProbe;
 char lastWeapon[80],lastAnim[100];
@@ -469,6 +469,7 @@ Word* finish(){
     case DOES_ENTITY_EXIST:case HAS_ENTITY_CLEAR_LOS_TO_ENTITY:case CAN_PED_RAGDOLL:response[0]=1;break;
     case HAS_NAMED_PTFX_ASSET_LOADED:response[0]=is(Text(args[0]),Fx::pack)?packReady:assets;break;
     case GET_ANIM_DURATION:
+        if(missingFist&&is(Text(args[0]),v4Dict)&&is(Text(args[1]),"Landing_Fist")){fp(0.f);break;}
         fp((is(Text(args[0]),originalDict)||is(Text(args[0]),v4Dict))?(missingClip?0.f:clipMs(Text(args[1]))*.001f):1.f);break;
     case DOES_ANIM_DICT_EXIST:response[0]=v4Ready;break;
     case HAS_ANIM_DICT_LOADED:response[0]=loadedDict&&(!is(Text(args[0]),v4Dict)||v4Ready);break;
@@ -531,7 +532,8 @@ Word* finish(){
             Text name=Text(args[2]);
             assert(v4Ready&&clipMs(name)>0&&!strstr(name,"Jump")&&!is(name,"Levitate_Entrance"));
             for(unsigned i=0;i<sizeof(v4Used);++i)if(is(timings[i].name,name))v4Used[i]=true;
-            bool ground=is(name,"Kneeling_Tired")||is(name,"custom_anim");
+            bool ground=is(name,"Landing_Fist")||is(name,"Kneeling_Tired")||is(name,"custom_anim");
+            if(is(name,"Landing_Fist"))assert(args[6]==2&&!missingFist&&flight.air);
             assert(bool(args[6]&8)==!ground);
             if(strstr(name,"_Turn_Back")||strstr(name,"_Turn_Forward"))assert(!(args[6]&1));
             ++plays;started=now;phaseOffset=0;save(lastAnim,name);break;

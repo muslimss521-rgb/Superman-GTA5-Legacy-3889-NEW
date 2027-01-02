@@ -2,10 +2,11 @@
 from pathlib import Path
 import math, struct, re, zlib, glob
 roles="""
-custom_anim — Отключён после посадки на колено
+custom_anim — Отключён после посадки
 Jump_Start — Исключён по выбору автора
 Jump_air — Исключён по выбору автора
-Kneeling_Tired LandingSoft/LandingHard/LandingSuperBoost Удар и поза на колене
+Landing_Fist LandingSoft/LandingHard/LandingSuperBoost Посадка с опорой на кулак по Ctrl, включая Boost и SuperBoost
+Kneeling_Tired LandingSoft/LandingHard/LandingSuperBoost Падение после прыжка или посадка со старым V4 без Landing_Fist
 Levitate_Entrance — Отключён при взлёте
 Levitate_Idle TakeOff/HoverIdle/HoverUp/HoverDown/SoftDescent Взлёт, зависание и вертикальное движение, снижение по X
 Levitate_Forward HoverForward/FlightNormal W
@@ -73,7 +74,7 @@ mapping={x[0]:x[1:] for x in (line.split(' ',2) for line in roles.strip().splitl
 rows=['# Измерения YCD','',
  'Время в секундах из интервала клипа и скорости. Режим выбран по назначению и совпадению поз, а не по флагу движка. Движение персонажа задаёт скорость сущности. Во всех последовательностях число ссылок Root Motion равно нулю. В Levitate_Idle высота корня выровнена по первому кадру. Остальные дорожки сохранены.',
  '', 'Углы X/Y в градусах для начального и конечного кватернионов корня в порядке Y·X. Z в метрах. Размах — максимальное отклонение от первого кадра по позиции и вращению. Шов — наибольшее отличие первого и последнего кадров среди всех локальных дорожек. Кости 0 и 11816 проверены на каждом кадре. Проверка не учитывает пропорции игровой модели.',
- '', 'AirStop удерживает конец торможения, LandingPrepare задаёт заход по Ctrl до контакта. Grounded и Disabled освобождают слой. В V4 после Kneeling_Tired управление возвращается игре. V4 имеет приоритет при загрузке. Таблица старого словаря также показывает резервные назначения.']
+ '', 'AirStop удерживает конец торможения, LandingPrepare задаёт заход по Ctrl до контакта. Grounded и Disabled освобождают слой. По Ctrl в V4 после Landing_Fist управление возвращается игре. Мягкая посадка по X использует land. Таблица старого словаря также показывает резервные назначения.']
 seen=set()
 timing=["// Generated from RSC7 clip intervals by buildtools/audit.py"]
 for f in sorted(glob.glob('anims/*')):

@@ -63,7 +63,7 @@ struct AnimationStateMachine {
             if(current==S::BoostExit)return age()>=cfg.AnimationBlending.FlightHover;
             if(current==S::Brake)return age()>=967;
             if(current==S::LandingRecovery)return age()>=cfg.AnimationBlending.LandingGround;
-            if(current==S::LandingSoft||current==S::LandingHard||current==S::LandingSuperBoost)return age()>=animations.main.length;
+            if(impactPose(current))return age()>=animations.main.length;
         }
         return animations.done();
     }

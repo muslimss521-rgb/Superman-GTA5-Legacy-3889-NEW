@@ -35,7 +35,8 @@ require(clips-used=={'impact'},'Unexpected legacy mapping: '+str(sorted(clips-us
 v4=Path('anims/gtaxdev@flight_v4.ycd').read_bytes()
 names={x.decode() for x in re.findall(rb'pack:/([A-Za-z_]+)\.clip\x00',zlib.decompress(v4[16:],-15))}
 mapped=set(re.findall(r'"([A-Za-z_]+)"',Path('src/flight_v4.hpp').read_text(encoding='utf-8')))
-require(len(names)==26 and names-mapped=={'Jump_Start','Jump_air','custom_anim','Levitate_Entrance'},'V4 mapping mismatch')
+require(len(names)==27 and names-mapped=={'Jump_Start','Jump_air','custom_anim','Levitate_Entrance'},'V4 mapping mismatch')
+require('Landing_Fist' in names and b'Landing_Fist' in asi,'Missing Ctrl landing clip or binding')
 files={'BlackWhite.asi':asi,'BlackWhite.ini':Path('BlackWhite.ini').read_bytes()}
 install=Path('GTA5')
 install.mkdir(exist_ok=True)

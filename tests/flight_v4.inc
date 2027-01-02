@@ -50,6 +50,7 @@
         assert(peak>6.9f&&peak<=7.001f&&slowed);
         assert(!flight.air&&gravity&&flight.current==S::SoftTouchdown);assert(Fx::fx.landings[1]==1);
         assert(plays==playsBefore+1&&is(lastAnim,"land")&&wavesBefore==explosions);
+        assert(animations.main.same(originalDict,"land"));
         if(fps==60)held['X']=false;
         for(int i=0;i<2*fps;i++)step(ms);
         assert(!flight.air&&gravity&&flight.current==S::Grounded&&plays==playsBefore+1);
@@ -263,19 +264,46 @@
     cameraPitch=-90;
     for(int i=0;i<180;i++)step();
     assert(flight.rotation.pitch< -89&&commandedVelocity.z< -entrySpeed+.1f);
-    altitude=1;check("Kneeling_Tired");held['W']=held[162]=held[160]=false;
-    assert(flight.current==S::LandingSuperBoost&&simLimit==150.f);
-    check("Kneeling_Tired",749);int kneePlays=plays;step(1);step(400);assert(plays==kneePlays);
-    assert(gravity&&!flight.air&&flight.current==S::Grounded);
+    auto verifyLanding=[&](S expected,Text pose){
+        int before=plays;
+        altitude=1;check(pose);held['W']=held[162]=held[160]=false;
+        assert(flight.current==expected&&animations.main.same(v4Dict,pose));
+        assert(!animations.main.loop&&animations.main.length==750&&plays==before+1);
+        check(pose,749);assert(flight.current==expected);
+        step(1);assert(gravity&&!flight.air&&flight.current==S::Grounded);
+        step(400);assert(plays==before+1);
+    };
+    assert(is(lastAnim,"Flying_Forward_Super"));
+    verifyLanding(S::LandingSuperBoost,"Landing_Fist");
+    assert(simLimit==150.f);
     int total=0;for(bool used:v4Used)if(used)++total;
     assert(total==22);
-    liftV4();altitude=1;held[162]=true;flight.velocity.z=-5;
-    check("Kneeling_Tired");held[162]=false;step(750);step(400);
-    assert(gravity&&!flight.air);
-    liftV4();altitude=1;cameraPitch=-90;held[162]=true;flight.velocity.z=-35;
-    check("Kneeling_Tired");assert(flight.current==S::LandingHard);
-    held[162]=false;kneePlays=plays;step(750);step(400);assert(plays==kneePlays);
-    assert(gravity&&!flight.air);
+    liftV4();held[162]=true;flight.velocity.z=-5;
+    verifyLanding(S::LandingSoft,"Landing_Fist");
+    liftV4();cameraPitch=-90;held[162]=true;flight.velocity.z=-35;
+    verifyLanding(S::LandingHard,"Landing_Fist");
+    cfg.Boost.Toggle=true;
+    for(int mode=0;mode<3;++mode){
+        liftV4();
+        if(mode==0)held['W']=true;
+        if(mode>=1)press(160);
+        if(mode==2)press(160);
+        for(int i=0;i<150;++i)step();
+        assert(flight.current==(mode==0?S::FlightNormal:mode==1?S::Boost:S::SuperBoost));
+        cameraPitch=-90;held[162]=true;
+        check(mode==0?"Levitate_Forward":mode==1?"Flying_Forward":"Flying_Forward_Super");
+        assert(flight.current==S::LandingPrepare);
+        verifyLanding(mode==2?S::LandingSuperBoost:S::LandingHard,"Landing_Fist");
+        assert(!flight.fast&&!flight.boost.active);
+    }
+    cfg.Boost.Toggle=false;
+    missingFist=true;
+    liftV4();held[162]=true;flight.velocity.z=-5;
+    verifyLanding(S::LandingSoft,"Kneeling_Tired");
+    missingFist=false;
+    flight.landed=false;flight.fall=40;
+    verifyLanding(S::LandingHard,"Kneeling_Tired");
+    puts("PASS BW70 Ctrl Landing_Fist from hover, cruise, boost and superboost, old V4 and jump fallback");
     v4Ready=false;altitude=1;cameraPitch=75;cameraYaw=90;
     held['W']=held[160]=true;step();
     assert(commandedVelocity.normal().dot(course(runHeading))>.999f);
@@ -311,7 +339,7 @@
     held[160]=false;step();assert(!flight.sonicRun&&!flight.sprinting&&simLimit==150.f);
     held['W']=false;step();
     puts("PASS sonic run: double Shift, W continuity, timeout, measured 1440 km/h, missing support, release");
-    puts("PASS rapid W turns, directional sprint, Ctrl trajectory, soft and hard knee landings");
+    puts("PASS rapid W turns, directional sprint, Ctrl trajectory, soft and hard impacts");
     puts("PASS W cruise, Shift release with/without W, double Shift, camera steering and uninterrupted wall contact");
-    puts("PASS 22 V4 clips, six reversals, legacy jump, dive and knee recovery");
+    puts("PASS 22 primary V4 clips, six reversals, legacy jump, dive and landing recovery");
 }

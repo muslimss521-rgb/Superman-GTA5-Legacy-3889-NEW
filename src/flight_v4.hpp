@@ -3,6 +3,17 @@ namespace BW {
 constexpr Text v4Dict="gtaxdev@flight_v4";
 constexpr Text originalDict="gtaxdev@flight";
 
+bool impactPose(State s){
+    return s==State::LandingSoft||s==State::LandingHard||s==State::LandingSuperBoost;
+}
+Text v4LandingPose(Text dict,bool manual){
+    if(!is(dict,originalDict)||!call(HAS_ANIM_DICT_LOADED,v4Dict))return nullptr;
+    constexpr Text fist="Landing_Fist",knee="Kneeling_Tired";
+    if(manual&&real(GET_ANIM_DURATION,v4Dict,fist)>0)return fist;
+    // Falls after a jump and V4 dictionaries from before BW70.
+    return real(GET_ANIM_DURATION,v4Dict,knee)>0?knee:nullptr;
+}
+
 // Leave the tap/hold decision animation-free in V4. The takeoff and
 // stationary hover share the same looping task.
 bool hasIdle(){
@@ -39,7 +50,6 @@ Text v4Pose(State s,Text original){
         if(is(original,"superboost_dive"))return "Flying_Forward_Super";
         if(is(original,"boost_dive"))return "Flying_Forward";
         return is(original,"hover_down")?"Levitate_Idle":"Levitate_Forward";
-    case S::LandingSoft:case S::LandingHard:case S::LandingSuperBoost:return "Kneeling_Tired";
     default:return nullptr;
     }
 }

@@ -63,5 +63,6 @@
 {"Flying_Turn_Right_Super",3000},
 {"Flying_Turn_Back_Super",1500},
 {"Flying_Turn_Forward_Super",1500},
+{"Landing_Fist",750},
 {"hover_anim",1000},
 {"superboost_anim",1000},
