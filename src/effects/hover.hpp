@@ -18,7 +18,7 @@ void hover(){
     if(!s.valid)return;
     // LowPass has already tested the actual wave and obstructions.
     if(s.water){
-        if(!cfg.Effects.LowPass){
+        if(!cfg.Effects.LowPass&&!Wake::current()){
             float wet=waterProximity(frame.pos.z-(s.at.z-.025f));
             if(wet>0)spark(pack,"bw_splash",s.at,.12f*wet);
         }
@@ -32,8 +32,6 @@ void hover(){
     V p=s.at+radial(s.normal,fx.azimuth*rad)*(.24f+.45f*intensity);
     spark(pack,"bw_gust",p,.12f*intensity);
 }
-constexpr Word waveHeight=0xF6829842C06AE524ULL;
-constexpr Word modifyWater=0xC443FD757C3BA637ULL;
 bool waveAt(V pos,float& z){
     return call(waveHeight,pos,&z)||call(waterHeight,pos,&z);
 }
@@ -120,11 +118,14 @@ void dryPass(V velocity,float speed){
 
 namespace BW::Fx {
 void crossing(bool active,bool jump){
+    fx.waveValid=false;
     if(!active||jump){fx.waterKnown=fx.submerged=false;return;}
     float z=0;
-    if(!waveAt(frame.pos,z)){
+    fx.waveValid=call(waveHeight,frame.pos,&z)&&std::isfinite(z);
+    if(!fx.waveValid&&(!call(waterHeight,frame.pos,&z)||!std::isfinite(z))){
         fx.waterKnown=fx.submerged=false;return;
     }
+    fx.waveZ=z;
     float gap=frame.pos.z-z;
     bool wet=gap<(fx.submerged?.18f:-.18f);
     if(fx.waterKnown&&wet!=fx.submerged&&!(wet&&fx.waterContact)&&fx.splash.every(190)){

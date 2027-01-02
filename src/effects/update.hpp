@@ -75,7 +75,17 @@ void tick(V correction={}){
     fx.wakePower=0;
     V flat={frame.actual.x,frame.actual.y,0};
     float horizontal=flat.length();
-    bool overWater=passing&&e.LowPass&&waterPass(flat,horizontal);
+    bool overWater=false;
+    if(auto* boat=Wake::current()){
+        // The hull effects tolerate a wave crest up to 0.5 m above the ped.
+        // The existing submerged flag still controls trails, not the boat wake.
+        const auto& profile=boat->Config();
+        bool nearSurface=moving&&!jump&&!fx.launch.pulse.live()&&e.LowPass&&fx.waveValid&&
+                         fx.lastGap>=-.5f&&fx.lastGap<=profile.MaxHeightAboveWater;
+        overWater=nearSurface&&(fx.lastGap<=0||openWater(frame.pos,fx.waveZ));
+        boat->OnTick(frame.hero,overWater,cfg.Sound.Enabled);
+        fx.wakePower=boat->Intensity();
+    }else overWater=passing&&e.LowPass&&waterPass(flat,horizontal);
     if(!overWater)fx.waterMist={};
     if(passing&&!overWater&&!plainForward){
         if(e.LowPass&&horizontal>=12)dryPass(flat,horizontal);
@@ -154,13 +164,16 @@ void tick(V correction={}){
         sprintf(msg,"Slow %d  Sonic %d  Refraction %d  Lost %u/%u  Failed %u",
             fx.slowWave.id,fx.ring.id,fx.echo.id,fx.lostFeet[0],fx.lostFeet[1],fx.failedStarts);
         label(msg,.025f,.145f,.32f);
-        if(fx.waterKnown&&fx.lastGap>=0&&fx.lastGap<10){
-            sprintf(msg,"BW70  Water %.2f m  Height factor %.0f%%  Wake %.0f%%",
-                    fx.lastGap,100.f*waterProximity(fx.lastGap),100.f*fx.wakePower);
+        if(fx.waterKnown&&fx.lastGap>=-.5f&&fx.lastGap<10){
+            if(auto* boat=Wake::current())
+                sprintf(msg,"BW71  Water %.2f m  Wake %.0f%%  Core %d/2  Sound ID %s",
+                        fx.lastGap,100.f*fx.wakePower,boat->EmitterCount(),boat->HasSoundSlot()?"yes":"no");
+            else sprintf(msg,"BW71  Water %.2f m  Height factor %.0f%%  Wake %.0f%%",
+                         fx.lastGap,100.f*waterProximity(fx.lastGap),100.f*fx.wakePower);
             label(msg,.025f,.195f,.32f);
         }
         if(fx.projectedCuts||fx.projectedLenses){
-            sprintf(msg,"BW70  DX11 cracks %d  lenses %d/2  %s",fx.projectedCuts,fx.projectedLenses,Screen::status());
+            sprintf(msg,"BW71  DX11 cracks %d  lenses %d/2  %s",fx.projectedCuts,fx.projectedLenses,Screen::status());
             label(msg,.025f,.17f,.32f);
         }
         if(fast){

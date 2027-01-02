@@ -37,7 +37,14 @@ names={x.decode() for x in re.findall(rb'pack:/([A-Za-z_]+)\.clip\x00',zlib.deco
 mapped=set(re.findall(r'"([A-Za-z_]+)"',Path('src/flight_v4.hpp').read_text(encoding='utf-8')))
 require(len(names)==27 and names-mapped=={'Jump_Start','Jump_air','custom_anim','Levitate_Entrance'},'V4 mapping mismatch')
 require('Landing_Fist' in names and b'Landing_Fist' in asi,'Missing Ctrl landing clip or binding')
-files={'BlackWhite.asi':asi,'BlackWhite.ini':Path('BlackWhite.ini').read_bytes()}
+water=configparser.ConfigParser(interpolation=None)
+water.read('Superman.ini',encoding='utf-8')
+require(water.sections()==['WaterWakeEffect'] and len(water['WaterWakeEffect'])==12,
+        'Missing WaterWakeEffect profile')
+require(all(term in asi for term in (b'Superman.ini',b'WaterWakeEffect',b'water_boat_wash',
+                                      b'water_boat_bow',b'BOAT_WATER_LOOP')), 'Missing boat wake bindings')
+files={'BlackWhite.asi':asi,'BlackWhite.ini':Path('BlackWhite.ini').read_bytes(),
+       'Superman.ini':Path('Superman.ini').read_bytes()}
 install=Path('GTA5')
 install.mkdir(exist_ok=True)
 for name,value in files.items():

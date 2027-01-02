@@ -65,6 +65,7 @@ jobs:
           path: |
             GTA5/BlackWhite.asi
             GTA5/BlackWhite.ini
+            GTA5/Superman.ini
           if-no-files-found: error
       - name: Upload dictionaries for OpenIV
         uses: actions/upload-artifact@v4

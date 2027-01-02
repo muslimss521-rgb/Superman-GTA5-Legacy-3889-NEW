@@ -27,4 +27,5 @@ target_compile_definitions(BlackWhite PRIVATE _CRT_SECURE_NO_WARNINGS)
 target_link_libraries(BlackWhite PRIVATE winmm user32 "${CMAKE_CURRENT_BINARY_DIR}/ScriptHookV.lib")
 set_target_properties(BlackWhite PROPERTIES PREFIX "" SUFFIX ".asi" MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 add_custom_command(TARGET BlackWhite POST_BUILD COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-    "${CMAKE_CURRENT_SOURCE_DIR}/BlackWhite.ini" "$<TARGET_FILE_DIR:BlackWhite>/BlackWhite.ini")
+    "${CMAKE_CURRENT_SOURCE_DIR}/BlackWhite.ini" "${CMAKE_CURRENT_SOURCE_DIR}/Superman.ini"
+    "$<TARGET_FILE_DIR:BlackWhite>")

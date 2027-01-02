@@ -49,6 +49,12 @@ V wavePosition[4];
 float waveScale[4];
 int rejectWave=-1;
 bool fxWater,fxGrass,assets=true,particleOK=true;
+struct WakeMock {
+    bool loaded,slot,finished,stopped,bank,denySlot,denyWave;
+    int allocated,released,splashes,bankRequests,created,removed,updates;
+    V pos[2];float yaw[2],scale[2],volume,speed;
+    bool live[2];
+} boatFx;
 int surfaceStatus=2,supportObject=0;unsigned surfaceMaterial=1001;
 int waterEdits,crackStarts;
 float lastWaterHeight,lastWaterRadius,waveOffset,highestFace;
@@ -101,6 +107,7 @@ void fp(float v,int i=0){memcpy(response+i,&v,4);}
 Word* finish(){
     memset(response,0,sizeof(response));
     switch(code){
+    #include "wake_audio.inc"
     case HAS_ENTITY_COLLIDED_WITH_ANYTHING:response[0]=collided;break;
     case Fx::drawPoly:
         assert(argc==13&&args[12]<=255);
@@ -166,6 +173,13 @@ Word* finish(){
         break;
     }
     case Fx::loopAt:{
+        if(is(selectedAsset,"core")&&(is(Text(args[0]),"water_boat_wash")||is(Text(args[0]),"water_boat_bow"))){
+            int i=is(Text(args[0]),"water_boat_bow");
+            assert(argc==12&&assets&&!boatFx.live[i]&&!value(args[4])&&!value(args[5]));
+            assert(fabs(value(args[3])-waterLevel-waveOffset)<.0001f);
+            boatFx.live[i]=true;response[0]=24+i;++boatFx.created;
+            selectedAsset[0]=0;break;
+        }
         if(is(selectedAsset,"core")&&is(Text(args[0]),"ent_amb_steam")){
             assert(argc==12&&assets&&value(args[7])>0);
             response[0]=100+mistStarts++;break;
@@ -195,6 +209,12 @@ Word* finish(){
         break;
     case Fx::loopOffsets:
         assert(argc==7);++offsetCalls;
+        if(args[0]==24||args[0]==25){
+            int i=int(args[0]-24);
+            assert(boatFx.live[i]&&!value(args[4])&&!value(args[5]));
+            boatFx.pos[i]={value(args[1]),value(args[2]),value(args[3])};
+            boatFx.yaw[i]=value(args[6]);++boatFx.updates;break;
+        }
         if(args[0]>=200&&allowWorld){
             V offset={value(args[1]),value(args[2]),value(args[3])};
             if(args[0]<204)assert(fabs(offset.y-frame.pos.y+.8f)<.005f);
@@ -230,12 +250,17 @@ Word* finish(){
         attached[id]=true;++packFeet;++footStarts;response[0]=id;break;
     }
     case Fx::loopScale:
+        if(args[0]==24||args[0]==25)boatFx.scale[args[0]-24]=value(args[1]);
         if(args[0]==13||args[0]==14)footScale[args[0]-13]=value(args[1]);
         if(args[0]==21||args[0]==22)innerScale[args[0]-21]=value(args[1]);
         if(args[0]>=15&&args[0]<=18)waveScale[args[0]-15]=value(args[1]);
         if(args[0]==15)ringScale=value(args[1]);
         assert(argc==2&&value(args[1])>0);break;
     case Fx::loopStop:
+        if(args[0]==24||args[0]==25){
+            assert(argc==2&&!args[1]&&boatFx.live[args[0]-24]);
+            boatFx.live[args[0]-24]=false;++boatFx.removed;break;
+        }
         if(args[0]>=200&&allowWorld){++worldFxEnds;break;}
         if(args[0]==23){++cloudStops;break;}
         if(args[0]>=30&&args[0]<90){++powerEnds;break;}
@@ -246,6 +271,7 @@ Word* finish(){
         }
         assert(args[0]>=10&&args[0]<=12);++stops[args[0]-10];break;
     case Fx::loopAlive:
+        if(args[0]==24||args[0]==25){response[0]=boatFx.live[args[0]-24];break;}
         if(expiredLoop&&int(args[0])==expiredLoop){
             if(expiredLoop==23)++cloudStops;
             else if(expiredLoop>=15&&expiredLoop<=18)++packStops[expiredLoop-15];
@@ -254,9 +280,11 @@ Word* finish(){
         }else response[0]=1;
         break;
     case Fx::modifyWater:
-        assert(argc==4&&fxWater&&value(args[3])>0&&value(args[3])<3.3f);
+        assert(argc==4&&fxWater&&value(args[3])>0&&value(args[3])<=(Wake::current()?6.5f:3.3f));
         ++waterEdits;lastWaterHeight=value(args[2]);lastWaterRadius=value(args[3]);break;
     case Fx::waveHeight:
+        if(boatFx.denyWave)break;
+        [[fallthrough]];
     case Fx::waterHeight:
         if(fxWater){*reinterpret_cast<float*>(args[3])=waterLevel+(code==Fx::waveHeight?waveOffset:0);response[0]=1;}
         break;
@@ -763,6 +791,7 @@ int main(){
     puts("PASS carry, sight, hearing, time, clap, lock, piledrive, cleanup and timer rollover");
     #include "effects.inc"
     #include "flight_visuals.inc"
+    #include "water_wake.inc"
     #include "landing_cracks.inc"
     packReady=true;hitWorld=true;current=12;
     for(int i=0;i<4;i++){

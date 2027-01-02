@@ -307,8 +307,8 @@ struct Runtime {
     Timer logRetry;
     unsigned lostFeet[2],failedStarts;
     Timer preload;
-    bool submerged,waterKnown,hadWake;
-    float lastGap;
+    bool submerged,waterKnown,hadWake,waveValid;
+    float lastGap,waveZ;
     Timer splash;
     float wakePower;
     Budget budget;
@@ -365,7 +365,11 @@ void wind(int mode){
     mciSendStringA(command,nullptr,0,nullptr);
 }
 bool preferScreen(){return cfg.Effects.ScreenFlightFx==2&&Screen::available();}
+}
+#include "native_wake.hpp"
+namespace BW::Fx {
 void reset(){
+    if(auto* boat=Wake::current())boat->Shutdown();
     Screen::submit({},now);
     if(flight.air&&cfg.Sound.Enabled&&fx.volume){
         mciSendStringA("setaudio bw1 volume to 0",nullptr,0,nullptr);
